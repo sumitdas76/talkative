@@ -81,6 +81,11 @@ def saved():
     return bool(key())
 
 
+def active():
+    """Indian English goes to Sarvam first: a key is saved and switched on."""
+    return config.USE_SARVAM_KEY and saved()
+
+
 # One reused HTTPS connection, as groq_direct does: a new TLS handshake
 # costs 0.2 s or more.
 _idle = []
@@ -193,6 +198,30 @@ def clean_keyterms(terms):
             if len(out) == MAX_KEYTERMS:
                 break
     return out
+
+
+# A capitalised word on screen is likely a name worth biasing towards
+# (names went from 73% to 100% right with keyterms, tools/sarvam_study).
+_SCREEN_WORD = re.compile(r"\b[A-Z][A-Za-z0-9'-]{2,}")
+_SCREEN_TERMS = 20
+
+
+def keyterms(dictionary_terms, screen_text=""):
+    """Personal dictionary typed forms first, then up to _SCREEN_TERMS
+    capitalised words from the screen, nearest the cursor first (the
+    screen text ends at the cursor). Common sentence starters are dropped."""
+    words = _SCREEN_WORD.findall(screen_text or "")
+    screen = [w for w in reversed(words) if w.lower() not in _STARTERS][:_SCREEN_TERMS]
+    return clean_keyterms(list(dictionary_terms or ()) + screen)
+
+
+_STARTERS = {
+    "the", "this", "that", "these", "those", "there", "then", "and", "but", "for",
+    "you", "your", "she", "they", "our", "its", "his", "her", "what", "when",
+    "where", "why", "how", "who", "which", "can", "could", "would", "should",
+    "will", "please", "thanks", "thank", "yes", "not", "also", "just", "here",
+    "hello", "dear", "regards", "today", "tomorrow", "yesterday", "okay",
+}
 
 
 def transcribe_wav(wav_bytes, language="indian_english", mode="transcribe",

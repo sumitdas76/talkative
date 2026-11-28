@@ -29,7 +29,7 @@ import wave
 
 import numpy as np
 
-from . import config, feedback, grammar_engine, groq_direct
+from . import config, feedback, grammar_engine, groq_direct, sarvam_direct
 
 CLOUD_BUSY_MESSAGE = "Cloud is busy right now -- please try again in a bit."
 
@@ -111,7 +111,15 @@ def warm():
     app then says so while the user is still speaking), else True -- also
     when nothing was tested (a pooled connection, or a system proxy).
     With the user's own Groq key, Groq is warmed; the Worker only if Groq
-    can't be reached (it's the fallback)."""
+    can't be reached (it's the fallback). With the user's Sarvam key and
+    Indian English or Hindi, Sarvam is warmed first; Hindi has no fallback,
+    so nothing else is warmed for it (its own failure says why)."""
+    service = config.SPEECH_SERVICE
+    if service == "hindi" and sarvam_direct.saved():
+        sarvam_direct.warm()
+        return True
+    if service == "indian_english" and sarvam_direct.active() and sarvam_direct.warm():
+        return True
     if groq_direct.active() and groq_direct.warm():
         return True
     try:
@@ -281,15 +289,24 @@ def _wav_bytes(audio, sample_rate):
     return buf.getvalue()
 
 
+class SarvamUnavailable(RuntimeError):
+    """A Hindi dictation Sarvam couldn't take. Its text is the reason for
+    the user. Never retried on Groq: it can't write Hindi faithfully."""
+
+
 def transcribe(audio, sample_rate, initial_prompt=None, indian_english=False,
-               language="en"):
+               language="en", hindi=False, keyterms=None):
     """Same contract as Transcriber.transcribe(): returns the transcript
     string, raises on failure (the app.py call site already handles that
     the same way it handles a local transcription failure).
     `indian_english` (config.SPEECH_SERVICE) uses Groq's whisper-large-v3
     instead of turbo, on the user's own key or the Worker.
     `language` is the Whisper code (languages.code()); English for both
-    accents."""
+    accents.
+    `hindi` (languages.sarvam_only): the user's own Sarvam key only, in
+    config.HINDI_STYLE; raises SarvamUnavailable when that fails. Indian
+    English tries Sarvam first when sarvam_direct.active(), then the routes
+    below. `keyterms` (sarvam_direct.keyterms) bias Sarvam to names."""
     last_stt.via = ""
     end = _speech_end(audio, sample_rate)
     if end == 0:
@@ -297,7 +314,18 @@ def transcribe(audio, sample_rate, initial_prompt=None, indian_english=False,
     trimmed = _trim_trailing_silence(audio, sample_rate, speech_end=end)
     last_trim.secs = (audio.size - trimmed.size) / sample_rate
     audio = trimmed
+    if hindi:
+        text = _hindi(audio, sample_rate, keyterms)
+        last_stt.via = "sarvam"
+        return text
     indian = indian_english and language == "en"
+    if indian and sarvam_direct.active():
+        text = _own_sarvam(lambda: sarvam_direct.transcribe(
+            audio, sample_rate, "indian_english", "transcribe", keyterms,
+            _timeout(audio, sample_rate)))
+        if text is not None:
+            last_stt.via = "sarvam"
+            return text
     if groq_direct.active():
         model = groq_direct.INDIAN_STT_MODEL if indian else groq_direct.STT_MODEL
         text = _own_key(lambda: groq_direct.transcribe(
@@ -317,14 +345,66 @@ def transcribe(audio, sample_rate, initial_prompt=None, indian_english=False,
 _key_notice = {"pending": False, "shown": False}
 
 
+# The same for Sarvam on Indian English: the reason, once per run.
+_sarvam_notice = {"pending": "", "shown": False}
+
+
 def take_key_notice():
-    """A message for the user if their own Groq key was refused since the
-    last call and they haven't been told this run, else None."""
+    """A message for the user if their own Groq key was refused, or their
+    Sarvam key refused or out of credit, since the last call and they
+    haven't been told this run, else None."""
     if _key_notice["pending"] and not _key_notice["shown"]:
         _key_notice["pending"], _key_notice["shown"] = False, True
         return ("Groq refused your own key, so Talkative Cloud is being used. "
                 "Check the key in Settings > General.")
+    if _sarvam_notice["pending"] and not _sarvam_notice["shown"]:
+        why = _sarvam_notice["pending"]
+        _sarvam_notice["pending"], _sarvam_notice["shown"] = "", True
+        return f"{why}, so Talkative Cloud is being used for Indian English."
     return None
+
+
+def _own_sarvam(call):
+    """Run one request on the user's own Sarvam key (Indian English).
+    Returns its result, or None when it failed (the caller then uses the
+    other routes). Never raises; never logs the key."""
+    try:
+        return call()
+    except sarvam_direct.KeyRefused as exc:
+        _sarvam_notice["pending"] = "Sarvam refused your key"
+        logging.warning("Own Sarvam key: %s; using Groq", exc)
+    except sarvam_direct.NoCredit as exc:
+        _sarvam_notice["pending"] = "Your Sarvam credit is used up"
+        logging.warning("Own Sarvam key: %s; using Groq", exc)
+    except sarvam_direct.SarvamError as exc:
+        logging.warning("Own Sarvam key: %s; using Groq", exc)
+    except Exception as exc:
+        logging.warning("Own Sarvam key: can't reach Sarvam (%s); using Groq",
+                        type(exc).__name__)
+    return None
+
+
+def _hindi(audio, sample_rate, keyterms):
+    """A Hindi dictation on the user's Sarvam key, or SarvamUnavailable."""
+    if not sarvam_direct.saved():
+        raise SarvamUnavailable("Hindi needs your own Sarvam key (Settings).")
+    try:
+        return sarvam_direct.transcribe(audio, sample_rate, "hindi", config.HINDI_STYLE,
+                                        keyterms, _timeout(audio, sample_rate))
+    except sarvam_direct.KeyRefused:
+        why = "Sarvam refused your key."
+    except sarvam_direct.NoCredit:
+        why = "Your Sarvam credit is used up."
+    except sarvam_direct.KeyLimited:
+        why = "Sarvam is busy on your key right now."
+    except sarvam_direct.SarvamError as exc:
+        logging.warning("Own Sarvam key, Hindi: %s", exc)
+        why = "Sarvam had a problem with that one."
+    except Exception as exc:
+        logging.warning("Own Sarvam key, Hindi: can't reach Sarvam (%s)",
+                        type(exc).__name__)
+        why = "Couldn't reach Sarvam. Check your internet connection."
+    raise SarvamUnavailable(why)
 
 
 def _own_key(call):
@@ -355,6 +435,8 @@ def _timeout(audio, sample_rate):
 def friendly_error(exc):
     """Why a Cloud transcription failed, in words for the user."""
     text = str(exc)
+    if isinstance(exc, SarvamUnavailable):
+        return text
     if text == CLOUD_BUSY_MESSAGE:
         return "Talkative Cloud is busy right now."
     if text.startswith("Cloud transcription failed: HTTP"):

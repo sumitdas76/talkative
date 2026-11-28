@@ -86,6 +86,8 @@ _KEYS = {
     "groq_key_dpapi": "GROQ_KEY_DPAPI",
     "use_own_groq_key": "USE_OWN_GROQ_KEY",
     "sarvam_key_dpapi": "SARVAM_KEY_DPAPI",
+    "use_sarvam_key": "USE_SARVAM_KEY",
+    "hindi_style": "HINDI_STYLE",
     "fix_suggestions": "FIX_SUGGESTIONS",
     "fix_dismissed": "FIX_DISMISSED",
     # Not in the settings UI: 0.0 turns the mic pre-roll off.
@@ -195,6 +197,8 @@ def load_into_config(path=None):
             value = {"talkative": "us_english", "azure": "indian_english"}.get(value, value)
             if not languages.valid(value):
                 continue
+        if key == "hindi_style" and value not in languages.HINDI_STYLES:
+            continue
         setattr(config, attr, value)
         applied[key] = value
 

@@ -265,6 +265,14 @@ USE_OWN_GROQ_KEY = True
 # The user's own Sarvam key (Speech tab, optional; sarvam_direct.py),
 # DPAPI-encrypted like GROQ_KEY_DPAPI. Sent only to api.sarvam.ai. "" = none.
 SARVAM_KEY_DPAPI = ""
+# Use the saved Sarvam key for Indian English (False = keep it for later,
+# like USE_OWN_GROQ_KEY). Hindi always needs it.
+USE_SARVAM_KEY = True
+# How Hindi (SPEECH_SERVICE "hindi") is typed, one of
+# languages.HINDI_STYLES: "translit" Hindi in English letters, "codemix"
+# Devanagari with the English words in English letters, "transcribe" all
+# Devanagari, "translate" English (gets the English pipeline).
+HINDI_STYLE = "translit"
 # Cloud busy or unreachable: app._cloud_transcribe() uses the Local voice
 # model when it's downloaded (kept loaded FALLBACK_IDLE_SECONDS after its
 # last use), otherwise retries Cloud after each of these waits (seconds).

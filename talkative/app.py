@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 from pynput import keyboard
 
-from . import audio_devices, cloud_client, cloud_notice, config, continuation, dev_mode, diagnostics, error_toast, feedback, fix_learning, grammar_engine, history, mic_warmup, model_manager, onboarding, paste_target, pill, rewrite, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
+from . import audio_devices, cloud_client, cloud_notice, config, continuation, dev_mode, diagnostics, error_toast, feedback, fix_learning, grammar_engine, history, mic_warmup, model_manager, onboarding, paste_target, pill, rewrite, sarvam_direct, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
 from .audio_recorder import AudioRecorder
 from .autostart import BLOCKED_BY_POLICY, BLOCKED_BY_USER, BLOCKED_MESSAGE, sync_autostart
 from .cleanup import collapse_repeats, finish_sentence, remove_fillers
@@ -31,6 +31,8 @@ from .tray import TrayApp, show_error_popup
 # though nothing ever calls .transcribe() on it -- _process_audio_inner
 # branches on _cloud_active() before it would.
 _CLOUD_TRANSCRIBER = object()
+# How long a Hindi recording Sarvam couldn't take stays for Retry.
+RETRY_HOLD_SECONDS = 600
 
 # A hotkey chord containing a Windows or Alt key: Windows treats that key
 # as "pressed alone" if nothing else was typed between its down and up,
@@ -211,6 +213,8 @@ class TalkativeApp:
         self._fallback = None  # Local model borrowed while Cloud is busy (_cloud_transcribe)
         self._fallback_timer = None
         self._fallback_lock = threading.Lock()
+        self._held = None  # (audio, target, monotonic time): _hold_for_retry
+        self._held_lock = threading.RLock()
         self._cloud_down = threading.local()  # .value: this dictation's Cloud transcription failed
         self._masked = False  # mask key already sent for the chord currently held
         self._chord_engaged = False  # full chord was down since all its keys were last up
@@ -220,6 +224,8 @@ class TalkativeApp:
             on_quit=self.quit, on_settings=self.open_settings,
             hotkey_label=friendly_key(config.HOTKEY),
             on_input_device=self._set_input_device,
+            on_retry=self.retry_held,
+            can_retry=lambda: self._held_audio() is not None,
         )
         self._refresh_hotkey_label()
 
@@ -1124,13 +1130,24 @@ class TalkativeApp:
             self.tray.notify("Local mode is still getting ready, so that "
                              "dictation was skipped. Try again in a moment.")
             return
+        # Names for the user's Sarvam key (it takes keyterms, not a prompt).
+        keyterms = sarvam_direct.keyterms(
+            config.DICTIONARY.values() if config.ENABLE_RECOGNITION_BIAS else (), on_screen)
         try:
             if self._cloud_active():
-                text = self._cloud_transcribe(audio, prompt, dev)
+                text = self._cloud_transcribe(audio, prompt, dev, keyterms)
             else:
                 text = transcriber.transcribe(
                     audio, config.SAMPLE_RATE, initial_prompt=prompt
                 )
+        except cloud_client.SarvamUnavailable as exc:
+            # Hindi: never typed by Groq instead (it can't write Hindi
+            # faithfully), so the recording is kept for a Retry.
+            logging.warning("Hindi dictation not transcribed: %s", exc)
+            self._hold_for_retry(audio)
+            self._not_typed(f"{exc} Nothing was typed. To try it again, right-click "
+                            "the Talkative icon and pick Retry.")
+            return
         except Exception as exc:
             logging.warning("Transcription failed: %s", exc)
             if self._cloud_active():
@@ -1156,8 +1173,10 @@ class TalkativeApp:
             last_trim.secs = 0.0
         if info and trim:
             info += f", {trim:.1f}s silence trimmed"
-        if self._cloud_active() and getattr(cloud_client.last_stt, "via", "") == "own-key":
-            info = f"{info}, own Groq key" if info else "own Groq key"
+        via = getattr(cloud_client.last_stt, "via", "") if self._cloud_active() else ""
+        via = {"own-key": "own Groq key", "sarvam": "own Sarvam key"}.get(via)
+        if via:
+            info = f"{info}, {via}" if info else via
 
         raw = text
         if selection is not None:
@@ -1185,7 +1204,7 @@ class TalkativeApp:
         # Another language on Cloud (languages.py): the rules below read
         # English words, so only grammar (told the language), the sentence
         # end and the personal dictionary run.
-        language = languages.code(self._cloud_active(), dev)
+        language = languages.text_code(self._cloud_active(), dev)
         if language != "en":
             (text, after_fillers, after_corrections, after_collapse,
              grammar_secs) = self._other_language(text, language)
@@ -1324,7 +1343,7 @@ class TalkativeApp:
             return again, True
         return text, False
 
-    def _cloud_transcribe(self, audio, prompt, dev=False):
+    def _cloud_transcribe(self, audio, prompt, dev=False, keyterms=None):
         """Cloud transcription that doesn't lose the dictation when Cloud
         is busy or unreachable (both Groq and the Workers AI fallback
         refused, the per-install daily cap, no internet). If the Local
@@ -1337,17 +1356,24 @@ class TalkativeApp:
         Cloud gets 14.6% on (2026-10-04); Win+H voice typing has no API.
 
         Indian English (config.SPEECH_SERVICE) uses Groq's whisper-large-v3.
-        Developer English always uses turbo, as it was measured with it."""
+        Developer English always uses turbo, as it was measured with it.
+        Hindi goes only to the user's Sarvam key: its failure
+        (cloud_client.SarvamUnavailable) is raised at once, with no Local
+        model or Groq retry, which would type an English guess."""
         indian = config.SPEECH_SERVICE == "indian_english" and not dev
+        hindi = languages.sarvam_only(True, dev)
         language = languages.code(True, dev)
         try:
             text = cloud_client.transcribe(audio, config.SAMPLE_RATE,
                                            initial_prompt=prompt, indian_english=indian,
-                                           language=language)
+                                           language=language, hindi=hindi,
+                                           keyterms=keyterms)
             key_notice = cloud_client.take_key_notice()
             if key_notice:
                 self.tray.notify(key_notice)
             return text
+        except cloud_client.SarvamUnavailable:
+            raise
         except Exception as exc:
             first_error = exc
         self._cloud_down.value = True
@@ -1372,6 +1398,36 @@ class TalkativeApp:
             except Exception as exc:
                 logging.warning("Cloud retry failed (%s)", exc)
         raise first_error
+
+    def _hold_for_retry(self, audio):
+        """Keep a Hindi recording Sarvam couldn't take, with the window it
+        was meant for, for the tray's Retry: memory only, never on disk,
+        dropped after RETRY_HOLD_SECONDS or when replaced."""
+        with self._held_lock:
+            self._held = (audio, self._job_target.value, time.monotonic())
+
+    def _held_audio(self):
+        """The held recording and its target, or None (none, or too old)."""
+        with self._held_lock:
+            if self._held and time.monotonic() - self._held[2] > RETRY_HOLD_SECONDS:
+                self._held = None
+            return self._held
+
+    def retry_held(self):
+        """Tray > Retry: run the held Hindi recording through the pipeline
+        again, as a new dictation in order with any others."""
+        with self._held_lock:
+            held, self._held = self._held_audio(), None
+        if held is None:
+            return
+        audio, target, _ = held
+        pill.busy()
+        with self._order:
+            seq = self._next_seq
+            self._next_seq += 1
+        threading.Thread(target=self._process_audio, daemon=True,
+                         args=(audio, False, seq, "retry of a held dictation", None,
+                               None, target, None)).start()
 
     def _fallback_transcriber(self):
         """The Local voice model for a Cloud-busy dictation, loaded on

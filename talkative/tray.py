@@ -79,7 +79,7 @@ def _make_icon_image(color):
 
 class TrayApp:
     def __init__(self, on_quit, on_settings=None, hotkey_label="Right Ctrl",
-                 on_input_device=None):
+                 on_input_device=None, on_retry=None, can_retry=None):
         self._hotkey_label = hotkey_label
         self._mode_label = ""
         self._lock = threading.RLock()
@@ -95,6 +95,13 @@ class TrayApp:
             menu_items.append(
                 pystray.MenuItem("Settings…", self._settings, default=True)
             )
+        # Only while a Hindi dictation Sarvam couldn't take is held
+        # (app.retry_held); the menu is rebuilt on each right-click.
+        if on_retry is not None:
+            menu_items.append(pystray.MenuItem(
+                "Retry the last dictation", lambda icon, item: on_retry(),
+                visible=lambda item: bool(can_retry and can_retry()),
+            ))
         # Hover to see the devices (2026-10-13, user request). The submenus
         # are generated, and rebuilt on every right-click (_hook_right_click)
         # so plugged/unplugged devices and the current choice are live.

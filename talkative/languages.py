@@ -44,6 +44,10 @@ _LIST = [
     ("dutch", "Dutch", "nl",
      "Oké, hier is mijn volgende notitie. Ik dicteer hele zinnen, met "
      "komma's waar dat nodig is, en elke zin eindigt met een punt."),
+    # Only on the user's own Sarvam key (sarvam_direct.py); never sent to
+    # Groq, which can't write mixed Hindi faithfully (CLAUDE.md, Hinglish
+    # 2026-10-13). How it's written: config.HINDI_STYLE.
+    ("hindi", "Hindi and Hinglish (your Sarvam key)", "hi", None),
 ]
 
 IDS = [row[0] for row in _LIST]
@@ -52,6 +56,12 @@ _CODE = {row[0]: row[2] for row in _LIST}
 _PROMPT = {row[0]: row[3] for row in _LIST}
 NAMES = {"es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese",
          "it": "Italian", "nl": "Dutch"}
+# Languages only the user's own Sarvam key can transcribe.
+SARVAM_ONLY = {"hindi"}
+# config.HINDI_STYLE values (Sarvam's modes): Hindi in English letters,
+# Devanagari with English words in English letters, all Devanagari, or
+# translated to English.
+HINDI_STYLES = ("translit", "codemix", "transcribe", "translate")
 
 
 def code(cloud=True, dev=False):
@@ -62,8 +72,24 @@ def code(cloud=True, dev=False):
     return _CODE.get(config.SPEECH_SERVICE, "en")
 
 
+def text_code(cloud=True, dev=False):
+    """The language of the typed text, which decides the cleanup: the same
+    as code() except Hindi translated to English, which is English text
+    and gets the English pipeline."""
+    if (code(cloud, dev) == "hi" and config.SPEECH_SERVICE == "hindi"
+            and config.HINDI_STYLE == "translate"):
+        return "en"
+    return code(cloud, dev)
+
+
 def english(cloud=True, dev=False):
-    return code(cloud, dev) == "en"
+    """Whether the typed text is English (text_code())."""
+    return text_code(cloud, dev) == "en"
+
+
+def sarvam_only(cloud=True, dev=False):
+    """This dictation can only go to the user's own Sarvam key."""
+    return cloud and not dev and config.SPEECH_SERVICE in SARVAM_ONLY
 
 
 def stt_prompt(cloud=True, dev=False):
@@ -79,7 +105,9 @@ def stt_prompt(cloud=True, dev=False):
 # 7.5%: it merged sentences and dropped words along with real accent
 # fixes). The others were equal or better (es 3.4/3.4, fr 5.8/5.8,
 # de 4.1/4.1, it 3.7/3.4, nl 6.0/5.7).
-NO_GRAMMAR = {"pt"}
+# Hindi: gpt-oss would "fix" Hinglish into English or Hindi grammar
+# (PROJECT_CHECKS feature 2026-11-28: skip every English stage).
+NO_GRAMMAR = {"pt", "hi"}
 
 
 def grammar_on(language):
