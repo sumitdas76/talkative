@@ -80,10 +80,7 @@ _GUIDES = {
                           "this page is open. Or paste it yourself."),
             ]),
         ],
-        "notes": [
-            ("muted", "Your own key has its own daily limit, and your audio goes straight "
-                      "to Groq."),
-        ],
+        "notes": [],
         "key_label": "Your Groq key",
         "prefix": "gsk_",
         "checking": "Checking with Groq…",
@@ -119,11 +116,6 @@ _GUIDES = {
             ]),
         ],
         "notes": [
-            ("muted", "Names in your Personal Dictionary and on screen are sent with each "
-                      "dictation, so they come out spelled right. Your audio goes to "
-                      "Sarvam AI in India."),
-            ("muted", "Checking a key sends one second of silence to Sarvam "
-                      "(about Rs 0.01 of credit)."),
             ("link", "See your credit and keys at sarvam.ai",
              "https://indus.sarvam.ai/key-management"),
         ],
@@ -504,9 +496,10 @@ class SpeechTab:
 
         g["status"] = ttk.Label(box, text="", wraplength=_INSTR_W - 40, justify="left")
         g["status"].pack(anchor="w", pady=(6, 0))
-        notes = ttk.Frame(box)
-        notes.pack(anchor="w", fill="x", pady=(8, 0))
-        self._guide_lines(notes, spec["notes"], _INSTR_W - 40)
+        if spec["notes"]:
+            notes = ttk.Frame(box)
+            notes.pack(anchor="w", fill="x", pady=(8, 0))
+            self._guide_lines(notes, spec["notes"], _INSTR_W - 40)
         g["result"] = []   # (blob or None, message) from the check thread
         return g
 
