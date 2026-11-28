@@ -65,22 +65,6 @@ In Local mode, the app checks about once an hour for improved models and asks
 before downloading anything. You can undo any update from Settings →
 Models.
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io),
-certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [@sumitdas76](https://github.com/sumitdas76)
-- Approvers: [@sumitdas76](https://github.com/sumitdas76)
-
-Only binaries built by this repository's
-[GitHub Actions workflow](.github/workflows/build.yml) from the public
-source are signed. Every release is reviewed and published by hand.
-
-Privacy policy: see [PRIVACY.md](PRIVACY.md). Talkative sends audio and
-text to a cloud service only in Cloud mode, which the user picks (or
-switches off) at first run and in Settings.
-
 ## Source
 
 This repo holds both the source (`talkative/`) and the packaged
