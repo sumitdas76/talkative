@@ -149,6 +149,19 @@ Things that happen in both modes
   unless you click Send.
 
 
+Microsoft Store version
+-----------------------
+
+The Microsoft Store version is the same app, with the same settings and
+the same network requests as above, with one difference: new versions of
+Talkative come from the Microsoft Store, so it never asks GitHub whether
+a newer app version exists. In Local mode it still checks GitHub for
+model updates, and it still checks for feedback replies, as described
+above. Microsoft may collect its own install and crash data under the
+Microsoft Store's terms, and shows the developer install counts and
+crash reports from it in Microsoft's Partner Center.
+
+
 Diagnostic data (off unless you turn it on)
 -------------------------------------------
 
