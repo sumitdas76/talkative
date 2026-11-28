@@ -916,19 +916,26 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.configure("CanvasMuted.TLabel", background=canvas, foreground=muted)
         style.configure("InstrTitle.TLabel", background=canvas, foreground=title,
                         font=(semi, 12))
-        style.configure("Seg.TFrame", background=seg_bg)
-        style.configure("Seg.Toolbutton", background=seg_bg, foreground=fg,
-                        padding=(18, 4), borderwidth=0, relief="flat",
+        # Easy / Expert: the chosen side is a filled accent pill (the Save
+        # button's colour), the other side muted, on an outlined track, so
+        # which one is on reads at a glance (user, 2026-11-28).
+        style.configure("Seg.TFrame", background=seg_bg, borderwidth=1, relief="solid",
+                        bordercolor=border, lightcolor=border, darkcolor=border)
+        style.configure("Seg.Toolbutton", background=seg_bg, foreground=muted,
+                        padding=(20, 5), borderwidth=0, relief="flat", font=(semi, 10),
                         lightcolor=seg_bg, darkcolor=seg_bg, bordercolor=seg_bg)
         style.map("Seg.Toolbutton",
-                  background=[("selected", field), ("active", hover)],
-                  lightcolor=[("selected", field), ("active", hover)],
-                  darkcolor=[("selected", field), ("active", hover)],
-                  bordercolor=[("selected", field), ("active", hover)],
-                  foreground=[("selected", title)],
-                  relief=[("selected", "flat"), ("pressed", "flat")],
-                  font=[("selected", (semi, 10))])
+                  background=[("selected", accent), ("active", hover)],
+                  lightcolor=[("selected", accent), ("active", hover)],
+                  darkcolor=[("selected", accent), ("active", hover)],
+                  bordercolor=[("selected", accent), ("active", hover)],
+                  foreground=[("selected", accent_fg), ("active", fg)],
+                  relief=[("selected", "flat"), ("pressed", "flat")])
         style.configure("Cap.TLabel", foreground=muted, font=(semi, 8))
+        # Guide carousel dots: the current step in the accent colour.
+        style.configure("Dot.TLabel", foreground=border, font=(semi, 16))
+        style.configure("DotOn.TLabel", foreground=title if dark else accent,
+                        font=(semi, 16))
         style.configure("Head.TRadiobutton", font=(semi, 10))
         style.configure("Num.TLabel", background=title if dark else accent,
                         foreground=canvas if dark else accent_fg, font=(semi, 9),
@@ -970,7 +977,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.map(
             "Accent.TButton",
             background=[("disabled", raised), ("active", accent_hover)],
-            lightcolor=[("active", accent_hover)], darkcolor=[("active", accent_hover)],
+            lightcolor=[("disabled", raised), ("active", accent_hover)],
+            darkcolor=[("disabled", raised), ("active", accent_hover)],
+            bordercolor=[("disabled", border)],
             foreground=[("disabled", border)],
         )
         # Section titles ("Dictation style", "Feedback"...) in color.

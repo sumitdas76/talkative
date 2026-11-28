@@ -55,23 +55,27 @@ _HINDI_STYLES = [
 # ("text", s), ("muted", s), ("link", label, url) or ("img", name, width).
 _GUIDES = {
     "groq": {
-        "title": "Get your free Groq key in two steps",
+        "title": "Get your free Groq key",
         "saved_title": "Your Groq key",
         "steps": [
             ("Sign up at Groq with your Google account", [
                 ("muted", "Click Continue with Google and pick your account. It's free. "
                           "Don't add a card: the free plan is plenty for dictation."),
                 ("link", "Open Groq sign-up", "https://console.groq.com/keys"),
-                ("img", "groq_signup", 260),
+                ("img", "groq_signup", 220),
             ]),
-            ("Create your API key and copy it", [
+            ("Click Create API Key", [
+                ("muted", "On the API keys page, the button is at the top right."),
                 ("link", "Open the API keys page", "https://console.groq.com/keys"),
-                ("text", "a. Click Create API Key at the top right."),
                 ("img", "groq_create_button", 196),
-                ("text", "b. Type Talkative as the display name, leave No expiration, "
-                         "and click Submit. Groq may check you're human for a second first."),
+            ]),
+            ("Name it and click Submit", [
+                ("muted", "Type Talkative as the display name and leave No expiration. "
+                          "Groq may check you're human for a second first."),
                 ("img", "groq_create_box", 320),
-                ("text", "c. Copy the key (it starts with gsk_). Groq shows it only once."),
+            ]),
+            ("Copy the key", [
+                ("muted", "It starts with gsk_. Groq shows it only once."),
                 ("muted", f"{APP_NAME} notices the copied key and fills it in below while "
                           "this page is open. Or paste it yourself."),
             ]),
@@ -85,7 +89,7 @@ _GUIDES = {
         "checking": "Checking with Groq…",
     },
     "sarvam": {
-        "title": "Get your Sarvam key in three steps",
+        "title": "Get your Sarvam key",
         "saved_title": "Your Sarvam key",
         "steps": [
             ("Sign up at Sarvam with your Google account", [
@@ -93,14 +97,17 @@ _GUIDES = {
                           "get Rs 100 of free credit, about 3 hours of speech. No card needed."),
                 ("link", "Open Sarvam sign-up", "https://dashboard.sarvam.ai"),
             ]),
-            ("Create your API key and copy it", [
+            ("Click Create API Key", [
+                ("muted", "On the API keys page, the button is at the top right."),
                 ("link", "Open the API keys page", "https://indus.sarvam.ai/key-management"),
-                ("text", "a. Click Create API Key at the top right."),
                 ("img", "sarvam_create_button", 278),
-                ("text", "b. Type Talkative as the name and click Create key."),
+            ]),
+            ("Name it and click Create key", [
+                ("muted", "Type Talkative as the name."),
                 ("img", "sarvam_create_box", 280),
-                ("text", "c. Copy the key Sarvam shows you (it starts with sk_). "
-                         "Sarvam shows it only once."),
+            ]),
+            ("Copy the key", [
+                ("muted", "It starts with sk_. Sarvam shows it only once."),
                 ("muted", f"{APP_NAME} notices the copied key and fills it in below while "
                           "this page is open. Or paste it yourself."),
             ]),
@@ -431,18 +438,47 @@ class SpeechTab:
                                wraplength=_INSTR_W - 40)
         g["title"].pack(anchor="w", pady=(0, 10))
 
+        # The steps as a carousel (user, 2026-11-28): one step and its
+        # screenshot at a time, Back / dots / Next underneath. Every slide
+        # sits in the same grid cell, so the area keeps the tallest slide's
+        # height and the window doesn't jump while paging.
         g["steps"] = steps = ttk.Frame(box)
         steps.pack(anchor="w", fill="x")
+        stage = ttk.Frame(steps)
+        stage.pack(anchor="w", fill="x")
+        stage.columnconfigure(0, weight=1)
+        stage.rowconfigure(0, weight=1)
+        count = len(spec["steps"])
+        g["slides"], g["index"] = [], 0
         for i, (heading, lines) in enumerate(spec["steps"]):
-            row = ttk.Frame(steps)
-            row.pack(anchor="w", fill="x", pady=(0, 8))
-            ttk.Label(row, text=str(i + 1), style="Num.TLabel", width=2,
-                      anchor="center").pack(side="left", anchor="n", padx=(0, 10))
-            body = ttk.Frame(row)
-            body.pack(side="left", fill="x", expand=True)
-            ttk.Label(body, text=heading, style="Sub.TLabel", wraplength=_INSTR_W - 80,
-                      justify="left").pack(anchor="w", pady=(1, 4))
-            self._guide_lines(body, lines, _INSTR_W - 80)
+            slide = ttk.Frame(stage)
+            slide.grid(row=0, column=0, sticky="nsew")
+            top = ttk.Frame(slide)
+            top.pack(anchor="w", fill="x", pady=(0, 6))
+            ttk.Label(top, text=f"STEP {i + 1} OF {count}", style="Cap.TLabel").pack(
+                side="left", anchor="center")
+            ttk.Label(slide, text=heading, style="Sub.TLabel", wraplength=_INSTR_W - 40,
+                      justify="left").pack(anchor="w", pady=(0, 4))
+            self._guide_lines(slide, lines, _INSTR_W - 40)
+            g["slides"].append(slide)
+
+        nav = ttk.Frame(steps)
+        nav.pack(fill="x", pady=(8, 10))
+        g["back"] = ttk.Button(nav, text="‹ Back", width=8,
+                               command=lambda n=name: self._guide_go(n, -1))
+        g["back"].pack(side="left")
+        g["next"] = ttk.Button(nav, text="Next ›", width=8, style="Accent.TButton",
+                               command=lambda n=name: self._guide_go(n, +1))
+        g["next"].pack(side="right")
+        dots = ttk.Frame(nav)
+        dots.pack(side="left", expand=True)
+        g["dots"] = []
+        for i in range(count):
+            d = ttk.Label(dots, text="●", style="Dot.TLabel", cursor="hand2", padding=(3, 0))
+            d.pack(side="left")
+            d.bind("<Button-1>", lambda e, n=name, i=i: self._guide_show(n, i))
+            g["dots"].append(d)
+        self._guide_show(name, 0, g)
 
         # The key box: entry + Paste + Check and use, or "in use" + Remove.
         g["entry_row"] = entry_row = ttk.Frame(box)
@@ -473,6 +509,19 @@ class SpeechTab:
         self._guide_lines(notes, spec["notes"], _INSTR_W - 40)
         g["result"] = []   # (blob or None, message) from the check thread
         return g
+
+    def _guide_show(self, name, index, g=None):
+        g = g or self._guides[name]
+        last = len(g["slides"]) - 1
+        g["index"] = index = max(0, min(index, last))
+        g["slides"][index].tkraise()
+        g["back"].state(["disabled"] if index == 0 else ["!disabled"])
+        g["next"].state(["disabled"] if index == last else ["!disabled"])
+        for i, d in enumerate(g["dots"]):
+            d.configure(style="DotOn.TLabel" if i == index else "Dot.TLabel")
+
+    def _guide_go(self, name, step):
+        self._guide_show(name, self._guides[name]["index"] + step)
 
     # ---------------- state ----------------
 
