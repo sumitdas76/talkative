@@ -238,7 +238,7 @@ STT_BEAM_SIZE = 5
 # ---------------------------------------------------------------------------
 # Processing: "cloud" (default, ships out of the box -- see cloud/ and
 # CHANGELOG.md) vs "local" (fully offline, downloaded separately from
-# Settings -> General -> Processing). "cloud" skips loading the local
+# Settings -> Speech). "cloud" skips loading the local
 # Whisper and grammar models entirely (no RAM, no download) and instead
 # sends audio and text to CLOUD_ENDPOINT_URL (a Cloudflare Worker) for the
 # same two steps. Empty CLOUD_ENDPOINT_URL is treated as "not configured"
@@ -253,7 +253,7 @@ CLOUD_ENDPOINT_URL = "https://talkative-cloud.sumitdas76.workers.dev"
 # Was Microsoft Azure en-IN until its trial ended (2026-11-22). Developer
 # English always uses turbo.
 SPEECH_SERVICE = "us_english"
-# The user's own free Groq key (Settings > General > Cloud, optional;
+# The user's own free Groq key (Settings > Speech, Expert, optional;
 # groq_direct.py), DPAPI-encrypted by secret_store.protect(). Set: Cloud
 # calls Groq directly with it (Indian English too), and Talkative Cloud
 # only when it fails. "" = shared Cloud.
@@ -273,6 +273,10 @@ USE_SARVAM_KEY = True
 # Devanagari with the English words in English letters, "transcribe" all
 # Devanagari, "translate" English (gets the English pipeline).
 HINDI_STYLE = "translit"
+# Settings > Speech shows "easy" (Online / On this PC) or "expert" (language,
+# own keys, model cards). Only how the page looks; choices made in Expert
+# stay in force in Easy.
+SPEECH_UI = "easy"
 # Cloud busy or unreachable: app._cloud_transcribe() uses the Local voice
 # model when it's downloaded (kept loaded FALLBACK_IDLE_SECONDS after its
 # last use), otherwise retries Cloud after each of these waits (seconds).

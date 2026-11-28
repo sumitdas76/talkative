@@ -22,7 +22,7 @@ from tkinter import filedialog, messagebox, ttk
 from pynput import keyboard
 from PIL import Image, ImageColor, ImageDraw, ImageTk
 
-from . import __version__, app_icon, audio_devices, config, dev_mode, error_toast, feedback, fix_learning, grammar_engine, groq_direct, history, languages, mic_warmup, model_manager, overlay_thread, packaging, palette, pill, secret_store, settings, try_it_now, updater
+from . import __version__, app_icon, audio_devices, config, dev_mode, error_toast, feedback, fix_learning, history, mic_warmup, overlay_thread, packaging, palette, pill, settings, settings_speech, try_it_now, updater
 from .keynames import friendly as _friendly_key_name
 
 log = logging.getLogger(__name__)
@@ -452,10 +452,10 @@ _window = None
 # Feedback got its own page on 2026-10-30 (was the bottom of About).
 # Audio and Output share one page since 2026-10-31 (user request), which
 # also shows the devices in use. Dictation became History on 2026-11-23.
-_PAGES = ["General", "Auto Text", "History", "Hotkeys", "Audio & Output",
-          "Feedback", "About"]
-# General > Processing: the Cloud column's text width (beside Local).
-_CLOUD_COL_W = 300
+# Speech (2026-11-28) holds what General's Processing section did, first
+# as in the mock-up; General moved down to the settings people rarely change.
+_PAGES = ["Speech", "Auto Text", "History", "Hotkeys", "Audio & Output",
+          "General", "Feedback", "About"]
 # About's two columns: text width in each.
 _ABOUT_WRAP = 440
 
@@ -542,20 +542,7 @@ def _hotkey_display(key):
     return _friendly_key_name(key)
 
 
-def _card_points(parent, lines):
-    """Short bullet lines for a model card: a frame of '•' + text rows,
-    the text wrapping under itself rather than under the bullet."""
-    box = ttk.Frame(parent, style="CardBody.TFrame")
-    box.columnconfigure(1, weight=1)
-    for row, line in enumerate(lines):
-        ttk.Label(box, text="•", style="CardMuted.TLabel").grid(
-            row=row, column=0, sticky="nw", padx=(0, 6))
-        ttk.Label(box, text=line, style="CardMuted.TLabel", wraplength=185).grid(
-            row=row, column=1, sticky="w")
-    return box
-
-
-class _SettingsWindow:
+class _SettingsWindow(settings_speech.SpeechTab):
     def __init__(self, on_applied, model_controller, overlay):
         self.on_applied = on_applied
         self.model_controller = model_controller
@@ -618,6 +605,7 @@ class _SettingsWindow:
         area.columnconfigure(0, weight=1)
         area.rowconfigure(0, weight=1)
         builders = {
+            "Speech": self._tab_speech,
             "General": self._tab_general,
             "Auto Text": self._tab_dictionary,
             "History": self._tab_history,
@@ -629,23 +617,29 @@ class _SettingsWindow:
         }
         self._pages = {}
         self._wide_columns = []  # (second column, gap above it when stacked)
+        self._title_rows = {}
         for name in _PAGES:
             page = ttk.Frame(area, padding=(28, 16, 28, 8), style="Canvas.TFrame")
             page.grid(row=0, column=0, sticky="nsew")
-            ttk.Label(page, text=name, style="PageTitle.TLabel").pack(anchor="w", pady=(0, 10))
+            # A row, so a page can put a control beside its title (Speech:
+            # Easy / Expert).
+            title_row = ttk.Frame(page, style="Canvas.TFrame")
+            title_row.pack(fill="x", pady=(0, 10))
+            ttk.Label(title_row, text=name, style="PageTitle.TLabel").pack(side="left")
+            self._title_rows[name] = title_row
             body = ttk.Frame(page, style="Canvas.TFrame")
             body.pack(fill="both", expand=True)
             builders[name](body)
             self._pages[name] = page
 
         self._page_cap = None
-        self.page = "General"
+        self.page = "Speech"
         canvas.bind("<Configure>", lambda e: self._fit_scroll())
         # Bound on the window itself, so it covers every widget in it
         # (each one's bindtags include its toplevel), not the shared root.
         self.root.bind("<MouseWheel>", self._on_wheel)
         self.root.bind("<FocusIn>", self._scroll_to_focus)
-        self.select_page("General")
+        self.select_page("Speech")
         self._place_on_screen()
         self._watch_page_size()
         self.root.protocol("WM_DELETE_WINDOW", self._close)
@@ -693,7 +687,6 @@ class _SettingsWindow:
             second.grid(row=1, column=0, columnspan=2, sticky="new", pady=(gap, 0))
             # An emptied column in a "uniform" group would keep its width.
             second.master.columnconfigure(1, weight=0, uniform="")
-        self._cloud_spacer.configure(width=1)
 
     def _fit_scroll(self):
         """Size the page area: as tall as the tallest page (so the window
@@ -916,6 +909,34 @@ class _SettingsWindow:
         style.configure("Section.TLabel", foreground=title, font=(semi, 11))
         style.configure("Sub.TLabel", font=(semi, 10))
         style.configure("TSeparator", background=edge)
+        # Speech page (2026-11-28): Easy / Expert switch, small capitals
+        # headings, the Online / On this PC radios, step numbers, badges,
+        # and the hairline round the guide screenshots.
+        seg_bg = pill._mix(canvas, raised, 0.7)
+        style.configure("CanvasMuted.TLabel", background=canvas, foreground=muted)
+        style.configure("InstrTitle.TLabel", background=canvas, foreground=title,
+                        font=(semi, 12))
+        style.configure("Seg.TFrame", background=seg_bg)
+        style.configure("Seg.Toolbutton", background=seg_bg, foreground=fg,
+                        padding=(18, 4), borderwidth=0, relief="flat",
+                        lightcolor=seg_bg, darkcolor=seg_bg, bordercolor=seg_bg)
+        style.map("Seg.Toolbutton",
+                  background=[("selected", field), ("active", hover)],
+                  lightcolor=[("selected", field), ("active", hover)],
+                  darkcolor=[("selected", field), ("active", hover)],
+                  bordercolor=[("selected", field), ("active", hover)],
+                  foreground=[("selected", title)],
+                  relief=[("selected", "flat"), ("pressed", "flat")],
+                  font=[("selected", (semi, 10))])
+        style.configure("Cap.TLabel", foreground=muted, font=(semi, 8))
+        style.configure("Head.TRadiobutton", font=(semi, 10))
+        style.configure("Num.TLabel", background=title if dark else accent,
+                        foreground=canvas if dark else accent_fg, font=(semi, 9),
+                        padding=(2, 1))
+        style.configure("Badge.TLabel", background=title if dark else accent,
+                        foreground=canvas if dark else accent_fg, font=(semi, 8),
+                        padding=(6, 0))
+        style.configure("Shot.TFrame", background=border)
         # Boxes inside a section (the model cards, the dictation example):
         # a slightly tinted panel with a hairline edge.
         style.configure("Card.TFrame", background=inset, bordercolor=edge,
@@ -1071,6 +1092,7 @@ class _SettingsWindow:
                         style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e",
                                                           padx=(24, 0))
 
+        self._wide_columns.append((look_col, 10))
         look = self._section(look_col, "Appearance", first=True, grow=True)
         row = self._setting_row(look, "Theme")
         modes = ttk.Frame(row)
@@ -1111,292 +1133,6 @@ class _SettingsWindow:
                 anims, text=label, image=img, compound="left",
                 variable=self.var_listen, value=style, command=self._listen_style_changed,
             ).pack(side="left", padx=(16, 0))
-
-        # Cloud and Local as two parts, the local models under Local
-        # (2026-10-27, user request: the Models tab folded in here).
-        proc = self._section(f, "Processing")
-        cols = ttk.Frame(proc)
-        cols.pack(fill="x")
-        cols.columnconfigure(1, weight=1)
-        cloud_col = ttk.Frame(cols, width=_CLOUD_COL_W)
-        cloud_col.grid(row=0, column=0, sticky="nw", padx=(0, 32))
-        local_col = ttk.Frame(cols)
-        local_col.grid(row=0, column=1, sticky="new")
-        # Fixed width, so opening the key block doesn't widen the window.
-        self._cloud_spacer = ttk.Frame(cloud_col, width=_CLOUD_COL_W, height=1)
-        self._cloud_spacer.pack(side="bottom")
-        self._wide_columns += [(look_col, 10), (local_col, 14)]
-        ttk.Label(cloud_col, text="Cloud", style="Sub.TLabel").pack(anchor="w")
-        cloud_box = ttk.Frame(cloud_col, padding=(4, 2, 0, 0))
-        cloud_box.pack(fill="x")
-        # The heading row also carries the models' storage / update note
-        # on its right (was a line of its own under the cards; moved up
-        # 2026-11-23 so General fits 1366x768 with the animation row).
-        self._local_head = ttk.Frame(local_col)
-        self._local_head.pack(fill="x")
-        ttk.Label(self._local_head, text="Local", style="Sub.TLabel").pack(side="left")
-        local_box = ttk.Frame(local_col, padding=(4, 2, 0, 0))
-        local_box.pack(fill="x")
-        self.var_processing = tk.StringVar(value=config.PROCESSING_MODE)
-        self.var_speech_service = tk.StringVar(value=config.SPEECH_SERVICE)
-        # One choice across both sections (2026-10-27, user request: no
-        # separate "Cloud" button): an accent under Cloud selects Cloud
-        # with that speech service -- US English = Groq's Whisper, Indian
-        # English = Groq's whisper-large-v3 -- or Local's own button.
-        # Since 2026-11-23 the accent is one entry of a language list
-        # (languages.py): "Speak in" + the list; picking from the list picks
-        # Cloud too. var_engine is now "cloud" or "local".
-        self.var_engine = tk.StringVar(
-            value="cloud" if config.PROCESSING_MODE == "cloud" else "local")
-        lang_row = ttk.Frame(cloud_box)
-        lang_row.pack(anchor="w", fill="x", pady=1)
-        ttk.Radiobutton(
-            lang_row, text="Speak in", variable=self.var_engine, value="cloud",
-            command=self._engine_changed,
-        ).pack(side="left")
-        self.language_combo = ttk.Combobox(
-            lang_row, values=[languages.LABELS[i] for i in languages.IDS],
-            state="readonly", width=24)
-        self.language_combo.set(languages.LABELS.get(
-            config.SPEECH_SERVICE, languages.LABELS["us_english"]))
-        self.language_combo.pack(side="left", padx=(6, 0))
-        self.language_combo.bind("<<ComboboxSelected>>", self._language_picked)
-        self._build_own_key(cloud_box)
-
-        self.local_radio = ttk.Radiobutton(
-            local_box, text="Fully offline. Nothing leaves this PC.",
-            variable=self.var_engine, value="local",
-            command=self._engine_changed,
-        )
-        self.local_radio.pack(anchor="w", pady=1)
-
-        # No general "Download voice model" button here any more (2026-11-23,
-        # user: it didn't say whether it was Fast or Accurate; it fetched
-        # whichever was selected). The Fast and Accurate cards below each
-        # have their own Download; this line only says which one Local
-        # still needs.
-        self._local_error = []
-        self.local_status = ttk.Label(local_box, text="", style="Muted.TLabel",
-                                      wraplength=640)
-        self._render_local_download()
-        models = ttk.Frame(local_box)
-        models.pack(fill="x", pady=(6, 0))
-        self._build_models(models)
-
-    # ---------------- own Groq key (2026-11-22) ----------------
-
-    def _build_own_key(self, parent):
-        """Under the Cloud language: which Groq key Cloud uses. Talkative's
-        shared key needs nothing; your own free key (groq_direct.py) gets a
-        step-by-step guide and a box to paste it in (2026-11-23, user
-        request: two clear choices instead of a folded link). Acts at once,
-        like the grammar switch: no Save needed."""
-        self._key_result = []   # (reason or None, blob) from the check thread
-        wrap = _CLOUD_COL_W - 24
-        self.var_key_choice = tk.StringVar(
-            value="own" if groq_direct.active() else "shared")
-        choices = ttk.Frame(parent, padding=(22, 4, 0, 0))
-        choices.pack(anchor="w", fill="x")
-        self.key_shared_radio = ttk.Radiobutton(
-            choices, text="Talkative's shared key (ready to use)",
-            variable=self.var_key_choice, value="shared", command=self._key_choice_changed)
-        self.key_shared_radio.pack(anchor="w", pady=1)
-        self.key_own_radio = ttk.Radiobutton(
-            choices, text="My own free Groq key", variable=self.var_key_choice,
-            value="own", command=self._key_choice_changed)
-        self.key_own_radio.pack(anchor="w", pady=1)
-        self.key_status = ttk.Label(choices, text="", wraplength=wrap, justify="left")
-        self.key_status.pack(anchor="w", side="bottom", pady=(4, 0))
-
-        self.key_box = ttk.Frame(choices, padding=(22, 2, 0, 0))
-        ttk.Label(
-            self.key_box, wraplength=wrap - 22, justify="left", style="Muted.TLabel",
-            text="Your own key has its own daily limit, and your audio goes "
-                 "straight to Groq. If it stops working, the shared key is used.",
-        ).pack(anchor="w")
-        # The guide: what to click on console.groq.com, step by step.
-        self.key_guide = ttk.Frame(self.key_box)
-        self.key_guide.columnconfigure(1, weight=1)
-        steps = [
-            None,  # 1: the link, below
-            "Sign in with Google.",
-            "Click Create API Key.",
-            "Type a name, such as Talkative. You can leave the description empty.",
-            "Create it, then copy the key. Groq shows it only once.",
-            "Paste it below and click Check and use.",
-        ]
-        for i, step in enumerate(steps):
-            ttk.Label(self.key_guide, text=f"{i + 1}.", style="Muted.TLabel").grid(
-                row=i, column=0, sticky="nw", padx=(0, 6))
-            if step is None:
-                link = ttk.Label(self.key_guide, text="Open console.groq.com/keys",
-                                 cursor="hand2", foreground=self._link, takefocus=True)
-                for seq in ("<Button-1>", "<Return>", "<space>"):
-                    link.bind(seq, lambda e: webbrowser.open("https://console.groq.com/keys"))
-                link.grid(row=i, column=1, sticky="w")
-            else:
-                ttk.Label(self.key_guide, text=step, wraplength=wrap - 44,
-                          justify="left").grid(row=i, column=1, sticky="w")
-        self.key_card_note = ttk.Label(
-            self.key_box, wraplength=wrap - 22, justify="left", style="Muted.TLabel",
-            text="The free plan is plenty, so there's no need to add a credit card.")
-
-        self.key_entry_row = ttk.Frame(self.key_box)
-        ttk.Label(self.key_entry_row, text="Your key:").pack(anchor="w")
-        self.var_groq_key = tk.StringVar()
-        self.key_entry = ttk.Entry(self.key_entry_row, textvariable=self.var_groq_key,
-                                   show="•", width=18)
-        self.key_entry.pack(side="left", padx=(0, 6), pady=(2, 0))
-        self.key_entry.bind("<Return>", lambda e: self._check_own_key())
-        self.key_check_btn = ttk.Button(self.key_entry_row, text="Check and use",
-                                        command=self._check_own_key)
-        self.key_check_btn.pack(side="left")
-        self.key_saved_row = ttk.Frame(self.key_box)
-        self.key_left = ttk.Label(self.key_saved_row, text="", wraplength=wrap - 22,
-                                  justify="left")
-        self.key_left.pack(anchor="w")
-        ttk.Button(self.key_saved_row, text="Remove key",
-                   command=self._remove_own_key).pack(anchor="w", pady=(4, 0))
-        self._render_own_key()
-
-    def _key_choice_changed(self):
-        # Acts at once. The saved key is kept when the shared key is
-        # picked: people swap between the two to have enough for the day.
-        own = self.var_key_choice.get() == "own"
-        config.USE_OWN_GROQ_KEY = own
-        settings.save({"use_own_groq_key": own})
-        status = ""
-        if groq_direct.saved():
-            status = ("Your key is in use again." if own else
-                      "Using the shared key. Your own key is kept: pick it "
-                      "again to switch back.")
-        self._render_own_key(status)
-        self._fit_scroll()
-
-    def _render_own_key(self, status=None):
-        saved = groq_direct.saved()
-        own = self.var_key_choice.get() == "own"
-        if status is not None:
-            self.key_status.config(text=status)
-        if not own:
-            self.key_box.pack_forget()
-            return
-        self.key_box.pack(anchor="w", fill="x", after=self.key_own_radio)
-        if saved:
-            # The guide is for getting a key; with one in use it's noise.
-            self.key_guide.pack_forget()
-            self.key_card_note.pack_forget()
-            self.key_entry_row.pack_forget()
-            left = groq_direct.left_today.get(groq_direct.STT_MODEL)
-            text = "Using your key."
-            if left is not None:
-                text += f" About {left:,} transcriptions left today."
-            self.key_left.config(text=text)
-            self.key_saved_row.pack(anchor="w", pady=(6, 0))
-        else:
-            self.key_saved_row.pack_forget()
-            self.key_guide.pack(anchor="w", fill="x", pady=(6, 0))
-            self.key_card_note.pack(anchor="w", pady=(6, 0))
-            self.key_entry_row.pack(anchor="w", pady=(6, 0))
-
-    def _check_own_key(self):
-        candidate = self.var_groq_key.get().strip()
-        if not candidate:
-            self._render_own_key("Paste your key first.")
-            return
-        self.key_check_btn.state(["disabled"])
-        self._render_own_key("Checking with Groq…")
-
-        def work():
-            reason = groq_direct.check_key(candidate)
-            blob = None
-            if reason is None:
-                try:
-                    blob = secret_store.protect(candidate)
-                except Exception:
-                    reason = "Couldn't store the key safely on this PC."
-            if reason is None:
-                # Saved here, not in the poll: closing Settings before
-                # Groq answered used to lose a key that had passed the
-                # check (neutral QA 2026-11-23).
-                config.GROQ_KEY_DPAPI = blob
-                config.USE_OWN_GROQ_KEY = True
-                settings.save({"groq_key_dpapi": blob, "use_own_groq_key": True})
-            self._key_result.append((reason, blob))
-
-        threading.Thread(target=work, daemon=True).start()
-        self.root.after(150, self._poll_own_key)
-
-    def _poll_own_key(self):
-        try:
-            if not self.root.winfo_exists():
-                return
-        except tk.TclError:
-            return   # Settings closed meanwhile; the key was saved anyway
-        if not self._key_result:
-            self.root.after(150, self._poll_own_key)
-            return
-        reason, blob = self._key_result.pop()
-        self.key_check_btn.state(["!disabled"])
-        if reason:
-            self._render_own_key(reason)
-            return
-        self.var_groq_key.set("")
-        self._render_own_key("Key works. Your dictations now use it.")
-
-    def _remove_own_key(self):
-        config.GROQ_KEY_DPAPI = ""
-        settings.save({"groq_key_dpapi": ""})
-        groq_direct.left_today.clear()
-        self.var_key_choice.set("shared")
-        self._render_own_key("Key removed. The shared key is used again.")
-        self._fit_scroll()
-
-    def _engine_changed(self):
-        engine = self.var_engine.get()
-        if engine == "local":
-            self.var_processing.set("local")
-        else:
-            self.var_processing.set("cloud")
-        self._render_local_download()
-
-    def _language_picked(self, _event=None):
-        label = self.language_combo.get()
-        picked = next((i for i in languages.IDS if languages.LABELS[i] == label), None)
-        if picked:
-            self.var_speech_service.set(picked)
-        self.language_combo.selection_clear()
-        self.var_engine.set("cloud")
-        self._engine_changed()
-
-    def _local_need_text(self):
-        """What Local still needs, naming the model; "" when the chosen
-        voice model is downloaded (the cards then say "Downloaded")."""
-        # Only while Local is picked: it's about Local, and Cloud users
-        # (the default) would pay a line of height for nothing.
-        if self.var_engine.get() != "local" or model_manager.is_downloaded(config.MODEL_SIZE):
-            return ""
-        chosen = model_manager.MODELS.get(
-            model_manager.tier_for_size(config.MODEL_SIZE) or "fast",
-            model_manager.MODELS["fast"])["label"]
-        others = [info["label"] for info in model_manager.MODELS.values()
-                  if info["label"] != chosen and model_manager.is_downloaded(info["size"])]
-        if others:
-            return (f"The {chosen} voice model isn't downloaded. Download it below, "
-                    f"or pick {others[0]}.")
-        names = " or ".join(info["label"] for info in model_manager.MODELS.values())
-        return f"Local needs a voice model. Download {names} below."
-
-    def _render_local_download(self):
-        text = self._local_need_text()
-        if text:
-            self.local_status.config(text=text)
-            # Right under the Local radio, also when shown again later.
-            self.local_status.pack(anchor="w", pady=(2, 0), after=self.local_radio)
-        else:
-            self.local_status.pack_forget()
-        while self._local_error:
-            messagebox.showerror(APP_NAME, self._local_error.pop(0), parent=self.root)
 
     def _listen_style_changed(self):
         """Applies at once (like the color scheme) and plays a preview;
@@ -1934,527 +1670,6 @@ class _SettingsWindow:
                  "dictation is inserted as a single edit.",
         ).pack(anchor="w", pady=(10, 0))
 
-    # Local models (General > Processing > Local). Worker threads only write _model_ops / _model_errors;
-    # a ~300ms poll loop on the Tk thread reads them and is the only thing
-    # that touches widgets.
-
-    def _build_models(self, f):
-        self._model_ops = {}     # tier -> "download" | "load" | "delete"
-        self._model_errors = []  # messages appended by workers, shown by the poll
-        self._tiles = {}
-
-        tiles_row = ttk.Frame(f)
-        tiles_row.pack(fill="x", pady=(2, 6))
-        # Voice models on the left (pick one), the grammar model on the
-        # right (optional), each card with its download size, RAM and our
-        # advice (2026-11-11, user request). Column count follows however
-        # many tiers exist.
-        n_tiles = len(model_manager.MODELS)
-        for col in range(n_tiles + 1):
-            tiles_row.columnconfigure(col, weight=1, uniform="tile")
-        ttk.Label(tiles_row, text="Voice model: pick one", style="Muted.TLabel").grid(
-            row=0, column=0, columnspan=n_tiles, sticky="w", pady=(0, 4))
-        ttk.Label(tiles_row, text="Grammar: optional", style="Muted.TLabel").grid(
-            row=0, column=n_tiles, sticky="w", padx=(12, 0), pady=(0, 4))
-        # One radio per voice card: picking one switches at once (no Save),
-        # like the grammar switch; disabled until that model is downloaded.
-        self.var_voice = tk.StringVar(
-            value=model_manager.tier_for_size(config.MODEL_SIZE) or "fast")
-        for col, (tier, info) in enumerate(model_manager.MODELS.items()):
-            box = ttk.Frame(tiles_row, style="Card.TFrame", padding=(12, 10))
-            box.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 12, 0))
-            radio = ttk.Radiobutton(
-                box, text=f"{info['label']} - {info['tagline']}",
-                variable=self.var_voice, value=tier, style="Card.TRadiobutton",
-                command=lambda t=tier, i=info: self._voice_picked(t, i),
-            )
-            radio.pack(anchor="w")
-            points = _card_points(box, info["points"] + [
-                f"{info['download_gb']} GB download",
-                f"Uses about {model_manager.gb(info['ram_mb'])} of RAM"])
-            points.pack(anchor="w", fill="x", pady=(2, 0))
-            ttk.Label(box, text=info["advice"], style="Card.TLabel",
-                      wraplength=200).pack(anchor="w", pady=(6, 0))
-            # Status and buttons packed from the bottom: the three cards
-            # stretch to one height, so the buttons line up.
-            btn_row = ttk.Frame(box, style="CardBody.TFrame")
-            btn_row.pack(side="bottom", anchor="w", pady=(6, 0))
-            # Status and version share a line ("In use.  Version 1").
-            state_row = ttk.Frame(box, style="CardBody.TFrame")
-            state_row.pack(side="bottom", anchor="w", pady=(8, 0))
-            status = ttk.Label(state_row, text="", style="Card.TLabel", wraplength=200)
-            status.pack(side="left")
-            version_label = ttk.Label(state_row, text="", style="CardMuted.TLabel")
-            version_label.pack(side="left", padx=(8, 0))
-            bar = ttk.Progressbar(box, mode="indeterminate", length=180)
-            latency = points
-            action = ttk.Button(btn_row)
-            delete = ttk.Button(
-                btn_row, text="Delete",
-                command=lambda t=tier, i=info: self._model_delete(t, i),
-            )
-            self._tiles[tier] = {
-                "info": info, "box": box, "latency": latency, "radio": radio,
-                "btn_row": btn_row,
-                "version_label": version_label,
-                "status": status, "bar": bar,
-                "action": action, "delete": delete, "state": None,
-            }
-
-        self._build_grammar_section(tiles_row).grid(
-            row=1, column=n_tiles, sticky="nsew", padx=(12, 0))
-
-        # Total for the chosen combination, only while Local is picked
-        # (Cloud keeps no model in memory).
-        self.ram_label = ttk.Label(f, text="", wraplength=640)
-        self._ram_text = None
-
-        notes = ttk.Frame(self._local_head)
-        notes.pack(side="right")
-        self.storage_label = ttk.Label(notes, style="Muted.TLabel", text="")
-        self.storage_label.pack(side="left")
-        self.update_label = ttk.Label(notes, style="Muted.TLabel", text="")
-        self.update_label.pack(side="left", padx=(12, 0))
-        self.undo_btn = ttk.Button(
-            f, text="Undo last update", command=self._undo_update
-        )
-        self._undoing = False
-        self._poll_models()
-
-    def _build_grammar_section(self, f):
-        # Opt-in since 2026-11-11 (measured: rarely helps, often more than
-        # half of Local's wait). Like the voice model card, it acts at once
-        # -- the switch doesn't wait for Save -- and it only shows once the
-        # model is downloaded, so it never claims "on" for a missing model.
-        box = ttk.Frame(f, style="Card.TFrame", padding=(12, 10))
-        box.columnconfigure(0, weight=1)
-        ttk.Label(box, text="Optimize Narration", style="CardTitle.TLabel").grid(
-            row=0, column=0, sticky="w")
-        self.var_local_grammar = tk.BooleanVar(value=config.ENABLE_GRAMMAR_ENGINE)
-        switch = ttk.Checkbutton(box, variable=self.var_local_grammar,
-                                 style="Card.Switch.TCheckbutton",
-                                 command=self._grammar_switched)
-        _card_points(box, [
-            "Fixes small grammar slips",
-            "2 to 6 seconds slower",
-            "1.5 GB download",
-            f"Uses about {model_manager.gb(model_manager.GRAMMAR_RAM_MB)} of RAM",
-        ]).grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
-        ttk.Label(
-            box, text="Most dictations don't need it.",
-            style="Card.TLabel", wraplength=200,
-        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        # Row 3 takes the spare height, so status and buttons sit at the
-        # bottom, level with the voice cards'.
-        box.rowconfigure(3, weight=1)
-        status = ttk.Label(box, text="", wraplength=200, style="Card.TLabel")
-        status.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        bar = ttk.Progressbar(box, mode="indeterminate", length=180)
-        btn_row = ttk.Frame(box, style="CardBody.TFrame")
-        btn_row.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        download = ttk.Button(
-            btn_row, text="Download and turn on", command=self._grammar_download
-        )
-        delete = ttk.Button(btn_row, text="Delete", command=self._grammar_delete)
-        self._grammar_tile = {
-            "box": box, "status": status, "bar": bar, "switch": switch,
-            "download": download, "delete": delete, "state": None,
-        }
-        self._grammar_op = None
-        return box
-
-    def _grammar_switched(self):
-        on = self.var_local_grammar.get()
-        config.ENABLE_GRAMMAR_ENGINE = on
-        settings.save({"local_grammar": on})
-        self._grammar_tile["state"] = None  # re-render the status line
-
-        def work():
-            if on:
-                grammar_engine.load_if_used()
-            else:
-                grammar_engine.unload()
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _model_tile_state(self, tier, size):
-        op = self._model_ops.get(tier)
-        if op is not None:
-            return op
-        if not model_manager.is_downloaded(size):
-            return "none"
-        if size == config.MODEL_SIZE and (
-            self.model_controller is None or self.model_controller.has_model()
-        ):
-            return "in_use"
-        return "not_in_use"
-
-    def _render_model_tile(self, tier):
-        tile = self._tiles[tier]
-        info = tile["info"]
-        state = self._model_tile_state(tier, info["size"])
-
-        # Refreshed every poll regardless of whether the overall state
-        # changed, so it updates live if a background update swaps the
-        # files in without the tile ever passing through "download".
-        key = f"speech-{tier}"
-        if state in ("in_use", "not_in_use") and key in updater.MANAGED:
-            # Accurate isn't in the update manifest: fixed Hugging Face repo.
-            ver = updater.installed_version(key)
-            tile["version_label"].config(text=f"Version {ver}" if ver else "")
-        else:
-            tile["version_label"].config(text="")
-
-        if state == tile["state"]:
-            return
-        tile["state"] = state
-
-        bar, status = tile["bar"], tile["status"]
-        action, delete = tile["action"], tile["delete"]
-        action.pack_forget()
-        delete.pack_forget()
-        if state == "download":
-            bar.config(mode="determinate", maximum=100, value=0)
-            # Packed from the bottom just above the buttons: under the
-            # status line, as in the grammar card.
-            bar.pack(side="bottom", anchor="w", pady=(4, 0), after=tile["btn_row"])
-            self._show_download_progress(tier)
-            return
-        if state == "load":
-            # How long a load takes can't be measured as it goes (unlike a
-            # download's bytes), so a moving bar plus the usual time.
-            status.config(text=f"Loading the {info['label']} model… "
-                               f"this takes {info['load_note']}.")
-            bar.config(mode="indeterminate")
-            bar.pack(side="bottom", anchor="w", pady=(4, 0), after=tile["btn_row"])
-            bar.start(12)
-            return
-        bar.stop()
-        bar.pack_forget()
-
-        if state == "none":
-            status.config(text="Not downloaded.")
-            action.config(
-                text="Download",
-                command=lambda: self._model_download(tier, info),
-            )
-            action.pack(side="left")
-        elif state == "delete":
-            status.config(text="Deleting…")
-        elif state == "in_use":
-            status.config(text="In use.")
-            delete.pack(side="left")
-        else:  # not_in_use: picked with the card's radio button
-            # Short: it shares a line with "Version N", and a longer text
-            # widened all three cards (window 908 -> 1055 px).
-            status.config(text="Downloaded.")
-            delete.pack(side="left")
-
-    def _grammar_tile_state(self):
-        if self._grammar_op is not None:
-            return self._grammar_op
-        if grammar_engine.is_downloading():
-            return "download"   # started elsewhere (Local setup's background stage)
-        return "installed" if grammar_engine.is_installed() else "none"
-
-    def _render_grammar_tile(self):
-        tile = self._grammar_tile
-        state = self._grammar_tile_state()
-        if state == "installed":
-            state = "on" if config.ENABLE_GRAMMAR_ENGINE else "off"
-        if state == tile["state"]:
-            return
-        tile["state"] = state
-
-        bar, status, switch = tile["bar"], tile["status"], tile["switch"]
-        download, delete = tile["download"], tile["delete"]
-        download.pack_forget()
-        delete.pack_forget()
-        switch.grid_remove()
-        if state == "download":
-            bar.config(mode="determinate", maximum=100, value=0)
-            bar.grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
-            self._show_download_progress(None)
-            return
-        if state == "delete":
-            status.config(text="Deleting…")
-            bar.config(mode="indeterminate")
-            bar.grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
-            bar.start(12)
-            return
-        bar.stop()
-        bar.grid_remove()
-
-        if state == "none":
-            status.config(text="Not downloaded. Off.")
-            download.pack(side="left")
-            return
-        self.var_local_grammar.set(state == "on")
-        switch.grid(row=0, column=1, sticky="e")
-        status.config(text="On." if state == "on" else
-                      "Off. Delete frees 1.5 GB.")
-        delete.pack(side="left")
-
-    def _grammar_download(self):
-        self._grammar_op = "download"
-
-        def work():
-            try:
-                grammar_engine.download()
-                # The button says "Download and turn on".
-                config.ENABLE_GRAMMAR_ENGINE = True
-                settings.save({"local_grammar": True})
-                grammar_engine.load_if_used()
-            except Exception as exc:
-                self._model_errors.append(
-                    f"Could not download Optimize Narration:\n{exc}"
-                )
-            finally:
-                self._grammar_op = None
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _grammar_delete(self):
-        if not messagebox.askyesno(
-            APP_NAME,
-            "Remove the Optimize Narration files?\n\n"
-            "This frees about 1.5 GB. “Cleaned up” dictations will keep "
-            "working with basic rules only. You can download it again "
-            "any time from here.",
-            icon="warning", parent=self.root,
-        ):
-            return
-        self._grammar_op = "delete"
-
-        def work():
-            try:
-                grammar_engine.delete()
-            finally:
-                config.ENABLE_GRAMMAR_ENGINE = False
-                settings.save({"local_grammar": False})
-                self._grammar_op = None
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _poll_models(self):
-        for tier in self._tiles:
-            self._render_model_tile(tier)
-            if self._tiles[tier]["state"] == "download":
-                self._show_download_progress(tier)
-        self._sync_voice_radios()
-        self._render_grammar_tile()
-        if self._grammar_tile["state"] == "download":
-            self._show_download_progress(None)
-        self._render_local_download()
-        self._render_ram()
-        while self._model_errors:
-            messagebox.showerror(APP_NAME, self._model_errors.pop(0), parent=self.root)
-        self.storage_label.config(
-            text=f"Models use {model_manager.storage_used_mb():.0f} MB."
-        )
-        status = updater.get_status()
-        if status["downloading"]:
-            self.update_label.config(text="An update is downloading in the background…")
-        elif status["last_check"]:
-            self.update_label.config(text=f"Last checked for updates: {status['last_check']}")
-        else:
-            self.update_label.config(text="Updates are checked automatically.")
-        grace = status["grace"]
-        if grace and not self._undoing:
-            self.undo_btn.config(
-                text=f"Undo last update (available for your next "
-                     f"{max(0, grace.get('words_left', 0))} words)",
-                state="normal",
-            )
-            self.undo_btn.pack(anchor="w", pady=(6, 0))
-        elif self._undoing:
-            self.undo_btn.config(text="Undoing…", state="disabled")
-        else:
-            self.undo_btn.pack_forget()
-        self.root.after(300, self._poll_models)
-
-    def _render_ram(self):
-        """'With Fast and Optimize Narration on, Talkative uses about 2.3 GB
-        of RAM.' -- for the voice model in use and the grammar switch, shown
-        only while Local is picked."""
-        text = ""
-        if self.var_engine.get() == "local":
-            size = config.MODEL_SIZE
-            tier = model_manager.tier_for_size(size) or "fast"
-            grammar = config.ENABLE_GRAMMAR_ENGINE and grammar_engine.is_installed()
-            label = model_manager.MODELS[tier]["label"]
-            combo = f"{label} voice model and Optimize Narration {'on' if grammar else 'off'}"
-            text = (f"With the {combo}, {APP_NAME} uses about "
-                    f"{model_manager.gb(model_manager.ram_mb(size, grammar))} of RAM.")
-        if text == self._ram_text:
-            return
-        self._ram_text = text
-        if text:
-            self.ram_label.config(text=text)
-            self.ram_label.pack(anchor="w", pady=(0, 4))
-        else:
-            self.ram_label.pack_forget()
-
-    def _undo_update(self):
-        if self._undoing or self.model_controller is None:
-            return
-        if not messagebox.askyesno(
-            APP_NAME,
-            "Go back to the previous version? This update will not be "
-            "offered again.",
-            parent=self.root,
-        ):
-            return
-        self._undoing = True
-
-        def work():
-            try:
-                self.model_controller.undo_update()
-            finally:
-                self._undoing = False
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _model_download(self, tier, info):
-        self._model_ops[tier] = "download"
-
-        def work():
-            try:
-                model_manager.download(info["size"])
-            except Exception as exc:
-                self._model_errors.append(
-                    f"Could not download the {info['label']} model:\n{exc}"
-                )
-            finally:
-                self._model_ops.pop(tier, None)
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _show_download_progress(self, tier):
-        """'Downloading… 37% (530 of 1446 MB)' and the bar's value, for a
-        voice model `tier` or (None) the grammar model. Measured from the
-        model's own folder, so two downloads at once don't mix."""
-        if tier is None:
-            tile = self._grammar_tile
-            done = model_manager.folder_mb(grammar_engine.engine_dir())
-            needed = model_manager.GRAMMAR_DOWNLOAD_MB
-        else:
-            tile = self._tiles[tier]
-            done = model_manager.speech_download_mb(tile["info"]["size"])
-            needed = tile["info"]["download_mb"]
-        pct = model_manager.download_percent(done, needed)
-        tile["bar"].config(value=pct)
-        tile["status"].config(
-            text=f"Downloading… {pct}% ({min(int(done), needed)} of {needed} MB)")
-
-    def _sync_voice_radios(self):
-        """Radios follow the model actually in use (so a failed switch
-        snaps back), and can only pick a downloaded model while nothing
-        is downloading, loading or deleting."""
-        busy = bool(self._model_ops) or self.model_controller is None
-        if not busy:
-            in_use = model_manager.tier_for_size(config.MODEL_SIZE)
-            if in_use and self.var_voice.get() != in_use:
-                self.var_voice.set(in_use)
-        for tier, tile in self._tiles.items():
-            ok = not busy and model_manager.is_downloaded(tile["info"]["size"])
-            want = "normal" if ok else "disabled"
-            if str(tile["radio"].cget("state")) != want:
-                tile["radio"].config(state=want)
-
-    def _voice_picked(self, tier, info):
-        if info["size"] == config.MODEL_SIZE or self._model_ops:
-            return
-        self._model_use(tier, info)
-
-    def _model_use(self, tier, info):
-        if self.model_controller is None:
-            return
-        self._model_ops[tier] = "load"
-        self.model_controller.reload(
-            info["size"], on_done=lambda ok: self._model_ops.pop(tier, None)
-        )
-
-    def _model_delete_worker(self, tier, size):
-        self._model_ops[tier] = "delete"
-
-        def work():
-            try:
-                model_manager.delete(size)
-            finally:
-                self._model_ops.pop(tier, None)
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _model_delete(self, tier, info):
-        size = info["size"]
-        # Not guaranteed to exist -- there's only one tier since Accurate
-        # was removed, but this stays tier-count-agnostic in case another
-        # tier is ever added back.
-        other_tiers = [t for t in model_manager.MODELS if t != tier]
-        other_tier = other_tiers[0] if other_tiers else None
-        other = model_manager.MODELS[other_tier] if other_tier else None
-
-        if size != config.MODEL_SIZE:
-            if messagebox.askyesno(
-                APP_NAME,
-                f"Delete the {info['label']} model?\n\n"
-                "You can download it again at any time.",
-                parent=self.root,
-            ):
-                self._model_delete_worker(tier, size)
-            return
-
-        if self.model_controller is None:
-            messagebox.showinfo(
-                APP_NAME, "The model currently in use can't be deleted.",
-                parent=self.root,
-            )
-            return
-
-        if other is not None and model_manager.is_downloaded(other["size"]):
-            if not messagebox.askyesno(
-                APP_NAME,
-                f"The {info['label']} model is currently in use.\n\n"
-                f"“{APP_NAME}” will switch to the {other['label']} model "
-                f"first, then delete {info['label']}. Continue?",
-                parent=self.root,
-            ):
-                return
-            self._model_ops[other_tier] = "load"
-            self._model_ops[tier] = "delete"
-
-            def done(ok):
-                self._model_ops.pop(other_tier, None)
-                if ok:
-                    try:
-                        model_manager.delete(size)
-                    finally:
-                        self._model_ops.pop(tier, None)
-                else:
-                    self._model_ops.pop(tier, None)
-
-            self.model_controller.reload(other["size"], on_done=done)
-            return
-
-        if config.PROCESSING_MODE == "cloud":
-            question = (
-                f"Delete the {info['label']} model?\n\n"
-                "Cloud dictation keeps working. Local mode needs it, so "
-                "you'd download it again before switching to Local."
-            )
-        else:
-            question = (
-                f"The {info['label']} model is the only model downloaded.\n\n"
-                "Deleting it turns dictation off until you download a model "
-                "again. Delete anyway?"
-            )
-        if messagebox.askyesno(
-            APP_NAME, question, icon="warning", parent=self.root,
-        ):
-            self.model_controller.unload()
-            self._model_delete_worker(tier, size)
-
     def _tab_about(self, f):
         self._star_card(f)
         # Two columns under the star card (2026-11-23, user request, like
@@ -2714,9 +1929,7 @@ class _SettingsWindow:
             "theme": self.var_theme.get(),
             "color_scheme": self.var_scheme.get(),
             "listen_style": self.var_listen.get(),
-            "processing_mode": self.var_processing.get(),
             "send_diagnostics": self.var_diagnostics.get(),
-            "speech_service": self.var_speech_service.get(),
             "enable_history": self.var_history.get(),
             "insert_mode": self.var_insert.get(),
             "append_space": self.var_space.get(),
@@ -2725,6 +1938,7 @@ class _SettingsWindow:
             "dictionary": dictionary,
         }
         values["usage_count"] = self.var_usage.get()
+        self._speech_values(values)
         problem = _hotkey_problem(
             self.pending_hotkey or _key_names(config.HOTKEY),
             self.pending_dev_hotkey if self.pending_dev_hotkey is not None

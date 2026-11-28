@@ -88,6 +88,7 @@ _KEYS = {
     "sarvam_key_dpapi": "SARVAM_KEY_DPAPI",
     "use_sarvam_key": "USE_SARVAM_KEY",
     "hindi_style": "HINDI_STYLE",
+    "speech_ui": "SPEECH_UI",
     "fix_suggestions": "FIX_SUGGESTIONS",
     "fix_dismissed": "FIX_DISMISSED",
     # Not in the settings UI: 0.0 turns the mic pre-roll off.
@@ -198,6 +199,8 @@ def load_into_config(path=None):
             if not languages.valid(value):
                 continue
         if key == "hindi_style" and value not in languages.HINDI_STYLES:
+            continue
+        if key == "speech_ui" and value not in ("easy", "expert"):
             continue
         setattr(config, attr, value)
         applied[key] = value

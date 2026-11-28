@@ -81,7 +81,7 @@ def _build(overlay):
             root, padding=(16, 0, 16, 0), wraplength=420,
             text="Prefer everything to stay on your PC? You can download "
                  "the voice and grammar models any time from Settings -> "
-                 "General -> Processing.",
+                 "Speech -> On this PC.",
         ).pack(anchor="w")
 
         bar = ttk.Frame(root, padding=(16, 14, 16, 12))

@@ -21,7 +21,7 @@ corrections are cleaned up on the way.
 
 By default, Talkative processes dictation via Cloud — your audio goes to
 a remote server for transcription and cleanup, then is discarded, not
-stored. Prefer fully offline? Switch to Local in Settings → General any
+stored. Prefer fully offline? Switch to On this PC in Settings → Speech any
 time and download the voice model (about 0.5 GB). After that, your
 audio and text never leave your PC.
 

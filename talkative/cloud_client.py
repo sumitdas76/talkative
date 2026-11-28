@@ -356,7 +356,7 @@ def take_key_notice():
     if _key_notice["pending"] and not _key_notice["shown"]:
         _key_notice["pending"], _key_notice["shown"] = False, True
         return ("Groq refused your own key, so Talkative Cloud is being used. "
-                "Check the key in Settings > General.")
+                "Check the key in Settings > Speech.")
     if _sarvam_notice["pending"] and not _sarvam_notice["shown"]:
         why = _sarvam_notice["pending"]
         _sarvam_notice["pending"], _sarvam_notice["shown"] = "", True
@@ -529,7 +529,7 @@ def rewrite(text, instruction):
         # Busy, or this install's 100 rewrites today are used up.
         raise RewriteFailed("Talkative Cloud can't take more rewrites right now. "
                             "Try again later, or add your own free Groq key in "
-                            "Settings > General.")
+                            "Settings > Speech.")
     if status == 404:
         raise RewriteFailed("Talkative Cloud can't rewrite text yet.")
     if status != 200:

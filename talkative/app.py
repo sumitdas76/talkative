@@ -444,7 +444,7 @@ class TalkativeApp:
         self.transcriber = None
         self._no_model = True
         gc.collect()
-        self.tray.set_loading("no model: open Settings, then General")
+        self.tray.set_loading("no model: open Settings, then Speech")
 
     def updater_controller(self):
         """The narrow surface updater.py drives a model swap through.
@@ -598,7 +598,7 @@ class TalkativeApp:
             if self._no_model:
                 self.tray.notify(
                     "No speech model is installed. Open Settings, then the "
-                    "General tab, to download one under Local."
+                    "Speech page, to download one under On this PC."
                 )
             else:
                 self.tray.notify("Still loading the speech model, please wait...")

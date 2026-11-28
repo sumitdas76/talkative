@@ -20,7 +20,7 @@ Your choice: Cloud or Local
 The first time Talkative starts, it asks whether to process dictation
 in the Cloud or Locally on your PC. Dictation doesn't start until
 you've answered, so nothing is sent before you choose. You can change
-this at any time in Settings > General > Processing.
+this at any time in Settings > Speech.
 
 ### Cloud mode
 
@@ -66,7 +66,7 @@ their own policies, linked above.
 
 ### Cloud mode with your own Groq key (optional)
 
-In Settings > General > Processing you can paste your own free Groq
+In Settings > Speech (Expert) you can paste your own free Groq
 key. Talkative then sends the audio, the hint text, the text before
 the cursor and the transcribed text straight to Groq
 (api.groq.com) under your own Groq account and Groq's terms, not
