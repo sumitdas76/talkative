@@ -20,7 +20,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from pynput import keyboard
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageColor, ImageDraw, ImageTk
 
 from . import __version__, app_icon, audio_devices, config, dev_mode, error_toast, feedback, fix_learning, grammar_engine, groq_direct, history, languages, mic_warmup, model_manager, overlay_thread, packaging, palette, pill, secret_store, settings, try_it_now, updater
 from .keynames import friendly as _friendly_key_name
@@ -423,11 +423,18 @@ def _anim_glyph(style, color):
             half = max(bw / 2, f * (mid - scale))
             d.rounded_rectangle((x, mid - half, x + bw, mid + half), radius=bw / 2, fill=color)
     elif style == "pulse":
+        # A dot with signal arcs either side, (( . )). Not a dot in a ring:
+        # beside a radio button that read as a second, selected radio
+        # (user, 2026-11-28).
         cx = w * scale / 2
-        r = 6.3 * scale
-        d.ellipse((cx - r, mid - r, cx + r, mid + r), outline=color, width=round(1.6 * scale))
-        r = 2.4 * scale
+        rgb = ImageColor.getrgb(color)[:3]
+        r = 2.6 * scale
         d.ellipse((cx - r, mid - r, cx + r, mid + r), fill=color)
+        for radius, alpha in ((6.0, 255), (10.5, 140)):
+            rr = radius * scale
+            box = (cx - rr, mid - rr, cx + rr, mid + rr)
+            for start, end in ((-42, 42), (138, 222)):
+                d.arc(box, start, end, fill=rgb + (alpha,), width=round(1.5 * scale))
     else:
         pts = []
         for i in range(61):
