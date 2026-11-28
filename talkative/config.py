@@ -262,6 +262,9 @@ GROQ_KEY_DPAPI = ""
 # key, the own key kept for later (users swap between the two to have
 # enough for the day; user's decision 2026-11-23, don't delete it).
 USE_OWN_GROQ_KEY = True
+# The user's own Sarvam key (Speech tab, optional; sarvam_direct.py),
+# DPAPI-encrypted like GROQ_KEY_DPAPI. Sent only to api.sarvam.ai. "" = none.
+SARVAM_KEY_DPAPI = ""
 # Cloud busy or unreachable: app._cloud_transcribe() uses the Local voice
 # model when it's downloaded (kept loaded FALLBACK_IDLE_SECONDS after its
 # last use), otherwise retries Cloud after each of these waits (seconds).
