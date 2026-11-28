@@ -80,6 +80,46 @@ only to Groq, and never written to a log. Switching back to the shared
 key keeps it saved, so you can switch again later; Remove key in the
 same place deletes it.
 
+### Cloud mode with your own Sarvam key (optional)
+
+For Indian English and Hindi you can paste a key from your own Sarvam
+AI account in Settings > Speech (Expert). Sarvam AI is a company in
+India with a paid speech-to-text service; the account, its credit and
+any charges are between you and Sarvam. With the key switched on,
+Talkative sends the audio straight to Sarvam (api.sarvam.ai), not
+through Talkative's server and without the install ID, together with
+up to 50 spelling hints: the typed words from your personal
+dictionary and, when the text before the cursor is captured (as
+described for Cloud mode above), up to 20 capitalised words from it.
+Sarvam processes them under your account and Sarvam's terms.
+Privacy policy: https://www.sarvam.ai/privacy-policy
+
+Sarvam keeps data sent to its API until the account owner sets a
+retention period. The setup guide in Settings > Speech asks you to
+set Settings > Workspace > Data policy to "No retention (0 days)" in
+your Sarvam dashboard. Whether Sarvam may use your data to improve
+its models depends on your consent there; check your Sarvam data
+settings.
+
+The text Sarvam returns then goes through grammar cleanup the same
+way as other Cloud dictations (Talkative's server, or your own Groq
+key), except Hindi typed in Hindi script, in English letters or as
+mixed Hindi and English, which skips it. Hindi translated into
+English is cleaned up like English.
+
+If Sarvam can't take an Indian English dictation (key refused,
+credit used up, limit reached, or Sarvam unreachable), that dictation
+goes to Talkative Cloud instead. A Hindi dictation is never sent
+anywhere else: nothing is typed, and the recording stays in memory
+for up to 10 minutes so you can retry it from the tray menu, then it
+is dropped. It is never written to disk unless debug logging is on.
+
+Checking a key sends one second of silence to Sarvam, which costs
+about Rs 0.01 of your credit. The key is stored on your PC in
+settings.json, encrypted with Windows so that only your Windows
+account on this PC can read it. It is sent only to Sarvam, never to
+Talkative's server, and never written to a log.
+
 ### Rewriting selected text (Cloud only)
 
 When you select text and hold the rewrite key, Talkative reads the
