@@ -1532,7 +1532,8 @@ class TalkativeApp:
         # just typed is still there; it never leaves this PC.
         before = None
         if (learn and press is not None and config.INSERT_MODE != "clipboard"
-                and continuation.joins(press, before := screen_context.capture())):
+                and continuation.joins(press, before := screen_context.capture(),
+                                      text)):
             take_back = continuation.chars_to_delete()
             text = (continuation.closers() + " "
                     + continuation.lowercase_start(

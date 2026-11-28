@@ -91,13 +91,36 @@ def _norm(s):
 last_check = None  # why joins() last decided as it did, for debug.log
 
 
-def joins(press, before_cursor):
+def joins(press, before_cursor, new_text=None):
     """True when this dictation carries on the last one's sentence.
     `press` is press_info() from the hotkey press; `before_cursor` the text
-    before the cursor now (screen_context.capture())."""
+    before the cursor now (screen_context.capture()); `new_text` what this
+    dictation will type."""
     global last_check
     ok, last_check = _joins(press, before_cursor)
+    if ok and new_text and _own_question(new_text):
+        ok, last_check = False, "new dictation is a question of its own"
     return ok
+
+
+# A direct question opens with a helper verb before its subject ("Do I
+# need...?", "Can you...?") or a question word and then that ("What should
+# we...?"). Such a piece ending in "?" is a new sentence even when it comes
+# within CONTINUE_SECONDS: "...in certification status." + "do I need to do
+# anything?" was joined into one sentence (user report 2026-11-28). An
+# embedded question ("tell me" + "what time it is?") has no inversion and
+# still joins.
+_AUX = (r"(?:do|does|did|is|are|am|was|were|can|could|would|will|should|"
+        r"shall|may|might|must|have|has|had)(?:n't)?")
+_SUBJ = r"(?:i|you|we|they|he|she|it|there|this|that|these|those|anyone|someone)"
+_QUESTION_START = re.compile(
+    rf"^\W*(?:(?:what|why|how|when|where|who|which)\s+)?{_AUX}\s+{_SUBJ}\b",
+    re.I)
+
+
+def _own_question(text):
+    t = _norm(text)
+    return t.endswith("?") and bool(_QUESTION_START.match(t))
 
 
 def _joins(press, before_cursor):
