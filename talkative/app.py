@@ -1533,7 +1533,7 @@ class TalkativeApp:
         before = None
         if (learn and press is not None and config.INSERT_MODE != "clipboard"
                 and continuation.joins(press, before := screen_context.capture(),
-                                      text)):
+                                      text, languages.english(self._cloud_active()))):
             take_back = continuation.chars_to_delete()
             text = (continuation.closers() + " "
                     + continuation.lowercase_start(

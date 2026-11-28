@@ -91,16 +91,43 @@ def _norm(s):
 last_check = None  # why joins() last decided as it did, for debug.log
 
 
-def joins(press, before_cursor, new_text=None):
+def joins(press, before_cursor, new_text=None, english=True):
     """True when this dictation carries on the last one's sentence.
     `press` is press_info() from the hotkey press; `before_cursor` the text
     before the cursor now (screen_context.capture()); `new_text` what this
-    dictation will type."""
+    dictation will type; `english` whether the joining-word list applies."""
     global last_check
     ok, last_check = _joins(press, before_cursor)
     if ok and new_text and _own_question(new_text):
         ok, last_check = False, "new dictation is a question of its own"
+    elif (ok and new_text and english and not _trailed_off()
+          and not _starts_joined(new_text)):
+        ok, last_check = False, "new dictation doesn't open with a joining word"
     return ok
+
+
+# Only a piece that opens with one of these carries on the sentence before
+# it (user's choice 2026-11-28, after "The full stop is not showing." said
+# three times in a row came out as one run-on sentence). Words that often
+# open a sentence of their own ("The", "I", "So", "That") are left out, so
+# "...the report" + "Priya will check it" no longer joins: the price of it.
+# After a trailing "..." any piece joins (the speaker trailed off mid-thought).
+_JOINING_WORDS = frozenset("""
+and or but nor plus because since while whereas although though unless until
+if than whether at to on in of for with from by about into onto over under
+after before between without within through during across around against
+along among behind below beside besides beyond near toward towards upon via
+per like as including except versus which whose whom where
+""".split())
+
+
+def _starts_joined(text):
+    m = re.match(r"\W*([A-Za-z']+)", text or "")
+    return bool(m) and m.group(1).lower() in _JOINING_WORDS
+
+
+def _trailed_off():
+    return _last is not None and _norm(_last[0]).endswith(("...", "…"))
 
 
 # A direct question opens with a helper verb before its subject ("Do I
