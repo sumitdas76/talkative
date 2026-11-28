@@ -325,6 +325,11 @@ def fit_to_cursor(text, before, after, english=True):
             text = " " + text
     elif not is_list and before and _LIST_MARKER.search(before):
         text = " " + text.lstrip()  # "2)" typed right before the cursor
+    elif before and not before[-1].isspace() and before[-1] not in _OPENERS:
+        # A new sentence right after "...anything?" with no space between:
+        # a terminal's screen padding after the cursor meant no trailing
+        # space was typed last time (user's console test 2026-11-28).
+        text = " " + text.lstrip()
     if (not is_list and _continues_sentence(after)
             and text.endswith(".") and not text.endswith("..")):
         text = text[:-1]
