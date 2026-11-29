@@ -15,6 +15,7 @@ word errors 16.4% -> 12.4% (Indian English 19% -> 12%), but about 5 s per
 dictation at any length (its large encoder always reads a 30 s window).
 """
 
+import hashlib
 import os
 import shutil
 from pathlib import Path
@@ -62,7 +63,44 @@ MODELS = {
         "points": ["Text in about 5 seconds", "About 25% fewer mistakes"],
         "advice": "Pick this if Fast mishears you.",
     },
+    # Parakeet TDT 0.6B v3 (NVIDIA, CC-BY-4.0), int8 by sherpa-onnx; added
+    # 2026-11-29 (docs/PROJECT_CHECKS.md "Feature 2026-11-29"). Not a
+    # Hugging Face faster-whisper repo: four ONNX/text files from a pinned
+    # revision, each checked against its SHA-256 after download. Not in
+    # updater.MANAGED (pinned, like Accurate).
+    "best": {
+        "size": "parakeet-tdt-0.6b-v3-int8",
+        "engine": "sherpa",
+        "repo": "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+        "revision": "ed5d745623472f97cfc2e6c2916ee248798fc5a8",
+        "files": {
+            "encoder.int8.onnx": "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479",
+            "decoder.int8.onnx": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+            "joiner.int8.onnx": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+            "tokens.txt": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+        },
+        "label": "Best",
+        "tagline": "Fast and accurate",
+        "approx": "about 0.7 GB",
+        "download_gb": 0.7,
+        "download_mb": 640,
+        # Working set 730 MB loaded, 1690 MB peak on a 60 s dictation
+        # (tools/parakeet_study/lang_parakeet.py, 2026-11-29).
+        "ram_mb": 1700,
+        "load_note": "a few seconds",
+        "points": ["Text in under a second", "About half Fast's mistakes"],
+        "advice": "Best results if this PC has the memory.",
+    },
 }
+
+# Written into a sherpa model's folder once every file passed its hash
+# check; is_downloaded looks for it, so a partial or bad download never
+# counts as installed.
+VERIFIED_MARKER = ".verified"
+
+
+class DownloadCheckFailed(RuntimeError):
+    """A downloaded file didn't match its pinned SHA-256."""
 
 
 def tier_for_size(size):
@@ -70,6 +108,18 @@ def tier_for_size(size):
         if info["size"] == size:
             return tier
     return None
+
+
+def engine(size):
+    """"sherpa" for Parakeet, "whisper" for faster-whisper models."""
+    return MODELS.get(tier_for_size(size) or "", {}).get("engine", "whisper")
+
+
+def sherpa_dir(size, base=None):
+    """The folder a sherpa model's files live in (whether or not they are
+    there yet)."""
+    base = models_dir() if base is None else Path(base)
+    return Path(base) / size
 
 
 def english_only(size):
@@ -142,6 +192,7 @@ def choose_models_dir(exe=None, frozen=None, store=None, profile=None, default=N
       folder that can't be written falls back there too.
     Arguments are for tests; the app calls models_dir()."""
     import sys
+
     from . import packaging
     default = Path(default) if default else settings_dir() / "models"
     exe = Path(exe or sys.executable)
@@ -180,6 +231,9 @@ def models_dir():
 
 
 def _repo_dir(size, base=None):
+    if engine(size) == "sherpa":
+        d = sherpa_dir(size, base)
+        return d if d.is_dir() else None
     base = models_dir() if base is None else Path(base)
     if "/" in size:  # a Hugging Face repo id: "distil-whisper/distil-large-v3.5-ct2"
         repo = base / ("models--" + size.replace("/", "--"))
@@ -191,13 +245,57 @@ def is_downloaded(size):
     repo = _repo_dir(size)
     if repo is None:
         return False
+    if engine(size) == "sherpa":
+        info = MODELS[tier_for_size(size)]
+        return (repo / VERIFIED_MARKER).exists() and all(
+            (repo / name).is_file() for name in info["files"])
     return any(repo.glob("snapshots/*/model.bin"))
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def check_files(folder, files):
+    """Names in `files` ({name: sha256}) that are missing from `folder`
+    or don't match their hash."""
+    folder = Path(folder)
+    return [name for name, want in files.items()
+            if not (folder / name).is_file() or _sha256(folder / name) != want]
+
+
+def _download_sherpa(info, base=None):
+    from huggingface_hub import snapshot_download
+
+    from . import parakeet
+
+    d = sherpa_dir(info["size"], base)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / VERIFIED_MARKER).unlink(missing_ok=True)
+    snapshot_download(info["repo"], revision=info["revision"],
+                      allow_patterns=list(info["files"]), local_dir=str(d))
+    bad = check_files(d, info["files"])
+    if bad:
+        shutil.rmtree(d, ignore_errors=True)
+        raise DownloadCheckFailed(
+            "The downloaded voice model didn't pass its safety check "
+            f"({', '.join(bad)}), so it was removed. Please try again.")
+    parakeet.write_bpe_vocab(d)
+    (d / VERIFIED_MARKER).write_text(info["revision"] + "\n", encoding="utf-8")
 
 
 def download(size):
     """Blocking download into the app model folder (call from a worker
     thread). Raises on failure; a partial download is not reported as
-    downloaded by is_downloaded (it checks for model.bin)."""
+    downloaded by is_downloaded (it checks for model.bin, or a sherpa
+    model's verified marker)."""
+    if engine(size) == "sherpa":
+        _download_sherpa(MODELS[tier_for_size(size)])
+        return
     from faster_whisper.utils import download_model
 
     download_model(size, cache_dir=str(models_dir()))
@@ -235,6 +333,8 @@ def download_percent(done_mb, needed_mb, finished=False):
 def speech_download_mb(size):
     """MiB of this voice model on disk so far (its Hugging Face cache
     folder holds the partial files while downloading)."""
+    if engine(size) == "sherpa":
+        return folder_mb(sherpa_dir(size))
     if "/" in size:
         return folder_mb(models_dir() / ("models--" + size.replace("/", "--")))
     return folder_mb(_repo_dir(size))
@@ -261,7 +361,7 @@ def migrate_from_hf_cache():
         return
     for info in MODELS.values():
         size = info["size"]
-        if is_downloaded(size):
+        if info.get("engine") == "sherpa" or is_downloaded(size):
             continue
         source = _repo_dir(size, base=old_hub)
         if source is not None and any(source.glob("snapshots/*/model.bin")):

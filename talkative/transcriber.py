@@ -4,6 +4,18 @@ from faster_whisper import WhisperModel
 from . import config, hardware, model_manager
 
 
+def make(size, download_root=None):
+    """The voice model for a MODELS size: Parakeet (sherpa-onnx) or Whisper
+    (faster-whisper), loaded and test-run. download_root is the models
+    folder (default: model_manager.models_dir())."""
+    root = download_root or str(model_manager.models_dir())
+    if model_manager.engine(size) == "sherpa":
+        from .parakeet import ParakeetTranscriber
+
+        return ParakeetTranscriber(model_manager.sherpa_dir(size, base=root))
+    return Transcriber(size, config.DEVICE, config.COMPUTE_TYPE, download_root=root)
+
+
 class Transcriber:
     """Thin wrapper around faster-whisper for one-shot transcription of a
     single in-memory audio buffer (not streaming).
@@ -36,7 +48,9 @@ class Transcriber:
             raise error
         self._language = "en" if model_manager.english_only(model_size) else None
 
-    def transcribe(self, audio, sample_rate=16000, initial_prompt=None):
+    def transcribe(self, audio, sample_rate=16000, initial_prompt=None, hotwords=None):
+        """hotwords is for Parakeet's signature; Whisper hears the same
+        names through initial_prompt (vocabulary_prompt)."""
         if audio is None or audio.size == 0:
             return ""
 

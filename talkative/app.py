@@ -22,7 +22,7 @@ from .self_correction import apply_self_corrections
 from . import languages
 from .spoken_symbols import apply_spoken_symbols
 from .text_inserter import copy_only, copy_selection, insert_text
-from .transcriber import Transcriber
+from .transcriber import make as make_transcriber
 from .tray import TrayApp, show_error_popup
 
 
@@ -363,10 +363,7 @@ class TalkativeApp:
         def _load():
             try:
                 model_manager.migrate_from_hf_cache()
-                model = Transcriber(
-                    config.MODEL_SIZE, config.DEVICE, config.COMPUTE_TYPE,
-                    download_root=str(model_manager.models_dir()),
-                )
+                model = make_transcriber(config.MODEL_SIZE)
                 # Loading takes seconds (longer on slow PCs). If the user
                 # switched to Cloud meanwhile, drop the model instead of
                 # installing it over Cloud -- that left the tray saying
@@ -408,10 +405,7 @@ class TalkativeApp:
             self.tray.set_loading("switching model...")
             ok = False
             try:
-                self.transcriber = Transcriber(
-                    size, config.DEVICE, config.COMPUTE_TYPE,
-                    download_root=str(model_manager.models_dir()),
-                )
+                self.transcriber = make_transcriber(size)
                 config.MODEL_SIZE = size
                 settings.save({"model_size": size})
                 self._no_model = False
@@ -466,10 +460,7 @@ class TalkativeApp:
             if self._cloud_active():
                 return
             try:
-                model = Transcriber(
-                    config.MODEL_SIZE, config.DEVICE, config.COMPUTE_TYPE,
-                    download_root=str(model_manager.models_dir()),
-                )
+                model = make_transcriber(config.MODEL_SIZE)
             except Exception as exc:
                 show_error_popup(f"Failed to load speech model:\n{exc}")
                 return
@@ -1138,7 +1129,7 @@ class TalkativeApp:
                 text = self._cloud_transcribe(audio, prompt, dev, keyterms)
             else:
                 text = transcriber.transcribe(
-                    audio, config.SAMPLE_RATE, initial_prompt=prompt
+                    audio, config.SAMPLE_RATE, initial_prompt=prompt, hotwords=keyterms
                 )
         except cloud_client.SarvamUnavailable as exc:
             # Hindi: never typed by Groq instead (it can't write Hindi
@@ -1334,8 +1325,12 @@ class TalkativeApp:
             if self._cloud_active():
                 again = self._cloud_transcribe(audio, prompt or None, dev)
             else:
+                # Parakeet's hotwords: the dictionary only, like the prompt.
+                names = sarvam_direct.keyterms(
+                    config.DICTIONARY.values() if config.ENABLE_RECOGNITION_BIAS else ())
                 again = transcriber.transcribe(audio, config.SAMPLE_RATE,
-                                               initial_prompt=prompt or None)
+                                               initial_prompt=prompt or None,
+                                               hotwords=names)
         except Exception as exc:
             logging.warning("Retry without screen context failed: %s", exc)
             return text, False
@@ -1382,7 +1377,8 @@ class TalkativeApp:
         # language it would type an English guess, so Cloud is retried.
         local = self._fallback_transcriber() if language == "en" else None
         if local is not None:
-            text = local.transcribe(audio, config.SAMPLE_RATE, initial_prompt=prompt)
+            text = local.transcribe(audio, config.SAMPLE_RATE, initial_prompt=prompt,
+                                    hotwords=keyterms)
             self.tray.notify("Cloud was busy, so this dictation was "
                              "transcribed on this PC instead.")
             return text
@@ -1439,10 +1435,7 @@ class TalkativeApp:
         with self._fallback_lock:
             if self._fallback is None:
                 try:
-                    self._fallback = Transcriber(
-                        config.MODEL_SIZE, config.DEVICE, config.COMPUTE_TYPE,
-                        download_root=str(model_manager.models_dir()),
-                    )
+                    self._fallback = make_transcriber(config.MODEL_SIZE)
                 except Exception as exc:
                     logging.warning("Local fallback model failed to load: %s", exc)
                     return None
