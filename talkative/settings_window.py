@@ -599,6 +599,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
     def build(self):
         global _window
         self.root = tk.Toplevel(self.overlay.root)
+        # Built hidden and faded in once complete (2026-11-29, user: the
+        # inner sections drew after the outer ones, over a few seconds).
+        self.root.withdraw()
         self.root.title(f"{APP_NAME} Settings")
         app_icon.set_window_icon(self.root)
         # No explicit .geometry() call -- same fix as onboarding.py's
@@ -686,6 +689,24 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._watch_page_size()
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         _window = self
+        self._fade_in()
+
+    def _fade_in(self, step=0):
+        """Show the finished window, 0 -> 1 opacity over ~150 ms."""
+        steps = 9
+        try:
+            if step == 0:
+                self.root.update_idletasks()
+                self.root.attributes("-alpha", 0.0)
+                self.root.deiconify()
+                self.root.lift()
+                self.root.focus_force()
+            t = min(1.0, step / steps)
+            self.root.attributes("-alpha", 1 - (1 - t) ** 2)
+            if t < 1.0:
+                self.root.after(16, lambda: self._fade_in(step + 1))
+        except tk.TclError:
+            pass  # closed while fading in
 
     # ---------------- fitting small screens ----------------
 
@@ -717,6 +738,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # General's side-by-side columns go back to one above the other.
         if self.root.winfo_reqwidth() + 16 > right - left:
             self._stack_general()
+            # Stacked columns make the Speech page narrower: measure again.
+            self.root.update_idletasks()
+            self._page_min_w = 0
+            self._page_min_w = self._speech_widest()
             self._fit_scroll()
             self.root.update_idletasks()
         w = self.root.winfo_reqwidth()
