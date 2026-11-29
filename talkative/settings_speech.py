@@ -132,6 +132,16 @@ def _lang_group(service):
     return service if service in _MAIN_LANGS else "other"
 
 
+def _card_title_row(parent):
+    """A model card's first line, one fixed height in every card (a radio,
+    or a title and a switch), so the lines under it match across cards."""
+    row = ttk.Frame(parent, style="CardBody.TFrame")
+    row.pack(fill="x")
+    # A strut sets the height; the row still grows to fit its text.
+    ttk.Frame(row, style="CardBody.TFrame", width=1, height=26).pack(side="left")
+    return row
+
+
 def _card_points(parent, lines):
     """Short bullet lines for a model card: a frame of '•' + text rows,
     the text wrapping under itself rather than under the bullet."""
@@ -610,18 +620,17 @@ class SpeechTab:
         """Local's language: English, or with Best also Italian, Portuguese
         or Dutch (languages.LOCAL_PARAKEET). Same setting as Online's
         language (speech_service), saved with Save."""
-        row = ttk.Frame(parent, style="GroupBody.TFrame")
-        row.pack(fill="x", pady=(0, 8))
-        ttk.Label(row, text="LANGUAGE", style="GroupCap.TLabel").pack(side="left")
+        row = ttk.Frame(parent)
+        row.pack(side="right")
+        ttk.Label(row, text="Language", style="Muted.TLabel").pack(side="left")
         self._local_lang_ids = ["us_english", *languages.LOCAL_PARAKEET]
         self.local_lang_combo = ttk.Combobox(
             row, state="readonly", width=12,
             values=["English"] + [languages.LABELS[i] for i in languages.LOCAL_PARAKEET])
         self.local_lang_combo.pack(side="left", padx=(8, 0))
         self.local_lang_combo.bind("<<ComboboxSelected>>", self._local_lang_picked)
-        self.local_lang_note = ttk.Label(row, text="", style="GroupMuted.TLabel",
-                                         wraplength=230, justify="left")
-        self.local_lang_note.pack(side="left", padx=(10, 0))
+        # Gridded under the voice cards by _build_models.
+        self.local_lang_note = ttk.Label(parent.master, text="", style="Muted.TLabel")
         self._local_lang_state = None
 
     def _render_local_lang(self):
@@ -631,9 +640,11 @@ class SpeechTab:
             label, state = "English", "disabled"
             note = "Best also takes Italian, Portuguese and Dutch."
         else:
-            label = languages.LABELS[service] if service in languages.LOCAL_PARAKEET                 else "English"
+            label = (languages.LABELS[service] if service in languages.LOCAL_PARAKEET
+                     else "English")
             state = "readonly"
-            note = "" if languages.local_ok(service) else                 "Other languages are Online only, so Local types English."
+            note = ("" if languages.local_ok(service) else
+                    "Other languages are Online only, so Local types English.")
         key = (label, state, note)
         if key == self._local_lang_state:
             return
@@ -915,17 +926,22 @@ class SpeechTab:
         # count follows however many tiers exist.
         tiers = model_manager.voice_tiers()
         n_tiles = len(tiers)
+        # Two groups side by side (2026-11-29, Framer's look): each a
+        # heading row, then its cards, all cards starting on one line so
+        # their text lines up across the groups; space and a hairline
+        # between the groups instead of a tinted panel round the voices.
         outer.columnconfigure(0, weight=n_tiles, uniform="side")
-        outer.columnconfigure(1, weight=1, uniform="side")
-        group = ttk.Frame(outer, style="Group.TFrame", padding=(8, 8, 8, 10))
-        group.grid(row=0, column=0, sticky="nsew")
-        head = ttk.Frame(group, style="GroupBody.TFrame")
-        head.pack(fill="x", pady=(0, 6))
-        ttk.Label(head, text="VOICE MODEL", style="GroupCap.TLabel").pack(side="left")
-        ttk.Label(head, text="pick one", style="GroupMuted.TLabel").pack(side="left", padx=(8, 0))
-        self._build_local_lang(group)
-        tiles_row = ttk.Frame(group, style="GroupBody.TFrame")
-        tiles_row.pack(fill="both", expand=True)
+        outer.columnconfigure(2, weight=1, uniform="side")
+        outer.rowconfigure(1, weight=1)
+        head = ttk.Frame(outer)
+        head.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        ttk.Label(head, text="VOICE MODEL", style="Cap.TLabel").pack(side="left")
+        ttk.Label(head, text="pick one", style="Muted.TLabel").pack(side="left", padx=(8, 0))
+        self._build_local_lang(head)
+        ttk.Separator(outer, orient="vertical").grid(row=0, column=1, rowspan=2,
+                                                     sticky="ns", padx=14)
+        tiles_row = ttk.Frame(outer)
+        tiles_row.grid(row=1, column=0, sticky="nsew")
         for col in range(n_tiles):
             tiles_row.columnconfigure(col, weight=1, uniform="tile")
         tiles_row.rowconfigure(1, weight=1)
@@ -936,14 +952,15 @@ class SpeechTab:
             value=model_manager.tier_for_size(config.MODEL_SIZE) or "fast")
         for col, tier in enumerate(tiers):
             info = model_manager.MODELS[tier]
-            box = ttk.Frame(tiles_row, style="Card.TFrame", padding=(12, 10))
-            box.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 12, 0))
+            box = ttk.Frame(tiles_row, style="Card.TFrame", padding=(14, 12))
+            box.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 10, 0))
+            title_row = _card_title_row(box)
             radio = ttk.Radiobutton(
-                box, text=f"{info['label']} - {info['tagline']}",
+                title_row, text=f"{info['label']} - {info['tagline']}",
                 variable=self.var_voice, value=tier, style="Card.TRadiobutton",
                 command=lambda t=tier, i=info: self._voice_picked(t, i),
             )
-            radio.pack(anchor="w")
+            radio.pack(side="left")
             points = _card_points(box, info["points"] + [
                 f"{info['download_gb']} GB download",
                 f"Uses about {model_manager.gb(info['ram_mb'])} of RAM"])
@@ -963,9 +980,9 @@ class SpeechTab:
             version_label.pack(side="left", padx=(8, 0))
             bar = ttk.Progressbar(box, mode="indeterminate", length=100)
             latency = points
-            action = ttk.Button(btn_row)
+            action = ttk.Button(btn_row, style="Card.TButton")
             delete = ttk.Button(
-                btn_row, text="Delete",
+                btn_row, text="Delete", style="Card.TButton",
                 command=lambda t=tier, i=info: self._model_delete(t, i),
             )
             self._tiles[tier] = {
@@ -976,9 +993,13 @@ class SpeechTab:
                 "action": action, "delete": delete, "state": None,
             }
 
-        # Its own panel, as tall as the voice one, with its heading inside.
-        self._build_grammar_section(outer).grid(
-            row=0, column=1, sticky="nsew", padx=(12, 0))
+        ghead = ttk.Frame(outer)
+        ghead.grid(row=0, column=2, sticky="ew", pady=(0, 8))
+        ttk.Label(ghead, text="GRAMMAR", style="Cap.TLabel").pack(side="left")
+        ttk.Label(ghead, text="optional", style="Muted.TLabel").pack(side="left", padx=(8, 0))
+        self._build_grammar_section(outer).grid(row=1, column=2, sticky="nsew")
+        # Under the voice cards: what the language choice can do.
+        self.local_lang_note.grid(in_=outer, row=2, column=0, sticky="w", pady=(8, 0))
 
         # Total for the chosen combination, only while Local is picked
         # (Cloud keeps no model in memory).
@@ -1002,21 +1023,18 @@ class SpeechTab:
         # half of Local's wait). Like the voice model card, it acts at once
         # -- the switch doesn't wait for Save -- and it only shows once the
         # model is downloaded, so it never claims "on" for a missing model.
-        box = ttk.Frame(f, style="Card.TFrame", padding=(12, 8, 12, 20))
-        box.columnconfigure(0, weight=1)
-        head = ttk.Frame(box, style="CardBody.TFrame")
-        head.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
-        ttk.Label(head, text="GRAMMAR", style="CardCap.TLabel").pack(side="left")
-        ttk.Label(head, text="optional", style="CardMuted.TLabel").pack(side="left", padx=(8, 0))
-        card = box
+        # Same padding and title row as the voice cards, so the lines match.
+        card = ttk.Frame(f, style="Card.TFrame", padding=(14, 12))
         box = ttk.Frame(card, style="CardBody.TFrame")
-        box.grid(row=1, column=0, columnspan=2, sticky="nsew")
-        card.rowconfigure(1, weight=1)
+        box.pack(fill="both", expand=True)
         box.columnconfigure(0, weight=1)
-        ttk.Label(box, text="Optimize Narration", style="CardTitle.TLabel").grid(
-            row=0, column=0, sticky="w")
+        title_row = _card_title_row(box)
+        title_row.pack_forget()
+        title_row.grid(row=0, column=0, columnspan=2, sticky="ew")
+        ttk.Label(title_row, text="Optimize Narration", style="CardTitle.TLabel").pack(
+            side="left")
         self.var_local_grammar = tk.BooleanVar(value=config.ENABLE_GRAMMAR_ENGINE)
-        switch = ttk.Checkbutton(box, variable=self.var_local_grammar,
+        switch = ttk.Checkbutton(title_row, variable=self.var_local_grammar,
                                  style="Card.Switch.TCheckbutton",
                                  command=self._grammar_switched)
         _card_points(box, [
@@ -1038,9 +1056,10 @@ class SpeechTab:
         btn_row = ttk.Frame(box, style="CardBody.TFrame")
         btn_row.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
         download = ttk.Button(
-            btn_row, text="Download and turn on", command=self._grammar_download
-        )
-        delete = ttk.Button(btn_row, text="Delete", command=self._grammar_delete)
+            btn_row, text="Download and turn on", command=self._grammar_download,
+            style="Card.TButton")
+        delete = ttk.Button(btn_row, text="Delete", command=self._grammar_delete,
+                            style="Card.TButton")
         self._grammar_tile = {
             "box": box, "status": status, "bar": bar, "switch": switch,
             "download": download, "delete": delete, "state": None,
@@ -1157,7 +1176,7 @@ class SpeechTab:
         download, delete = tile["download"], tile["delete"]
         download.pack_forget()
         delete.pack_forget()
-        switch.grid_remove()
+        switch.pack_forget()
         if state == "download":
             bar.config(mode="determinate", maximum=100, value=0)
             bar.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 0))
@@ -1177,7 +1196,7 @@ class SpeechTab:
             download.pack(side="left")
             return
         self.var_local_grammar.set(state == "on")
-        switch.grid(row=0, column=1, sticky="e")
+        switch.pack(side="right")
         status.config(text="On." if state == "on" else
                       "Off. Delete frees 1.5 GB.")
         delete.pack(side="left")
@@ -1224,6 +1243,12 @@ class SpeechTab:
         threading.Thread(target=work, daemon=True).start()
 
     def _poll_models(self):
+        pending = getattr(self, "_use_after_download", None)
+        if pending and not self._model_ops.get(pending):
+            self._use_after_download = None
+            info = model_manager.MODELS[pending]
+            if model_manager.is_downloaded(info["size"]) and not self._model_ops:
+                self._model_use(pending, info)
         for tier in self._tiles:
             self._render_model_tile(tier)
             if self._tiles[tier]["state"] == "download":
@@ -1349,7 +1374,10 @@ class SpeechTab:
                 self.var_voice.set(in_use)
         for tier, tile in self._tiles.items():
             size = tile["info"]["size"]
-            ok = not busy and model_manager.is_downloaded(size) and (
+            # A model that isn't downloaded can be picked too: picking it
+            # downloads it, then switches (2026-11-29, user: a radio you
+            # can't click, in a grey you can't see, looked broken).
+            ok = not busy and (
                 not tile["info"].get("retired") or size == config.MODEL_SIZE)
             want = "normal" if ok else "disabled"
             if str(tile["radio"].cget("state")) != want:
@@ -1357,6 +1385,10 @@ class SpeechTab:
 
     def _voice_picked(self, tier, info):
         if info["size"] == config.MODEL_SIZE or self._model_ops:
+            return
+        if not model_manager.is_downloaded(info["size"]):
+            self._use_after_download = tier
+            self._model_download(tier, info)
             return
         self._model_use(tier, info)
 

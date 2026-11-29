@@ -262,6 +262,49 @@ def _apply_section_glyph(style, canvas, card, edge):
     style.layout("Section.TFrame", [(_SECTION_ELEMENT, {"sticky": "nswe"})])
 
 
+# Rounded buttons and inner cards (2026-11-29, user: the look of Framer's
+# site): one stretchable rounded-rectangle image per state, same
+# create-once rule as the glyphs above (element names live as long as the
+# shared interpreter; later applies repaint the photos in place).
+_round_images = {}  # element name -> [photo per state]
+
+
+def _draw_round(outer, fill, edge, radius, size=40):
+    scale = 4
+    s = size * scale
+    img = Image.new("RGBA", (s, s), outer)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((0, 0, s - 1, s - 1), radius=radius * scale, fill=fill,
+                        outline=edge or fill, width=scale)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def _apply_round(style, element, layout_name, states, radius, children, outer):
+    """`states`: [(state spec or None for the default, fill, edge)], first
+    match wins as in ttk's own maps. Lays `layout_name` out as the rounded
+    background with `children` inside."""
+    pils = [_draw_round(outer, fill, edge, radius) for _, fill, edge in states]
+    if element not in _round_images:
+        photos = [ImageTk.PhotoImage(p) for p in pils]
+        _round_images[element] = photos
+        default = next(p for (spec, _, _), p in zip(states, photos) if spec is None)
+        style.element_create(
+            element, "image", default,
+            *[(spec, p) for (spec, _, _), p in zip(states, photos) if spec],
+            border=radius + 2, padding=0, sticky="nsew")
+    else:
+        for photo, pil in zip(_round_images[element], pils):
+            photo.paste(pil)
+    opts = {"sticky": "nswe"}
+    if children:
+        opts["children"] = children
+    style.layout(layout_name, [(element, opts)])
+
+
+_BUTTON_CHILDREN = [("Button.padding", {"sticky": "nswe", "children": [
+    ("Button.label", {"sticky": "nswe"})]})]
+
+
 def _window_picture(hwnd, x, y, w, h):
     """What the window `hwnd` shows inside the screen rectangle x, y, w, h
     (its client area), as a PIL image, via PrintWindow: works even where
@@ -588,9 +631,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
         bar.pack(side="bottom", fill="x")
         self.saved_label = ttk.Label(bar, text="", style="Canvas.TLabel")
         self.saved_label.pack(side="left")
-        ttk.Button(bar, text="Close", command=self._close).pack(side="right")
+        ttk.Button(bar, text="Close", command=self._close,
+                   style="Canvas.TButton").pack(side="right")
         ttk.Button(bar, text="Save and apply", command=self._save,
-                   style="Accent.TButton").pack(side="right", padx=8)
+                   style="Canvas.Accent.TButton").pack(side="right", padx=8)
 
         viewport = ttk.Frame(content, style="Canvas.TFrame")
         viewport.pack(fill="both", expand=True)
@@ -906,8 +950,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
                           edge=pill._mix(nav_chosen, border, 0.5),
                           bar=title if dark else accent)
         style.configure("PageTitle.TLabel", background=canvas,
-                        font=(fonts["display"], 20))
-        style.configure("Section.TLabel", foreground=title, font=(semi, 11))
+                        font=(fonts["display"], 22))
+        # Headings in the text color, not the accent (2026-11-29, Framer's
+        # look): color is kept for what you can click or have chosen.
+        style.configure("Section.TLabel", foreground=fg, font=(semi, 11))
         style.configure("Sub.TLabel", font=(semi, 10))
         style.configure("TSeparator", background=edge)
         # Speech page (2026-11-28): Easy / Expert switch, small capitals
@@ -949,6 +995,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # a slightly tinted panel with a hairline edge.
         style.configure("Card.TFrame", background=inset, bordercolor=edge,
                         lightcolor=edge, darkcolor=edge, relief="solid", borderwidth=1)
+        # Rounded like the sections they sit in (2026-11-29).
+        _apply_round(style, "SumitCard.background", "Card.TFrame",
+                     [(None, inset, edge)], radius=10, children=[], outer=card)
         style.configure("CardBody.TFrame", background=inset)
         style.configure("Card.TLabel", background=inset)
         style.configure("CardTitle.TLabel", background=inset, font=(semi, 10))
@@ -981,8 +1030,27 @@ class _SettingsWindow(settings_speech.SpeechTab):
             "TButton",
             background=[("disabled", raised), ("active", hover)],
             lightcolor=[("active", hover)], darkcolor=[("active", hover)],
-            foreground=[("disabled", border)],
+            foreground=[("disabled", pill._mix(muted, raised, 0.35))],
         )
+        # Rounded, borderless buttons (2026-11-29): a soft filled face,
+        # darker on hover and press, an accent edge for keyboard focus.
+        press = pill._mix(hover, fg, 0.08)
+        clear = (0, 0, 0, 0)
+        _apply_round(style, "SumitBtn.background", "TButton", [
+            ("disabled", pill._mix(raised, card, 0.4), None),
+            ("pressed", press, None),
+            ("active", hover, None),
+            ("focus", raised, accent if not dark else title),
+            (None, raised, None),
+        ], radius=8, children=_BUTTON_CHILDREN, outer=clear)
+        # The rounded face's corners show the style's background: one style
+        # per surface a button sits on (section card, model card, page).
+        style.configure("TButton", padding=(14, 3))
+        style.map("TButton", background=[], lightcolor=[], darkcolor=[])
+        for name, under in (("TButton", card), ("Card.TButton", inset),
+                            ("Canvas.TButton", canvas)):
+            style.configure(name, background=under, lightcolor=under, darkcolor=under,
+                            bordercolor=under)
         # The main action ("Save and apply") in the accent color.
         style.configure("Accent.TButton", background=accent, foreground=accent_fg,
                         bordercolor=accent, lightcolor=accent, darkcolor=accent,
@@ -993,8 +1061,20 @@ class _SettingsWindow(settings_speech.SpeechTab):
             lightcolor=[("disabled", raised), ("active", accent_hover)],
             darkcolor=[("disabled", raised), ("active", accent_hover)],
             bordercolor=[("disabled", border)],
-            foreground=[("disabled", border)],
+            foreground=[("disabled", pill._mix(muted, raised, 0.35))],
         )
+        _apply_round(style, "SumitAccentBtn.background", "Accent.TButton", [
+            ("disabled", raised, None),
+            ("pressed", pill._mix(accent_hover, "#000000", 0.15), None),
+            ("active", accent_hover, None),
+            ("focus", accent, fg),
+            (None, accent, None),
+        ], radius=8, children=_BUTTON_CHILDREN, outer=clear)
+        style.map("Accent.TButton", background=[], lightcolor=[], darkcolor=[],
+                  bordercolor=[])
+        for name, under in (("Accent.TButton", card), ("Canvas.Accent.TButton", canvas)):
+            style.configure(name, background=under, lightcolor=under, darkcolor=under,
+                            bordercolor=under)
         # Section titles ("Dictation style", "Feedback"...) in color.
         style.configure("TLabelframe", background=card, bordercolor=border)
         style.configure("TLabelframe.Label", background=card, foreground=title,
@@ -1023,7 +1103,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         _apply_radio_glyphs(
             style, ring=pill._mix(border, fg, 0.35), ring_hover=fg, fill=field,
             accent=title if dark else accent, accent_fg=canvas if dark else accent_fg,
-            faint=pill._mix(card, border, 0.6))
+            faint=border)
         # Flat tables: taller rows for 10pt text, headings without bevels.
         style.configure("Treeview", background=field, foreground=fg,
                         fieldbackground=field, rowheight=26, bordercolor=border,
@@ -1044,7 +1124,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.map(
             "TCombobox",
             fieldbackground=[("readonly", field), ("disabled", raised)],
-            foreground=[("readonly", fg), ("disabled", border)],
+            foreground=[("disabled", pill._mix(muted, raised, 0.35)), ("readonly", fg)],
             background=[("active", hover), ("readonly", field)],
             arrowcolor=[("disabled", border)],
         )

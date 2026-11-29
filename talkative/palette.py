@@ -70,3 +70,19 @@ def get():
     falls back to the default."""
     from . import config
     return PALETTES.get(config.COLOR_SCHEME, PALETTES[DEFAULT])
+
+
+# Neutral surfaces (2026-11-29, user: "look at the Framer website"): the
+# window's greys no longer carry the scheme's tint. Framer's site is near
+# black / white surfaces with hairline edges and ONE accent used only on
+# what you can click or have chosen; a scheme now sets that accent (and
+# `title`, its readable text form), the listening line and the header.
+NEUTRAL = {
+    "light": dict(bg="#f3f3f4", fg="#121214", field="#ffffff", raised="#ececee",
+                  border="#cfcfd4", hover="#e2e2e6", muted="#5c5c64"),
+    "dark": dict(bg="#0a0a0b", fg="#f3f3f4", field="#141416", raised="#202024",
+                 border="#3a3a40", hover="#2a2a2f", muted="#9d9da6"),
+}
+for _p in PALETTES.values():
+    for _mode in ("light", "dark"):
+        _p[_mode] = {**NEUTRAL[_mode], "title": _p[_mode]["title"]}
