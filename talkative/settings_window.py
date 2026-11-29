@@ -454,8 +454,9 @@ _window = None
 # also shows the devices in use. Dictation became History on 2026-11-23.
 # Speech (2026-11-28) holds what General's Processing section did, first
 # as in the mock-up; General moved down to the settings people rarely change.
-_PAGES = ["Speech", "Auto Text", "History", "Hotkeys", "Audio & Output",
-          "General", "Feedback", "About"]
+# History and Feedback were pages of their own until 2026-11-29; the
+# user asked for them inside General.
+_PAGES = ["Speech", "Auto Text", "Hotkeys", "Audio & Output", "General", "About"]
 # About's two columns: text width in each.
 _ABOUT_WRAP = 440
 
@@ -606,13 +607,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
         area.rowconfigure(0, weight=1)
         builders = {
             "Speech": self._tab_speech,
-            "General": self._tab_general,
+            "General": self._page_general,
             "Auto Text": self._tab_dictionary,
-            "History": self._tab_history,
             "Hotkeys": self._tab_hotkeys,
             "Audio & Output": self._tab_audio_output,
-            "Feedback": lambda f: self._build_feedback_section(
-                self._section(f, "Send feedback", first=True)),
             "About": self._tab_about,
         }
         self._pages = {}
@@ -1092,6 +1090,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
 
     # ---------------- pages ----------------
 
+    def _page_general(self, f):
+        self._tab_general(f)
+        self._tab_history(f)
+        self._build_feedback_section(self._section(f, "Send feedback"))
+
     def _tab_general(self, f):
         self.var_autostart = tk.BooleanVar(value=config.START_WITH_WINDOWS)
         self.var_theme = tk.StringVar(value=config.THEME)
@@ -1316,7 +1319,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # Was the "Dictation" page until 2026-11-23: its Dictation style
         # choice (Cleaned up / As spoken) was removed from Settings at the
         # user's request; a saved cleanup_mode still applies.
-        history_box = self._section(f, "History", first=True)
+        history_box = self._section(f, "History")
         self.var_history = tk.BooleanVar(value=config.ENABLE_HISTORY)
         row = self._setting_row(history_box, "Keep a history of what I've dictated",
                                 "Saved only on this device. Nothing is sent anywhere.")
