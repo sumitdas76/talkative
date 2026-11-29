@@ -1739,6 +1739,24 @@ class _SettingsWindow(settings_speech.SpeechTab):
         for seq in ("<Button-1>", "<Return>", "<space>"):
             link.bind(seq, open_policy)
 
+        # Credits for the bundled engines and downloaded models (CC BY 4.0
+        # asks for attribution, the licence and the change made; added with
+        # the Best voice model, 2026-11-29).
+        box = self._section(left, "Credits")
+        ttk.Label(
+            box, wraplength=_ABOUT_WRAP, style="Muted.TLabel",
+            text="Best voice model: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), "
+                 "converted to int8 by the sherpa-onnx project and run with "
+                 "sherpa-onnx (Apache 2.0). Fast: OpenAI Whisper small.en (MIT) "
+                 "on faster-whisper (MIT).",
+        ).pack(anchor="w")
+        link = ttk.Label(box, text="Licences", cursor="hand2",
+                         foreground=self._link, takefocus=True)
+        link.pack(anchor="w", pady=(4, 0))
+        open_credits = lambda e=None: webbrowser.open(config.CREDITS_URL)  # noqa: E731
+        for seq in ("<Button-1>", "<Return>", "<space>"):
+            link.bind(seq, open_credits)
+
         diag = self._section(right, "Diagnostic data", first=True)
         self.var_diagnostics = tk.BooleanVar(value=config.SEND_DIAGNOSTICS)
         ttk.Radiobutton(

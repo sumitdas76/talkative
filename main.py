@@ -29,7 +29,32 @@ from talkative import error_log, single_instance
 from talkative.app import TalkativeApp
 
 
+def transcribe_file(audio_path, out_path):
+    """Release QA (D54): `Talkative.exe --transcribe-file <audio> <out.txt>`
+    loads the chosen Local voice model and writes what it hears, so a
+    missing DLL in the frozen EXE (sherpa-onnx, CTranslate2) shows up as a
+    failure instead of only when someone dictates. No window, no hotkey,
+    no network beyond what loading a downloaded model needs (none)."""
+    from faster_whisper import decode_audio
+
+    from talkative import config, model_manager, settings
+    from talkative.transcriber import make
+
+    applied = settings.load_into_config()
+    config.MODEL_SIZE = model_manager.choose_voice_model(applied, config.MODEL_SIZE)
+    try:
+        text = make(config.MODEL_SIZE).transcribe(decode_audio(audio_path, sampling_rate=16000))
+        result, code = f"{config.MODEL_SIZE}\n{text}\n", 0
+    except Exception as exc:
+        result, code = f"{config.MODEL_SIZE}\nERROR {type(exc).__name__}: {exc}\n", 1
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(result)
+    os._exit(code)
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--transcribe-file":
+        transcribe_file(sys.argv[2], sys.argv[3])
     # Before anything else starts (hotkey hook, tray icon, mic): a second
     # copy would dictate every key press twice.
     if not single_instance.acquire():

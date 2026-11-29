@@ -473,6 +473,7 @@ RELEASES_API_URL = (
 )
 # Opened by Settings > About's "Read the privacy policy" link.
 PRIVACY_URL = "https://github.com/sumitdas76/talkative/blob/main/PRIVACY.md"
+CREDITS_URL = "https://github.com/sumitdas76/talkative#credits-and-licences"
 # The public repo, for the "Star on GitHub" card in Settings > About.
 REPO_URL = "https://github.com/sumitdas76/talkative"
 # The replaced model is kept for undo until this many words have been

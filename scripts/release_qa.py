@@ -373,6 +373,20 @@ def check_layout():
            f"{len(tabs)} tabs" + (f", PROBLEM: {probs}" if probs else "") + ("" if help_ok else ", help window doesn't fit"))
 
 
+def check_voice_engines(exe):
+    """D54: a real transcription with each downloaded Local voice model in
+    the EXE (`--transcribe-file`): a voice engine missing from the build
+    (sherpa-onnx, CTranslate2) only shows once Local is in use."""
+    code, out = run_py(["frozen_voice_test.py", "--exe", str(exe)], ROOT / "tools", timeout=900)
+    passed = re.findall(r"^PASS  (\w+)", out, re.M)
+    skipped = re.findall(r"^SKIP  (\w+)", out, re.M)
+    bad = re.findall(r"^FAIL  (.*)$", out, re.M)
+    status = "FAIL" if code or bad else ("PASS" if passed else "SKIP")
+    detail = f"transcribed: {passed}" + (f", not downloaded: {skipped}" if skipped else "")
+    record("D54", "Local voice models transcribe in the EXE (Fast, Best)", status,
+           detail + (f", FAIL: {bad}" if bad else ""))
+
+
 def check_audio_race():
     """Rapid mic start/stop while another thread lists devices: the
     pattern that crashed on PortAudio (2026-10-03/04). Real microphone."""
@@ -500,6 +514,7 @@ def main():
         record("D28", "Quick continuation joins the sentence", "SKIP", "--no-gui")
     else:
         check_fresh_launch(exe)
+    check_voice_engines(exe)
     check_hotkeys()
     check_tap_mode()
     check_mode_switch()
