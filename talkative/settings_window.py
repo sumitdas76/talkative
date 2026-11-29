@@ -693,6 +693,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
         """Cap the page height to the screen's work area (minus the Save
         bar and the title bar), then put the window where all of it shows."""
         self.root.update_idletasks()
+        # Wide enough from the start for the Speech page's widest view, so
+        # switching Online / On this PC doesn't resize the window (user,
+        # 2026-11-29: "the window keeps shifting a lot").
+        self._page_min_w = self._speech_widest()
         self._fit_scroll()  # page sizes are known only now
         self.root.update_idletasks()
         try:
@@ -740,6 +744,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # Only the chosen page is on screen (select_page), so the widest
         # page sets the width, as the tallest sets the height.
         want_w = max(p.winfo_reqwidth() for p in self._pages.values())
+        # Never narrower than before while open: a page that grows for a
+        # moment (a longer status line) mustn't make the window jump back.
+        want_w = max(want_w, getattr(self, "_page_min_w", 0))
+        self._page_min_w = want_w
         want_h = max(p.winfo_reqheight() for p in self._pages.values())
         if self._page_cap:
             want_h = min(want_h, self._page_cap)

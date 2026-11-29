@@ -668,6 +668,25 @@ class SpeechTab:
         self._local_lang_state = None
         self._render_speech()
 
+    def _speech_widest(self):
+        """The Speech page's width in its widest view (Easy / Expert x
+        Online / On this PC), measured once before the window shows; the
+        current view is put back, nothing is saved."""
+        ui, engine = self.var_ui.get(), self.var_engine.get()
+        widest = 0
+        for u in ("easy", "expert"):
+            for e in ("cloud", "local"):
+                self.var_ui.set(u)
+                self.var_engine.set(e)
+                self._render_speech()
+                self.root.update_idletasks()
+                widest = max(widest, self._pages["Speech"].winfo_reqwidth())
+        self.var_ui.set(ui)
+        self.var_engine.set(engine)
+        self._render_speech()
+        self.root.update_idletasks()
+        return widest
+
     def _render_speech(self):
         expert = self.var_ui.get() == "expert"
         cloud = self.var_engine.get() == "cloud"
