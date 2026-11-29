@@ -709,7 +709,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # Shown while the tallest page doesn't fit, even on a page that
         # does, so the window's width doesn't jump on a page switch.
         tallest = max(p.winfo_reqheight() for p in self._pages.values())
-        if tallest > ch + 1:
+        # Against the height the area is being given too, not only the one
+        # it has: while it grows, the old height flashed the scrollbar on
+        # and off, and its width with it (a Best download, 2026-11-29).
+        if tallest > max(ch, want_h) + 1:
             if not self._scrollbar.winfo_ismapped():
                 self._scrollbar.pack(side="right", fill="y")
         elif self._scrollbar.winfo_ismapped():

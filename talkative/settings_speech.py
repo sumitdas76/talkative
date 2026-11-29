@@ -961,7 +961,7 @@ class SpeechTab:
             status.pack(side="left")
             version_label = ttk.Label(state_row, text="", style="CardMuted.TLabel")
             version_label.pack(side="left", padx=(8, 0))
-            bar = ttk.Progressbar(box, mode="indeterminate", length=180)
+            bar = ttk.Progressbar(box, mode="indeterminate", length=100)
             latency = points
             action = ttk.Button(btn_row)
             delete = ttk.Button(
@@ -1034,7 +1034,7 @@ class SpeechTab:
         box.rowconfigure(3, weight=1)
         status = ttk.Label(box, text="", wraplength=200, style="Card.TLabel")
         status.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        bar = ttk.Progressbar(box, mode="indeterminate", length=180)
+        bar = ttk.Progressbar(box, mode="indeterminate", length=100)
         btn_row = ttk.Frame(box, style="CardBody.TFrame")
         btn_row.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
         download = ttk.Button(
@@ -1102,7 +1102,7 @@ class SpeechTab:
             bar.config(mode="determinate", maximum=100, value=0)
             # Packed from the bottom just above the buttons: under the
             # status line, as in the grammar card.
-            bar.pack(side="bottom", anchor="w", pady=(4, 0), after=tile["btn_row"])
+            bar.pack(side="bottom", fill="x", pady=(4, 0), after=tile["btn_row"])
             self._show_download_progress(tier)
             return
         if state == "load":
@@ -1111,7 +1111,7 @@ class SpeechTab:
             status.config(text=f"Loading the {info['label']} model… "
                                f"this takes {info['load_note']}.")
             bar.config(mode="indeterminate")
-            bar.pack(side="bottom", anchor="w", pady=(4, 0), after=tile["btn_row"])
+            bar.pack(side="bottom", fill="x", pady=(4, 0), after=tile["btn_row"])
             bar.start(12)
             return
         bar.stop()
@@ -1160,13 +1160,13 @@ class SpeechTab:
         switch.grid_remove()
         if state == "download":
             bar.config(mode="determinate", maximum=100, value=0)
-            bar.grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
+            bar.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 0))
             self._show_download_progress(None)
             return
         if state == "delete":
             status.config(text="Deleting…")
             bar.config(mode="indeterminate")
-            bar.grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
+            bar.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 0))
             bar.start(12)
             return
         bar.stop()
@@ -1331,8 +1331,12 @@ class SpeechTab:
             needed = tile["info"]["download_mb"]
         pct = model_manager.download_percent(done, needed)
         tile["bar"].config(value=pct)
+        # Two short lines, never wider than the card: on one line the text's
+        # width changed with its digits, and through the cards' shared
+        # widths that resized the whole window several times a second
+        # (user report 2026-11-29: "keeps on oscillating").
         tile["status"].config(
-            text=f"Downloading… {pct}% ({min(int(done), needed)} of {needed} MB)")
+            text=f"Downloading… {pct}%\n{min(int(done), needed)} of {needed} MB")
 
     def _sync_voice_radios(self):
         """Radios follow the model actually in use (so a failed switch
