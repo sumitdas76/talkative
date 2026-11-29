@@ -4,7 +4,13 @@ Dictation languages on Cloud (Backlog cloud-languages, PROJECT_CHECKS
 English with a US or Indian accent (as before), then other languages
 Whisper transcribes well. One language at a time, never auto-detect: the
 Hinglish test (CLAUDE.md, 2026-10-13) showed Whisper's detection labelling
-mixed speech English and dropping words. Local stays English (small.en).
+mixed speech English and dropping words. Local is English, except that
+the Best voice model (Parakeet v3, model_manager) also takes Italian,
+Portuguese and Dutch (LOCAL_PARAKEET): on 20 FLEURS clips each it came
+within about a point of Cloud there (it 5.5/3.7%, pt 6.6/5.5%, nl 7.0/6.0%),
+but not for French, German or Spanish (9.6-11.8% against 3.4-5.8%; one
+Spanish clip came back half in English), which stay Online only. Parakeet
+detects the language itself; the choice only decides the cleanup.
 
 The choice is stored in config.SPEECH_SERVICE (settings key
 "speech_service"), which already held the accent. cloud/worker.js
@@ -64,10 +70,27 @@ SARVAM_ONLY = {"hindi"}
 HINDI_STYLES = ("translit", "codemix", "transcribe", "translate")
 
 
+# Languages Local can type besides English, with the Best voice model only.
+LOCAL_PARAKEET = ("italian", "portuguese", "dutch")
+LOCAL_ENGLISH = ("us_english", "indian_english")
+
+
+def local_ok(service, size=None):
+    """Whether Local can type `service` with voice model `size` (default:
+    the one chosen)."""
+    from . import model_manager
+
+    size = config.MODEL_SIZE if size is None else size
+    return service in LOCAL_ENGLISH or (
+        service in LOCAL_PARAKEET and model_manager.engine(size) == "sherpa")
+
+
 def code(cloud=True, dev=False):
-    """The Whisper language code this dictation uses. Local and the
-    developer key (code is English) are always "en"."""
-    if not cloud or dev:
+    """The Whisper language code this dictation uses. The developer key
+    (code is English) is always "en"; Local is "en" unless local_ok()."""
+    if dev:
+        return "en"
+    if not cloud and not local_ok(config.SPEECH_SERVICE):
         return "en"
     return _CODE.get(config.SPEECH_SERVICE, "en")
 

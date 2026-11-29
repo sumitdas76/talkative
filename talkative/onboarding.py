@@ -102,13 +102,16 @@ def _build(overlay, on_choice):
             local_box, text="Fully offline",
             variable=mode, value="local",
         ).pack(anchor="w")
+        # The model a Local setup gets here (model_manager.default_size:
+        # Best on PCs with the memory, else Fast).
+        voice = model_manager.MODELS[model_manager.tier_for_size(config.MODEL_SIZE) or "fast"]
+        memory = model_manager.gb(model_manager.APP_RAM_MB + voice["ram_mb"])
         bullets(local_box, [
             "Everything stays private. Your voice and text never leave "
             "this device.",
-            "Ready to dictate after a one-time 0.5 GB download. No "
+            f"Ready to dictate after a one-time {voice['download_gb']} GB download. No "
             "internet is needed after that.",
-            "Uses under 1 GB of memory while Talkative runs, so it works "
-            "well on 8 GB PCs.",
+            f"Uses about {memory} of memory while Talkative runs.",
         ])
         ttk.Label(local_box, wraplength=460, text=hardware.local_fit()).pack(
             anchor="w", pady=(8, 0))
@@ -173,7 +176,7 @@ def _build(overlay, on_choice):
             # per-file byte callbacks would need hooking huggingface_hub's
             # internals; polling disk usage against a known rough total is
             # far simpler and good enough for a progress indicator.
-            needed_mb = 464
+            needed_mb = voice["download_mb"]
             baseline_mb = model_manager.storage_used_mb()
 
             state["busy"] = True

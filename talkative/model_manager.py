@@ -8,11 +8,14 @@ shared Hugging Face cache), so deleting them from the UI can't surprise other to
 download helper pointed at this folder; the same folder is passed to
 WhisperModel as download_root at load time.
 
-Two tiers. Fast (small.en) is the default. Accurate came back 2026-11-11
-as distil-large-v3.5 (the old large-v3-turbo Accurate tier was removed
-2026-07-20), after tools/grammar_eval/local_stt_bench.py on 59 real clips:
-word errors 16.4% -> 12.4% (Indian English 19% -> 12%), but about 5 s per
-dictation at any length (its large encoder always reads a 30 s window).
+Voice models (MODELS): Fast (small.en) and, since 2026-11-29, Best
+(Parakeet TDT 0.6B v3 on sherpa-onnx: 8.3% word errors in about 0.4 s on
+59 real clips, against Fast's 16.4% in 1.3 s). Best is the default for a
+new Local setup when the PC has the memory (default_size). Accurate
+(distil-large-v3.5, 12.4% in about 5 s, back from 2026-11-11) is retired:
+Best beats it on errors, speed and download. Its card only shows while
+its files are on the PC, so its users can keep it until they switch and
+delete it themselves.
 """
 
 import hashlib
@@ -48,20 +51,7 @@ MODELS = {
         # Card text kept to one line per bullet (2026-11-23), so General
         # fits 1366x768 without scrolling.
         "points": ["Text in 1–2 seconds", "Less accurate with accents"],
-        "advice": "Recommended for most people.",
-    },
-    "accurate": {
-        "size": "distil-whisper/distil-large-v3.5-ct2",
-        "english_only": True,
-        "label": "Accurate",
-        "tagline": "Fewer mistakes",
-        "approx": "about 1.5 GB",
-        "download_gb": 1.5,
-        "download_mb": 1446,
-        "ram_mb": 900,
-        "load_note": "about 10 to 20 seconds",
-        "points": ["Text in about 5 seconds", "About 25% fewer mistakes"],
-        "advice": "Pick this if Fast mishears you.",
+        "advice": "Pick this if the PC is short on memory.",
     },
     # Parakeet TDT 0.6B v3 (NVIDIA, CC-BY-4.0), int8 by sherpa-onnx; added
     # 2026-11-29 (docs/PROJECT_CHECKS.md "Feature 2026-11-29"). Not a
@@ -90,6 +80,21 @@ MODELS = {
         "load_note": "a few seconds",
         "points": ["Text in under a second", "About half Fast's mistakes"],
         "advice": "Best results if this PC has the memory.",
+    },
+    "accurate": {
+        "size": "distil-whisper/distil-large-v3.5-ct2",
+        "english_only": True,
+        # Retired 2026-11-29 (Best replaces it): no card unless downloaded.
+        "retired": True,
+        "label": "Accurate",
+        "tagline": "Fewer mistakes",
+        "approx": "about 1.5 GB",
+        "download_gb": 1.5,
+        "download_mb": 1446,
+        "ram_mb": 900,
+        "load_note": "about 10 to 20 seconds",
+        "points": ["Text in about 5 seconds", "About 25% fewer mistakes"],
+        "advice": "Retired: Best is faster and makes fewer mistakes.",
     },
 }
 
@@ -120,6 +125,47 @@ def sherpa_dir(size, base=None):
     there yet)."""
     base = models_dir() if base is None else Path(base)
     return Path(base) / size
+
+
+def voice_tiers():
+    """Tiers to show as cards, in order: every current one, plus a retired
+    one while its files are still on the PC."""
+    return [t for t, i in MODELS.items() if not i.get("retired") or is_downloaded(i["size"])]
+
+
+# Best needs about 1.9 GB with the app at its peak; Windows reports an
+# "8 GB" PC as about 7.7 GB, so 8 GB and up get Best by default.
+BEST_MIN_RAM_GB = 7
+
+
+def default_size(ram=None):
+    """The voice model for a new Local setup: Best when the PC has the
+    memory, else Fast (also when the memory can't be read)."""
+    from . import hardware
+
+    ram = hardware.ram_gb() if ram is None else ram
+    return MODELS["best" if ram and ram >= BEST_MIN_RAM_GB else "fast"]["size"]
+
+
+def choose_voice_model(saved, current, ram=None):
+    """The voice model to run with at startup. `saved` is what
+    settings.load_into_config applied, `current` is config.MODEL_SIZE
+    after it.
+    - A model the user chose (saved) stands, unless it is retired and its
+      files are gone.
+    - Never chosen, but a model is on the PC (installs from before
+      model_size was saved): that model, the default first.
+    - Otherwise a new Local setup: default_size()."""
+    info = MODELS.get(tier_for_size(current) or "")
+    if "model_size" in saved and not (info and info.get("retired") and not is_downloaded(current)):
+        return current
+    if "model_size" not in saved:
+        if is_downloaded(current):
+            return current
+        for t in voice_tiers():
+            if is_downloaded(MODELS[t]["size"]):
+                return MODELS[t]["size"]
+    return default_size(ram)
 
 
 def english_only(size):

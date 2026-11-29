@@ -952,11 +952,23 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.configure("Card.TLabel", background=inset)
         style.configure("CardTitle.TLabel", background=inset, font=(semi, 10))
         style.configure("CardMuted.TLabel", background=inset, foreground=muted)
+        style.configure("CardCap.TLabel", background=inset, foreground=muted, font=(semi, 8))
         # A switch inside a card (Optimize Narration): the layout comes from
         # Switch.TCheckbutton, only the background differs.
         style.configure("Card.Switch.TCheckbutton", background=inset)
         style.map("Card.Switch.TCheckbutton", background=[("active", inset)])
-        # The voice model choice in each card (Fast / Accurate).
+        # Voice models grouped on one tinted panel (pick one of them), the
+        # grammar card outside it (user, 2026-11-29): the panel sits between
+        # the section and the cards in tone.
+        group = pill._mix(card, accent, 0.10 if dark else 0.06)
+        group_edge = pill._mix(edge, accent, 0.4)
+        style.configure("Group.TFrame", background=group, bordercolor=group_edge,
+                        lightcolor=group_edge, darkcolor=group_edge, relief="solid",
+                        borderwidth=1)
+        style.configure("GroupBody.TFrame", background=group)
+        style.configure("GroupCap.TLabel", background=group, foreground=muted, font=(semi, 8))
+        style.configure("GroupMuted.TLabel", background=group, foreground=muted)
+        # The voice model choice in each card (Fast / Best).
         style.configure("Card.TRadiobutton", background=inset, font=(semi, 10))
         style.map("Card.TRadiobutton", background=[("active", inset)],
                   foreground=[("disabled", muted)])

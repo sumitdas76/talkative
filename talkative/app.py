@@ -172,7 +172,15 @@ class TalkativeApp:
         # Must run before anything else touches the data folder -- the
         # very next line reads settings.json out of it.
         settings.migrate_data_folder()
-        settings.load_into_config()
+        applied = settings.load_into_config()
+        # Voice model: Best for a new Local setup on a PC with the memory,
+        # and off retired Accurate once its files are gone. Saved only when
+        # replacing a saved choice, so "never chosen" stays that way.
+        chosen = model_manager.choose_voice_model(applied, config.MODEL_SIZE)
+        if chosen != config.MODEL_SIZE:
+            config.MODEL_SIZE = chosen
+            if "model_size" in applied:
+                settings.save({"model_size": chosen})
         settings.remove_old_examples()
         self.recorder = AudioRecorder(
             sample_rate=config.SAMPLE_RATE, device=config.INPUT_DEVICE
@@ -1284,11 +1292,13 @@ class TalkativeApp:
         """Cleanup for a dictation in another language (languages.py):
         Cloud grammar told the language, then the sentence end. Returns
         (text, after_fillers, after_corrections, after_collapse,
-        grammar seconds) for the debug record."""
+        grammar seconds) for the debug record. Local (Best in Italian,
+        Portuguese or Dutch) gets no grammar: nothing leaves the PC, and
+        the local grammar model only knows English."""
         before = text
         t0 = time.time()
-        if (config.CLEANUP_MODE == "cleaned_up" and not self._cloud_down.value
-                and languages.grammar_on(language)):
+        if (config.CLEANUP_MODE == "cleaned_up" and self._cloud_active()
+                and not self._cloud_down.value and languages.grammar_on(language)):
             text = cloud_client.grammar_apply(text, language=language)
         secs = time.time() - t0
         if config.CLEANUP_MODE == "cleaned_up":
