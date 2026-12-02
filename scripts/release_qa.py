@@ -340,6 +340,7 @@ def check_text_rules():
                              ("W13", "history_page_test.py"),
                              ("W14", "pill_preview_test.py"),
                              ("D58", "models_dir_test.py"),
+                             ("D59", "cleanup_tap_test.py"),
                              ("D56", "language_guards_test.py"),
                              ("D59", "qa_fixes_1325_test.py")):
         code, out = run_py([script], ROOT / "tools", timeout=60)

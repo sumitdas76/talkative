@@ -20,8 +20,8 @@ import re
 
 from . import cloud_prompt, config
 
-NEEDS_CLOUD = ("Rewriting selected text needs Cloud. Pick Online in "
-               "Settings > Speech to use it.")
+NEEDS_CLOUD = ("Rewriting and cleaning up text need Cloud. Pick Online in "
+               "Settings > Speech to use them.")
 NOTHING_SELECTED = ("Select some text first, then hold the rewrite key and "
                     "say what to change.")
 NO_INSTRUCTION = "No words were heard, so the text was left as it was."

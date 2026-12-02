@@ -186,6 +186,77 @@ def caret_and_selection(limit=2000):
         return None
 
 
+def _focused_text_pattern():
+    control = auto.GetFocusedControl()
+    if control is None or control.IsPassword:
+        return None
+    return control.GetPattern(auto.PatternId.TextPattern)
+
+
+def select_back(back, length):
+    """Select `length` characters ending `back` characters before the
+    caret, in the focused control (the cleanup tap, cleanup_tap.py).
+    Returns (the selected text read back, U+00A0 as a space, and a function
+    that puts the caret back where it was), or None when it can't be done.
+    Never raises."""
+    try:
+        pythoncom.CoInitialize()
+    except Exception:
+        pass
+    try:
+        pattern = _focused_text_pattern()
+        selection = pattern.GetSelection() if pattern is not None else None
+        if not selection:
+            return None
+        start, end = auto.TextPatternRangeEndpoint.Start, auto.TextPatternRangeEndpoint.End
+        caret = selection[0].Clone()
+        caret.MoveEndpointByRange(start, caret, end, waitTime=0)
+        rng = caret.Clone()
+        # Start first: moving End before Start collapses the range onto
+        # End, and Start then lands twice as far back (Edge, 2026-12-02).
+        rng.MoveEndpointByUnit(start, auto.TextUnit.Character, -(back + length), waitTime=0)
+        rng.MoveEndpointByUnit(end, auto.TextUnit.Character, -back, waitTime=0)
+        rng.Select(waitTime=0)
+        now = pattern.GetSelection()
+        text = _text(now[0]) if now else None
+
+        def restore():
+            try:
+                caret.Select(waitTime=0)
+            except Exception:
+                log.debug("caret not restored", exc_info=True)
+
+        return (None if text is None else text.replace(" ", " ")), restore
+    except Exception:
+        log.debug("select_back failed", exc_info=True)
+        return None
+
+
+def move_caret(chars):
+    """Move the caret `chars` characters forward in the focused control.
+    False when it can't. Never raises."""
+    try:
+        pythoncom.CoInitialize()
+    except Exception:
+        pass
+    try:
+        pattern = _focused_text_pattern()
+        selection = pattern.GetSelection() if pattern is not None else None
+        if not selection:
+            return False
+        start, end = auto.TextPatternRangeEndpoint.Start, auto.TextPatternRangeEndpoint.End
+        rng = selection[0].Clone()
+        rng.MoveEndpointByRange(start, rng, end, waitTime=0)
+        if chars:
+            rng.MoveEndpointByUnit(end, auto.TextUnit.Character, chars, waitTime=0)
+            rng.MoveEndpointByRange(start, rng, end, waitTime=0)
+        rng.Select(waitTime=0)
+        return True
+    except Exception:
+        log.debug("move_caret failed", exc_info=True)
+        return False
+
+
 def capture(limit=None, for_prompt=False):
     """The text before the cursor in the focused control ("" when there is
     none, it's a password field, or it can't be read). Never raises.

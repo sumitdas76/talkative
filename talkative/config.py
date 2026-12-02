@@ -142,6 +142,10 @@ REWRITE_MAX_CHARS = 4000
 # REWRITE_MAX_INSTRUCTION (UTF-16 units, rewrite.utf16_len).
 REWRITE_MAX_INSTRUCTION = 1000
 REWRITE_MAX_REPLY = 8000
+# A quick tap of REWRITE_HOTKEY (released within TAP_MAX_SECONDS) cleans up
+# the punctuation of what Talkative just typed (cleanup_tap.py); the longest
+# run of text it sends. The rewrite key is hold-only, also in tap mode.
+CLEANUP_MAX_CHARS = 2000
 
 # SELF_CORRECTION_TRIGGERS: phrases that signal the speaker is retracting what
 # they just said and the following words should replace it (e.g. "Send it

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 from pynput import keyboard
 
-from . import audio_devices, cloud_client, cloud_notice, config, continuation, dev_mode, diagnostics, error_toast, feedback, fix_learning, grammar_engine, history, mic_warmup, model_manager, onboarding, paste_target, pill, rewrite, sarvam_direct, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
+from . import audio_devices, cleanup_tap, cloud_client, cloud_notice, config, continuation, dev_mode, diagnostics, error_toast, feedback, fix_learning, grammar_engine, history, mic_warmup, model_manager, onboarding, paste_target, pill, rewrite, sarvam_direct, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
 from .audio_recorder import AudioRecorder
 from .autostart import BLOCKED_BY_POLICY, BLOCKED_BY_USER, BLOCKED_MESSAGE, sync_autostart
 from .cleanup import collapse_repeats, finish_sentence, remove_fillers
@@ -952,6 +952,15 @@ class TalkativeApp:
         if not self._recording:
             return
 
+        # A quick tap of the rewrite key cleans up what Talkative just typed
+        # (cleanup_tap.py); holding it records a rewrite instruction. Checked
+        # before tap mode's latch: the rewrite key is hold-only in both modes.
+        if (self._selection is not None
+                and time.time() - self._record_start_time < config.TAP_MAX_SECONDS):
+            self._stop_recording(process=False, reason="rewrite key tap")
+            self._start_cleanup()
+            return
+
         # Toggle mode: a quick tap leaves recording on until the next tap.
         # A longer press behaves like hold mode and stops here.
         if (self._toggle_mode()
@@ -1067,17 +1076,111 @@ class TalkativeApp:
                 for seq_id in notice:
                     error_toast.hide(seq_id)
             self._report("finished without a paste")
-            with self._order:
-                self._jobs -= 1
-                idle = self._jobs == 0
-                if seq is not None:
-                    self._finished.add(seq)
-                    while self._turn in self._finished:
-                        self._finished.remove(self._turn)
-                        self._turn += 1
-                    self._order.notify_all()
-            if idle:
-                pill.done()
+            self._job_finished(seq)
+
+    def _job_finished(self, seq):
+        """A job (dictation or cleanup) is done: let the next one paste."""
+        with self._order:
+            self._jobs -= 1
+            idle = self._jobs == 0
+            if seq is not None:
+                self._finished.add(seq)
+                while self._turn in self._finished:
+                    self._finished.remove(self._turn)
+                    self._turn += 1
+                self._order.notify_all()
+        if idle:
+            pill.done()
+
+    def _start_cleanup(self):
+        """The rewrite key was tapped: clean up what Talkative just typed,
+        in turn after any dictation still being processed."""
+        pill.busy()
+        with self._order:
+            seq = self._next_seq
+            self._next_seq += 1
+            self._jobs += 1
+        threading.Thread(target=self._cleanup_job, daemon=True, name="cleanup-tap",
+                         args=(seq, paste_target.at_release(self._target))).start()
+
+    def _cleanup_job(self, seq, target):
+        self._job_seq.value = seq
+        self._job_target.value = target
+        self._job_report.value = None
+        try:
+            self._clean_up(target)
+        except Exception:
+            logging.exception("Cleanup failed")
+            self._say("Something went wrong, so the text was left as it is. "
+                      "The details are in errors.log.")
+        finally:
+            self._job_finished(seq)
+
+    def _clean_up(self, target):
+        """Fix the punctuation of the run Talkative typed last in the
+        window in front (cleanup_tap.py). Read back before the model call
+        and again before replacing; anything uncertain leaves the text
+        alone and says why. Only the changed stretch is replaced: selected
+        and pasted over (one Ctrl+Z undoes it), or in a terminal, where text
+        can't be selected, Backspaced and typed again."""
+        if not self._cloud_active():
+            self._say(rewrite.NEEDS_CLOUD)
+            return
+        self._wait_for_turn()
+        self._wait_keys_up()  # simulated keys must not meet a held Ctrl/Alt
+        hwnd = getattr(target, "hwnd", None)
+        try:
+            front = paste_target.user32.GetForegroundWindow()
+        except Exception:
+            front = None
+        if not hwnd or front != hwnd:
+            self._say(cleanup_tap.NOTHING_HERE)
+            return
+        terminal = paste_target.window_kind(hwnd)[0] in paste_target.TERMINAL_CLASSES
+        limit = config.CLEANUP_MAX_CHARS + 200
+
+        def read():
+            around = screen_context.around_caret(limit)
+            return cleanup_tap.find(hwnd, None if around is None else around[0], terminal)
+
+        body, trailing = read()
+        if body is None:
+            _debug_log(cleanup=f"refused: {trailing}")
+            self._say(trailing)
+            return
+        language = languages.text_code(True, False)
+        t0 = time.time()
+        out = cloud_client.grammar_apply(body, language=language, strict=True)
+        new, why = cleanup_tap.check(body, out)
+        _debug_log(cleanup=f"{body!r} -> {(new or out)!r} in {time.time() - t0:.1f}s"
+                           + (f", not used: {why}" if why else ""))
+        if why:
+            self._say(why)
+            return
+        # The user may have typed or moved meanwhile: read it again.
+        again, _ = read()
+        if again != body:
+            self._say(cleanup_tap.EDITED)
+            return
+        start, end, piece = cleanup_tap.changed_span(body, new)
+        back = len(body) - end + len(trailing)  # characters after the span
+        if terminal:
+            insert_text(new[start:] + trailing, take_back=len(body) - start + len(trailing),
+                        append_space=False, press_enter=False)
+        else:
+            picked = screen_context.select_back(back, end - start)
+            if picked is None or picked[0] != body[start:end]:
+                if picked is not None:
+                    picked[1]()  # caret back where it was
+                self._say(cleanup_tap.CANT_SELECT)
+                return
+            insert_text(piece, append_space=False, press_enter=False)
+            if back and not screen_context.move_caret(back):
+                for _ in range(back):
+                    _mask_controller.press(keyboard.Key.right)
+                    _mask_controller.release(keyboard.Key.right)
+        cleanup_tap.replaced(hwnd, new + trailing)
+        continuation.forget()  # the last paste's ending may have changed
 
     def _not_typed(self, reason):
         """A dictation that won't be typed says why, near the cursor, long
@@ -1573,6 +1676,16 @@ class TalkativeApp:
         if config.INSERT_MODE != "clipboard":
             appended = config.APPEND_SPACE if space is None else space
             continuation.note_paste(text + (" " if appended else ""))
+            # What the cleanup tap may clean later: prose only, never a code
+            # line or a list.
+            if learn and "\n" not in text and BULLET not in text:
+                try:
+                    hwnd = paste_target.user32.GetForegroundWindow()
+                except Exception:
+                    hwnd = None
+                cleanup_tap.note_paste(text + (" " if appended else ""), take_back, hwnd)
+            else:
+                cleanup_tap.reset()
         if learn and config.INSERT_MODE != "clipboard":
             fix_learning.watch(text, on_new=self._fixes_noticed)
         if config.ENABLE_HISTORY:
@@ -1679,6 +1792,7 @@ class TalkativeApp:
                 return
             insert_text(new, append_space=False, press_enter=False)
             continuation.forget()
+            cleanup_tap.reset()
             self._report("rewrote the selection")
         finally:
             paste_target.return_to(back, target)

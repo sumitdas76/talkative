@@ -132,6 +132,17 @@ selected text is not stored on Talkative's server and is not included
 in diagnostic data (only its length is). Rewriting isn't available in
 Local mode.
 
+### Cleaning up what Talkative typed (Cloud only)
+
+When you tap the rewrite key, Talkative reads the text before the cursor
+to find what it typed there itself (up to 2,000 characters), and sends
+only that text to Groq to fix its punctuation: through Talkative's server,
+or straight to Groq with your own key, as above. Text you typed yourself
+is never sent; if you changed what Talkative typed, nothing is sent at
+all. Nothing is sent unless you tap the key. The text is not stored on
+Talkative's server and is not included in diagnostic data. Cleaning up
+isn't available in Local mode.
+
 ### Local mode
 
 Speech recognition and cleanup run entirely on your PC. After the

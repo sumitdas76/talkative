@@ -474,17 +474,19 @@ def _transcribe_once(audio, sample_rate, initial_prompt, language="en", indian=F
     return json.loads(data.decode("utf-8"))
 
 
-def grammar_apply(text, language="en"):
+def grammar_apply(text, language="en", strict=False):
     """Same contract as grammar_engine.apply(): on any failure or guard
     rejection, return `text` unchanged -- cleanup must never break
     dictation. The deterministic guards (grammar_engine.validate) run here client-side (the
-    Worker's model output is trusted no more than the local model's)."""
+    Worker's model output is trusted no more than the local model's).
+    `strict`: the local engine's tighter leash (the cleanup tap)."""
     if not text:
         return text
     out = (_own_key(lambda: groq_direct.grammar(text, language=language))
            if groq_direct.active() else None)
     if out is not None:
-        return out if grammar_engine.validate(text, out, language=language) else text
+        return (out if grammar_engine.validate(text, out, strict=strict, language=language)
+                else text)
     try:
         body = json.dumps({"text": text}).encode("utf-8")
         headers = _headers("application/json")
@@ -497,7 +499,7 @@ def grammar_apply(text, language="en"):
         out = str(result.get("text", "")).strip()
     except Exception:
         return text
-    if not grammar_engine.validate(text, out, language=language):
+    if not grammar_engine.validate(text, out, strict=strict, language=language):
         return text
     return out
 

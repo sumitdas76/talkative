@@ -1559,11 +1559,13 @@ class _SettingsWindow(settings_speech.SpeechTab):
         for seq in ("<Button-1>", "<Return>", "<space>"):
             help_link.bind(seq, lambda e: self._show_dev_help())
 
-        rewrite_box = self._section(f, "Rewrite selected text")
+        rewrite_box = self._section(f, "Rewrite and clean up")
         ttk.Label(rewrite_box, wraplength=560, style="Muted.TLabel",
                   text="Select text, hold this key and say what to change, like "
-                       "“make it shorter” or “turn this into a list”. Needs Cloud. "
-                       "Press Ctrl+Z to get the original back.").pack(
+                       "“make it shorter” or “turn this into a list”. Tap it "
+                       "instead to fix the punctuation of what Talkative just "
+                       "typed. Needs Cloud. Press Ctrl+Z to get the original "
+                       "back.").pack(
             anchor="w", pady=(0, 4))
         row = self._setting_row(rewrite_box, "Hotkey",
                                 "Click it, then hold the key(s) you want.")
