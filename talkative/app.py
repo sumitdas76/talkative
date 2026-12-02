@@ -1120,56 +1120,87 @@ class TalkativeApp:
         """Fix the punctuation of the run Talkative typed last in the
         window in front (cleanup_tap.py). Read back before the model call
         and again before replacing; anything uncertain leaves the text
-        alone and says why. Only the changed stretch is replaced: selected
-        and pasted over (one Ctrl+Z undoes it), or in a terminal, where text
-        can't be selected, Backspaced and typed again."""
+        alone and says why. Only the changed stretch (plus one unchanged
+        character each side, to prove the position) is replaced: selected
+        and pasted over, then read back, and undone with Ctrl+Z if it
+        didn't come out as expected. In a terminal, where text can't be
+        selected, it is Backspaced and typed again."""
         if not self._cloud_active():
             self._say(rewrite.NEEDS_CLOUD)
+            return
+        if config.INSERT_MODE == "clipboard":
+            self._say(cleanup_tap.NOTHING_HERE)
+            return
+        if not languages.english(True):
+            self._say(cleanup_tap.ENGLISH_ONLY)
             return
         self._wait_for_turn()
         self._wait_keys_up()  # simulated keys must not meet a held Ctrl/Alt
         hwnd = getattr(target, "hwnd", None)
-        try:
-            front = paste_target.user32.GetForegroundWindow()
-        except Exception:
-            front = None
-        if not hwnd or front != hwnd:
+
+        def in_front():
+            try:
+                return bool(hwnd) and paste_target.user32.GetForegroundWindow() == hwnd
+            except Exception:
+                return False
+
+        if not in_front():
             self._say(cleanup_tap.NOTHING_HERE)
             return
-        terminal = paste_target.window_kind(hwnd)[0] in paste_target.TERMINAL_CLASSES
+        cls, exe = paste_target.window_kind(hwnd)
+        terminal = cls in paste_target.TERMINAL_CLASSES
+        if not terminal and "xterm" in screen_context.focused_class().lower():
+            # VS Code's terminal (xterm.js): a UI Automation selection there
+            # doesn't move the shell's cursor, so a paste would land elsewhere.
+            self._say(cleanup_tap.NOT_HERE)
+            return
         limit = config.CLEANUP_MAX_CHARS + 200
 
         def read():
             around = screen_context.around_caret(limit)
-            return cleanup_tap.find(hwnd, None if around is None else around[0], terminal)
+            if around is None:
+                return None, cleanup_tap.CANT_READ
+            if not cleanup_tap.after_ok(around[1]):
+                return None, cleanup_tap.TEXT_AFTER
+            if not terminal:
+                sel = screen_context.caret_and_selection(10)
+                if sel is not None and sel[1]:
+                    return None, cleanup_tap.SELECTED
+            return cleanup_tap.find(hwnd, around[0], terminal)
 
         body, trailing = read()
         if body is None:
             _debug_log(cleanup=f"refused: {trailing}")
             self._say(trailing)
             return
-        language = languages.text_code(True, False)
         t0 = time.time()
-        out = cloud_client.grammar_apply(body, language=language, strict=True)
+        out = cloud_client.grammar_apply(body, language="en", strict=True)
         new, why = cleanup_tap.check(body, out)
         _debug_log(cleanup=f"{body!r} -> {(new or out)!r} in {time.time() - t0:.1f}s"
                            + (f", not used: {why}" if why else ""))
         if why:
             self._say(why)
             return
-        # The user may have typed or moved meanwhile: read it again.
+        # The user may have typed, moved or switched windows meanwhile.
         again, _ = read()
-        if again != body:
+        if again != body or not in_front():
             self._say(cleanup_tap.EDITED)
             return
-        start, end, piece = cleanup_tap.changed_span(body, new)
-        back = len(body) - end + len(trailing)  # characters after the span
         if terminal:
+            start, end, piece = cleanup_tap.changed_span(body, new)
             insert_text(new[start:] + trailing, take_back=len(body) - start + len(trailing),
                         append_space=False, press_enter=False)
+            time.sleep(0.15)
+            done = screen_context.around_caret(limit)
+            if done is None or not cleanup_tap.collapsed(done[0]).endswith(
+                    cleanup_tap.collapsed(new)):
+                # No undo in a terminal: logged, to find such cases.
+                logging.warning("cleanup tap: terminal text not read back as expected")
         else:
+            start, end, piece = cleanup_tap.changed_span(body, new, margin=1)
+            back = len(body) - end + len(trailing)  # characters after the span
             picked = screen_context.select_back(back, end - start)
-            if picked is None or picked[0] != body[start:end]:
+            if picked is None or picked[0] != body[start:end] or not in_front():
                 if picked is not None:
                     picked[1]()  # caret back where it was
                 self._say(cleanup_tap.CANT_SELECT)
@@ -1179,8 +1210,23 @@ class TalkativeApp:
                 for _ in range(back):
                     _mask_controller.press(keyboard.Key.right)
                     _mask_controller.release(keyboard.Key.right)
+            time.sleep(0.15)
+            around = screen_context.around_caret(limit)
+            if around is None or not cleanup_tap.nb(around[0]).rstrip().endswith(new):
+                # Not what was meant: take the paste back.
+                _mask_controller.press(keyboard.Key.ctrl)
+                _mask_controller.press("z")
+                _mask_controller.release("z")
+                _mask_controller.release(keyboard.Key.ctrl)
+                _debug_log(cleanup="replaced text not read back as expected: undone")
+                cleanup_tap.reset()
+                self._say(cleanup_tap.UNDONE)
+                return
         cleanup_tap.replaced(hwnd, new + trailing)
         continuation.forget()  # the last paste's ending may have changed
+        # The fix-learning watcher would read the cleanup's own capitals as
+        # the user's corrections: it watches the cleaned text from now on.
+        fix_learning.watch(new + trailing)
 
     def _not_typed(self, reason):
         """A dictation that won't be typed says why, near the cursor, long
@@ -1651,6 +1697,7 @@ class TalkativeApp:
         # right one dictated): no capital, no full stop before the rest of
         # it. Read here, on this PC only; nothing is sent.
         space = None
+        around = None
         if (learn and not take_back and config.FIT_TO_CURSOR
                 and config.INSERT_MODE != "clipboard"):
             around = screen_context.around_caret()
@@ -1683,7 +1730,15 @@ class TalkativeApp:
                     hwnd = paste_target.user32.GetForegroundWindow()
                 except Exception:
                     hwnd = None
-                cleanup_tap.note_paste(text + (" " if appended else ""), take_back, hwnd)
+                terminal = paste_target.window_kind(hwnd)[0] in paste_target.TERMINAL_CLASSES
+                # Fitted into existing text (a join, or after a mid-sentence
+                # word: a leading space or a lowercase start): never the start
+                # of a run the cleanup tap sends on its own.
+                fitted = bool(take_back) or text[:1].isspace() or text[:1].islower()
+                cleanup_tap.note_paste(text + (" " if appended else ""), take_back, hwnd,
+                                       fitted=fitted,
+                                       before=around[0] if around is not None else before,
+                                       terminal=terminal)
             else:
                 cleanup_tap.reset()
         if learn and config.INSERT_MODE != "clipboard":

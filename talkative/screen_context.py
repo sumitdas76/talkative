@@ -193,6 +193,19 @@ def _focused_text_pattern():
     return control.GetPattern(auto.PatternId.TextPattern)
 
 
+def focused_class():
+    """The focused control's class name ("" when unknown). Never raises."""
+    try:
+        pythoncom.CoInitialize()
+    except Exception:
+        pass
+    try:
+        control = auto.GetFocusedControl()
+        return (control.ClassName or "") if control is not None else ""
+    except Exception:
+        return ""
+
+
 def select_back(back, length):
     """Select `length` characters ending `back` characters before the
     caret, in the focused control (the cleanup tap, cleanup_tap.py).
@@ -226,7 +239,7 @@ def select_back(back, length):
             except Exception:
                 log.debug("caret not restored", exc_info=True)
 
-        return (None if text is None else text.replace(" ", " ")), restore
+        return (None if text is None else text.replace(chr(0xA0), " ")), restore
     except Exception:
         log.debug("select_back failed", exc_info=True)
         return None
