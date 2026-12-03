@@ -956,7 +956,7 @@ class TalkativeApp:
         # (cleanup_tap.py); holding it records a rewrite instruction. Checked
         # before tap mode's latch: the rewrite key is hold-only in both modes.
         if (self._selection is not None
-                and time.time() - self._record_start_time < config.TAP_MAX_SECONDS):
+                and time.time() - self._record_start_time < config.CLEANUP_TAP_MAX_SECONDS):
             self._stop_recording(process=False, reason="rewrite key tap")
             self._start_cleanup()
             return
@@ -1793,6 +1793,13 @@ class TalkativeApp:
                 selected = ""
         else:
             selected = read[1]
+        if selected == "" and not said:
+            # Nothing selected and nothing said: a slow tap. Clean up.
+            self._record(audio, audio_info=info, raw=raw,
+                         final="[rewrite: nothing selected or said, cleaning up]",
+                         timing=f"transcribe {transcribe_secs:.1f}s [rewrite]")
+            self._clean_up(getattr(self._job_target, "value", None))
+            return
         if selected is None:
             problem, selected = "Couldn't read the selected text here.", ""
         else:

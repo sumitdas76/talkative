@@ -146,6 +146,11 @@ REWRITE_MAX_REPLY = 8000
 # the punctuation of what Talkative just typed (cleanup_tap.py); the longest
 # run of text it sends. The rewrite key is hold-only, also in tap mode.
 CLEANUP_MAX_CHARS = 2000
+# A press of REWRITE_HOTKEY released within this many seconds is a
+# cleanup tap. Longer than TAP_MAX_SECONDS: a two-key chord pressed and
+# let go at an ordinary pace takes 0.5-1 s (user's live test 2026-12-03).
+# A press with nothing selected and nothing said cleans up too, at any length.
+CLEANUP_TAP_MAX_SECONDS = 1.0
 
 # SELF_CORRECTION_TRIGGERS: phrases that signal the speaker is retracting what
 # they just said and the following words should replace it (e.g. "Send it
