@@ -201,6 +201,7 @@ class TalkativeApp:
         # one could otherwise be typed before a long first one.
         self._order = threading.Condition()
         self._next_seq = 0       # number for the next dictation
+        self._cleanup_queued = False  # a cleanup tap is waiting or running
         self._turn = 0           # the dictation whose turn it is to paste
         self._finished = set()   # finished early, waiting for earlier ones
         self._job_seq = threading.local()
@@ -1095,11 +1096,17 @@ class TalkativeApp:
     def _start_cleanup(self):
         """The rewrite key was tapped: clean up what Talkative just typed,
         in turn after any dictation still being processed."""
-        pill.busy()
         with self._order:
+            # Repeat taps while one cleanup is queued would only say
+            # "Couldn't find anything to fix" after it (live test 12-05).
+            if self._cleanup_queued:
+                _debug_log(cleanup="tap ignored: a cleanup is already on its way")
+                return
+            self._cleanup_queued = True
             seq = self._next_seq
             self._next_seq += 1
             self._jobs += 1
+        pill.busy()
         threading.Thread(target=self._cleanup_job, daemon=True, name="cleanup-tap",
                          args=(seq, paste_target.at_release(self._target))).start()
 
@@ -1114,6 +1121,7 @@ class TalkativeApp:
             self._say("Something went wrong, so the text was left as it is. "
                       "The details are in errors.log.")
         finally:
+            self._cleanup_queued = False
             self._job_finished(seq)
 
     def _clean_up(self, target):
