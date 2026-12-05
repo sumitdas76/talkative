@@ -41,6 +41,7 @@ CANT_SELECT = "Couldn't select the text here, so it was left as it is."
 UNDONE = "The change didn't come out as expected, so it was undone."
 ENGLISH_ONLY = "Cleaning up works for English text only."
 NOT_HERE = "Cleaning up doesn't work in this terminal."
+KEYS_HELD = "Keys were still held down, so nothing was cleaned up. Tap again."
 
 _NBSP = chr(0xA0)
 _MAX_PIECES = 30

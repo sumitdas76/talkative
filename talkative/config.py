@@ -151,6 +151,9 @@ CLEANUP_MAX_CHARS = 2000
 # let go at an ordinary pace takes 0.5-1 s (user's live test 2026-12-03).
 # A press with nothing selected and nothing said cleans up too, at any length.
 CLEANUP_TAP_MAX_SECONDS = 1.0
+# How long a cleanup waits, before pasting, for hotkey keys to be let go
+# (the next dictation may already be held; it is queued after the cleanup).
+CLEANUP_KEYS_WAIT_SECONDS = 30.0
 
 # SELF_CORRECTION_TRIGGERS: phrases that signal the speaker is retracting what
 # they just said and the following words should replace it (e.g. "Send it

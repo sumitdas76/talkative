@@ -1106,9 +1106,14 @@ class TalkativeApp:
             seq = self._next_seq
             self._next_seq += 1
             self._jobs += 1
-        pill.busy()
-        threading.Thread(target=self._cleanup_job, daemon=True, name="cleanup-tap",
-                         args=(seq, paste_target.at_release(self._target))).start()
+        try:
+            pill.busy()
+            threading.Thread(target=self._cleanup_job, daemon=True, name="cleanup-tap",
+                             args=(seq, paste_target.at_release(self._target))).start()
+        except Exception:
+            logging.exception("Cleanup couldn't start")
+            self._cleanup_queued = False
+            self._job_finished(seq)
 
     def _cleanup_job(self, seq, target):
         self._job_seq.value = seq
@@ -1189,6 +1194,12 @@ class TalkativeApp:
         if why:
             self._say(why)
             return
+        # The grammar call took a moment: the user may already hold the keys
+        # for the next dictation (queued after this job), and a simulated
+        # Ctrl+V must not meet a held Ctrl/Alt (review 2026-12-05).
+        if not self._wait_keys_up(config.CLEANUP_KEYS_WAIT_SECONDS):
+            self._say(cleanup_tap.KEYS_HELD)
+            return
         # The user may have typed, moved or switched windows meanwhile.
         again, _ = read()
         if again != body or not in_front():
@@ -1218,9 +1229,21 @@ class TalkativeApp:
                 for _ in range(back):
                     _mask_controller.press(keyboard.Key.right)
                     _mask_controller.release(keyboard.Key.right)
-            time.sleep(0.15)
-            around = screen_context.around_caret(limit)
-            if around is None or not cleanup_tap.nb(around[0]).rstrip().endswith(new):
+            around = None
+            for wait in (0.15, 0.35, 0.5):  # Electron apps paste late
+                time.sleep(wait)
+                around = screen_context.around_caret(limit)
+                if around is not None and cleanup_tap.nb(around[0]).rstrip().endswith(new):
+                    break
+            if around is None:
+                # Can't read it back: an undo could take back something else
+                # (the user's last action), so leave it and log.
+                logging.warning("cleanup tap: replaced text couldn't be read back")
+                _debug_log(cleanup="replaced text couldn't be read back: left as it is")
+                cleanup_tap.reset()
+                continuation.forget()
+                return
+            if not cleanup_tap.nb(around[0]).rstrip().endswith(new):
                 # Not what was meant: take the paste back.
                 _mask_controller.press(keyboard.Key.ctrl)
                 _mask_controller.press("z")
@@ -1568,6 +1591,11 @@ class TalkativeApp:
         dropped after RETRY_HOLD_SECONDS or when replaced."""
         with self._held_lock:
             self._held = (audio, self._job_target.value, time.monotonic())
+        # Dropped on time even if nobody opens the tray menu (PRIVACY.md
+        # promises it; review 2026-12-05). _held_audio drops it when too old.
+        timer = threading.Timer(RETRY_HOLD_SECONDS + 1, self._held_audio)
+        timer.daemon = True
+        timer.start()
 
     def _held_audio(self):
         """The held recording and its target, or None (none, or too old)."""
@@ -1763,8 +1791,11 @@ class TalkativeApp:
         simulated Ctrl+C isn't seen as Ctrl+Alt+C."""
         end = time.monotonic() + limit
         keys = set(config.HOTKEY) | set(config.DEV_HOTKEY) | set(config.REWRITE_HOTKEY)
-        while time.monotonic() < end and any(_physically_down(k) for k in keys):
+        while any(_physically_down(k) for k in keys):
+            if time.monotonic() >= end:
+                return False
             time.sleep(0.03)
+        return True
 
     def _rewrite_selection(self, audio, raw, selection, info, transcribe_secs):
         """Replace the selected text with what the spoken instruction asks

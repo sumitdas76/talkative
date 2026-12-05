@@ -360,7 +360,8 @@ def take_key_notice():
     if _sarvam_notice["pending"] and not _sarvam_notice["shown"]:
         why = _sarvam_notice["pending"]
         _sarvam_notice["pending"], _sarvam_notice["shown"] = "", True
-        return f"{why}, so Talkative Cloud is being used for Indian English."
+        instead = "your own Groq key is" if groq_direct.active() else "Talkative Cloud is"
+        return f"{why}, so {instead} being used for Indian English."
     return None
 
 

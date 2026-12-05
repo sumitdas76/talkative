@@ -342,7 +342,11 @@ def check_text_rules():
                              ("D58", "models_dir_test.py"),
                              ("D59", "cleanup_tap_test.py"),
                              ("D56", "language_guards_test.py"),
-                             ("D59", "qa_fixes_1325_test.py")):
+                             ("D59", "qa_fixes_1325_test.py"),
+                             ("D54", "parakeet_test.py"),
+                             ("D60", "sarvam_direct_test.py"),
+                             ("D60", "sarvam_routing_test.py"),
+                             ("D28", "continuation_question_test.py")):
         code, out = run_py([script], ROOT / "tools", timeout=60)
         last = out.strip().splitlines()[-1] if out.strip() else "no output"
         record(check_id, f"Text rules: {script[:-8]}", "PASS" if code == 0 else "FAIL", last)

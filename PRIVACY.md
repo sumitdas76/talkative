@@ -85,8 +85,9 @@ same place deletes it.
 For Indian English and Hindi you can paste a key from your own Sarvam
 AI account in Settings > Speech (Expert). Sarvam AI is a company in
 India with a paid speech-to-text service; the account, its credit and
-any charges are between you and Sarvam. With the key switched on,
-Talkative sends the audio straight to Sarvam (api.sarvam.ai), not
+any charges are between you and Sarvam. When Sarvam is picked for
+Indian English, or Hindi is picked (Hindi only works with your Sarvam
+key), Talkative sends the audio straight to Sarvam (api.sarvam.ai), not
 through Talkative's server and without the install ID, together with
 up to 50 spelling hints: the typed words from your personal
 dictionary and, when the text before the cursor is captured (as

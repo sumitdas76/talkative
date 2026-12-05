@@ -463,6 +463,13 @@ class SpeechTab:
                       justify="left").pack(anchor="w", pady=(0, 4))
             self._guide_lines(slide, lines, _INSTR_W - 40)
             g["slides"].append(slide)
+        # Pin the stage to the biggest slide before hiding all but one, so
+        # the window doesn't jump while paging.
+        stage.update_idletasks()
+        stage.rowconfigure(0, weight=1,
+                           minsize=max(s.winfo_reqheight() for s in g["slides"]))
+        stage.columnconfigure(0, weight=1,
+                              minsize=max(s.winfo_reqwidth() for s in g["slides"]))
 
         nav = ttk.Frame(steps)
         nav.pack(fill="x", pady=(8, 10))
@@ -517,7 +524,11 @@ class SpeechTab:
         g = g or self._guides[name]
         last = len(g["slides"]) - 1
         g["index"] = index = max(0, min(index, last))
-        g["slides"][index].tkraise()
+        for i, slide in enumerate(g["slides"]):
+            if i == index:
+                slide.grid()
+            else:
+                slide.grid_remove()
         g["back"].state(["disabled"] if index == 0 else ["!disabled"])
         g["next"].state(["disabled"] if index == last else ["!disabled"])
         for i, d in enumerate(g["dots"]):
@@ -1259,12 +1270,11 @@ class SpeechTab:
         threading.Thread(target=work, daemon=True).start()
 
     def _poll_models(self):
-        pending = getattr(self, "_use_after_download", None)
-        if pending and not self._model_ops.get(pending):
-            self._use_after_download = None
-            info = model_manager.MODELS[pending]
-            if model_manager.is_downloaded(info["size"]) and not self._model_ops:
-                self._model_use(pending, info)
+        try:
+            if not self.root.winfo_exists():
+                return
+        except tk.TclError:
+            return  # the window is gone: stop polling
         for tier in self._tiles:
             self._render_model_tile(tier)
             if self._tiles[tier]["state"] == "download":
@@ -1347,14 +1357,23 @@ class SpeechTab:
         self._model_ops[tier] = "download"
 
         def work():
+            ok = False
             try:
                 model_manager.download(info["size"])
+                ok = True
             except Exception as exc:
                 self._model_errors.append(
                     f"Could not download the {info['label']} model:\n{exc}"
                 )
             finally:
                 self._model_ops.pop(tier, None)
+            # A model picked before it was downloaded is switched to here,
+            # not in the window's poll, so it still happens when Settings
+            # was closed during the download (review 2026-12-05).
+            if ok and self._use_after_download == tier:
+                self._use_after_download = None
+                if not self._model_ops and model_manager.is_downloaded(info["size"]):
+                    self._model_use(tier, info)
 
         threading.Thread(target=work, daemon=True).start()
 
