@@ -30,6 +30,9 @@ import numpy as np
 from . import config, feedback
 
 CLOUD_BUSY_MESSAGE = "Cloud is busy right now -- please try again in a bit."
+# The Worker's speech routes answer 410 after 2027-01-31 (worker.js
+# SPEECH_ROUTES_END); retrying is pointless.
+CLOUD_ENDED_MESSAGE = "Talkative Cloud's speech routes have ended."
 
 
 def _headers(content_type):
@@ -298,6 +301,9 @@ def friendly_error(exc):
     text = str(exc)
     if text == CLOUD_BUSY_MESSAGE:
         return "Talkative Cloud is busy right now."
+    if text == CLOUD_ENDED_MESSAGE:
+        return ("Online dictation has ended. Dictation works again once the "
+                "speech model has finished downloading.")
     if text.startswith("Cloud transcription failed: HTTP"):
         return "Talkative Cloud had a problem with that one."
     if "timed out" in text.lower() or isinstance(exc, TimeoutError):
@@ -326,6 +332,8 @@ def _transcribe_once(audio, sample_rate, initial_prompt, language="en"):
     status, data = _post("/transcribe", body, headers, timeout=timeout)
     if status == 429:
         raise RuntimeError(CLOUD_BUSY_MESSAGE)
+    if status == 410:
+        raise RuntimeError(CLOUD_ENDED_MESSAGE)
     if status != 200:
         raise RuntimeError(f"Cloud transcription failed: HTTP {status}")
     return json.loads(data.decode("utf-8"))

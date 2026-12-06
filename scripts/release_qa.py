@@ -315,6 +315,7 @@ def check_text_rules():
                              ("D52", "packaging_test.py"),
                              ("D56", "languages_test.py"),
                              ("D61", "local_only_migration_test.py"),
+                             ("D61", "cloud_ended_test.py"),
                              ("D57", "usage_ping_test.py"),
                              ("W13", "history_page_test.py"),
                              ("W14", "pill_preview_test.py"),

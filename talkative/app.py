@@ -1347,6 +1347,8 @@ class TalkativeApp:
             self.tray.notify("Cloud was busy, so this dictation was "
                              "transcribed on this PC instead.")
             return text
+        if str(first_error) == cloud_client.CLOUD_ENDED_MESSAGE:
+            raise first_error  # 410 after the cut-off: a retry can't help
         for delay in config.CLOUD_RETRY_DELAYS:
             time.sleep(delay)
             if not self._cloud_active():

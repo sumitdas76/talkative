@@ -196,6 +196,21 @@ function plainText(s) {
     .replace(/[    ]/g, " ");
 }
 
+// Talkative is Local-only from 1.3.28 (2026-12). The speech routes stay up
+// for older versions and for 1.3.28's setup window until the end of
+// 2027-01-31 (UTC), then answer 410. /usage and /diagnostics stay.
+const SPEECH_ROUTES_END = Date.parse("2027-02-01T00:00:00Z");
+const SPEECH_ROUTES = ["/transcribe", "/grammar", "/rewrite"];
+
+function speechRoutesEnded(request, env) {
+  // An admin request can ask for the post-cut-off answer, to test it now.
+  if (env.ADMIN_KEY && request.headers.get("X-Admin-Key") === env.ADMIN_KEY &&
+      request.headers.get("X-Pretend-Ended") === "1") {
+    return true;
+  }
+  return Date.now() >= SPEECH_ROUTES_END;
+}
+
 function unauthorized() {
   return new Response("Unauthorized", { status: 401 });
 }
@@ -952,6 +967,11 @@ export default {
         return Response.json({ error: "server", message: "Couldn't record the check-in." },
           { status: 500 });
       }
+    }
+    if (SPEECH_ROUTES.includes(url.pathname) && speechRoutesEnded(request, env)) {
+      // No quota check, no upstream call: nothing reaches Groq after the cut-off.
+      return Response.json({ error: "gone", message: "Online processing has ended. " +
+        "Update Talkative: it now works on your PC." }, { status: 410 });
     }
     const installId = request.headers.get("X-Install-Id");
     if (!installId) {
