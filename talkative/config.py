@@ -222,16 +222,12 @@ STT_BEAM_SIZE = 5
 # 1.3.28 (PROJECT_CHECKS "Feature 2026-12-05"). "cloud" survives only as a
 # saved value from an older version: such an install dictates through
 # CLOUD_ENDPOINT_URL (the Worker's /transcribe) while its Local voice model
-# downloads, then switches to "local" for good (app._move_to_local).
+# downloads, then switches to "local" for good (app._set_up_local).
 # ---------------------------------------------------------------------------
 PROCESSING_MODE = "local"
 CLOUD_ENDPOINT_URL = "https://talkative-cloud.sumitdas76.workers.dev"
-# Cloud mode's speech-to-text, shown in Settings as the accent:
-# "us_english" -- Groq's Whisper (Talkative Cloud, as always), or
-# "indian_english" -- Groq's whisper-large-v3 (better on Indian accents than
-# turbo: 15.1% vs 18.9% word errors), on the user's own key or the Worker.
-# Was Microsoft Azure en-IN until its trial ended (2026-11-22). Developer
-# English always uses turbo.
+# The dictation language (languages.py): "us_english", or "italian",
+# "portuguese", "dutch" with the Best voice model.
 SPEECH_SERVICE = "us_english"
 # Set by settings.load_into_config when a saved language went with online
 # processing (its name, e.g. "Spanish"): app.run says so once.
@@ -239,30 +235,6 @@ LANGUAGE_DROPPED = ""
 # Set by settings.load_into_config when settings.json still holds an own
 # Groq / Sarvam key: app.run deletes it and says so once.
 OWN_KEY_DROPPED = False
-# The user's own free Groq key (Settings > Speech, Expert, optional;
-# groq_direct.py), DPAPI-encrypted by secret_store.protect(). Set: Cloud
-# calls Groq directly with it (Indian English too), and Talkative Cloud
-# only when it fails. "" = shared Cloud.
-GROQ_KEY_DPAPI = ""
-# Which key Cloud uses when an own key is saved: False = Talkative's shared
-# key, the own key kept for later (users swap between the two to have
-# enough for the day; user's decision 2026-11-23, don't delete it).
-USE_OWN_GROQ_KEY = True
-# The user's own Sarvam key (Speech tab, optional; sarvam_direct.py),
-# DPAPI-encrypted like GROQ_KEY_DPAPI. Sent only to api.sarvam.ai. "" = none.
-SARVAM_KEY_DPAPI = ""
-# Use the saved Sarvam key for Indian English (False = keep it for later,
-# like USE_OWN_GROQ_KEY). Hindi always needs it.
-USE_SARVAM_KEY = True
-# How Hindi (SPEECH_SERVICE "hindi") is typed, one of
-# languages.HINDI_STYLES: "translit" Hindi in English letters, "codemix"
-# Devanagari with the English words in English letters, "transcribe" all
-# Devanagari, "translate" English (gets the English pipeline).
-HINDI_STYLE = "translit"
-# Settings > Speech shows "easy" (Online / On this PC) or "expert" (language,
-# own keys, model cards). Only how the page looks; choices made in Expert
-# stay in force in Easy.
-SPEECH_UI = "easy"
 # Cloud busy or unreachable: app._cloud_transcribe() uses the Local voice
 # model when it's downloaded (kept loaded FALLBACK_IDLE_SECONDS after its
 # last use), otherwise retries Cloud after each of these waits (seconds).
@@ -322,15 +294,9 @@ LOST_RELEASE_CHECKS = 3
 # per-install daily quota plus Workers AI's own free-tier hard cap -- see
 # cloud/worker.js's module docstring.
 CLOUD_SHARED_SECRET = "zw5qf1UUIexr2i2NckpwGlsMOCE0SICICiL0dS6qy40"
-# One-time notice shown the first time Cloud mode actually activates,
-# explaining Local can be downloaded separately (see cloud_notice.py).
-CLOUD_NOTICE_DONE = False
-# One-time Cloud-vs-Local onboarding screen (see onboarding.py), shown
-# before cloud_notice.py's notice and try_it_now.py's tutorial. A brand
-# new key as of 2026-09-19 -- absent from every settings.json written
-# before this existed, so it defaults False and the screen is shown once
-# to existing installs too, not just fresh ones (deliberate; see
-# CLAUDE.md's onboarding note).
+# A new install's setup is done: its voice model is on the PC
+# (app._set_up_local sets it; the setup window is onboarding.py). Until
+# then nothing is recorded. Set at once for a former Cloud install.
 ONBOARDING_DONE = False
 # Local setup used to download the grammar model (Optimize Narration) in
 # the background after the speech model; since it became opt-in

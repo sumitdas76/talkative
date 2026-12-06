@@ -65,7 +65,7 @@ def _apply_base_theme(root):
     settings_window.py's own _apply_theme() re-applies (and extends, for
     its Notebook/Treeview/Combobox/checkbox-glyph needs) the same colors
     every time Settings opens -- this is just the baseline every other
-    first-run window (onboarding, cloud_notice, try_it_now) also gets for
+    first-run window (onboarding, try_it_now) also gets for
     free by virtue of sharing this one root."""
     try:
         from tkinter import ttk

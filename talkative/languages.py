@@ -50,9 +50,6 @@ NAMES = {"pt": "Portuguese", "it": "Italian", "nl": "Dutch"}
 ENGLISH_ALIASES = {"indian_english", "talkative", "azure"}
 DROPPED = {"spanish": "Spanish", "french": "French", "german": "German",
            "hindi": "Hindi"}
-# Transitional, for settings_speech.py until its rewrite (step 3).
-SARVAM_ONLY = set()
-HINDI_STYLES = ("translit", "codemix", "transcribe", "translate")
 
 # Languages Local can type besides English, with the Best voice model only.
 LOCAL_PARAKEET = ("italian", "portuguese", "dutch")

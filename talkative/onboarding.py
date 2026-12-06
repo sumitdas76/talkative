@@ -1,248 +1,187 @@
 """
-First-run "Cloud or Local" onboarding screen.
+The setup window: downloads this PC's voice model, with a progress bar.
 
-Shown once, before cloud_notice.py's Cloud explainer and try_it_now.py's
-dictation demo, so every user -- a fresh install or someone upgrading from
-before this existed -- makes an explicit, informed choice between Cloud
-and Local instead of silently inheriting config.PROCESSING_MODE's "cloud"
-default. Non-blocking by design: the app starts up under whatever
-PROCESSING_MODE is already configured (Cloud, normally) while this screen
-is open, so dictation works immediately even before the user answers it.
-If they pick Local, the voice model is downloaded right here (blocking
-this window with a progress bar) so onboarding hands off a working
-offline setup. The grammar model (Optimize Narration) is opt-in since
-2026-11-11 and lives in Settings > General > Local.
+Talkative is Local-only since 1.3.28 (PROJECT_CHECKS "Feature
+2026-12-05"), so there is no Cloud/Local choice any more. Two cases use
+this window, each with its own wording:
 
-Built as a tk.Toplevel on the shared overlay thread (see overlay_thread.py
--- multiple independent tk.Tk() roots across threads caused real crashes),
-not its own Tk instance. Closing it (X button) is treated the same as
-clicking Continue with whatever's currently selected -- it never blocks
-the app waiting for an answer.
+- "first": a fresh install. The model for this PC
+  (model_manager.default_size) downloads at once; dictation starts when
+  it's ready, and the try-it-now box opens after the model loads.
+- "move": an install that used Talkative Cloud. Dictation keeps going
+  through the Worker until the model is ready (app._set_up_local), then
+  moves to this PC for good. One line says when a saved Groq key or a
+  language was dropped.
+
+The download itself runs in app._set_up_local, not here: closing the
+window (Hide or the X) leaves it running, and it's tried again every
+app.MOVE_RETRY_SECONDS after a failure. This window only polls
+`status()` and draws it.
+
+Built as a tk.Toplevel on the shared overlay thread (overlay_thread.py:
+several tk.Tk() roots across threads crashed the app).
 """
 
 import threading
 
-from . import app_icon, config, hardware, model_manager, overlay_thread, settings, usage_ping
+from . import app_icon, config, hardware, model_manager, overlay_thread
 
-_opened = False
 _lock = threading.Lock()
+_window = None
+CLOSE_AFTER_READY_MS = 2500
 
 
-def maybe_show(on_choice=None):
-    """Show the screen if onboarding hasn't happened yet; otherwise no-op.
-    on_choice(mode) is called with "cloud" or "local" once the user
-    finishes, so the caller can re-sync processing/model state to match."""
-    global _opened
-    if config.ONBOARDING_DONE:
-        return
+def is_open():
+    return _window is not None
+
+
+def show(kind, status, on_retry, notes=(), on_hide=None):
+    """Open the window (once at a time). `status()` returns a dict with
+    "state" ("downloading" | "failed" | "ready") and "error" (text);
+    `on_retry()` starts the download again at once; `notes` are extra
+    lines (a dropped key or language); `on_hide()` runs when the user
+    closes it before the model is ready."""
+    global _window
     with _lock:
-        if _opened:
+        if _window is not None:
             return
-        _opened = True
-
+        _window = "opening"
     overlay = overlay_thread.get()
     overlay._ready.wait(timeout=3)
     if overlay._failed:
-        _mark_done()
+        _window = None
         return
-    overlay.build(lambda: _build(overlay, on_choice))
+    overlay.build(lambda: _build(overlay, kind, status, on_retry, list(notes), on_hide))
 
 
-def _mark_done():
-    try:
-        config.ONBOARDING_DONE = True
-        settings.save({"onboarding_done": True})
-    except Exception:
-        pass
+def _texts(kind, info, notes):
+    memory = model_manager.gb(model_manager.APP_RAM_MB + info["ram_mb"])
+    if kind == "move":
+        title = "Talkative now works on your PC"
+        lines = [
+            "From this version, your voice is turned into text on this PC, not "
+            "online. It works without internet, and your voice and text never "
+            "leave this PC.",
+            f"Talkative is downloading the {info['label']} voice model "
+            f"({info['download_gb']} GB, one time). Until it's ready, dictation "
+            "works as before.",
+            f"Talkative will use about {memory} of memory.",
+        ]
+    else:
+        title = "Setting up Talkative on this PC"
+        lines = [
+            "Talkative turns your voice into text on this PC. Your voice and "
+            "text never leave it.",
+            f"It needs a one-time {info['download_gb']} GB download of the "
+            f"{info['label']} voice model. No internet is needed after that.",
+            f"Talkative will use about {memory} of memory.",
+        ]
+    return title, lines + list(notes)
 
 
-def _build(overlay, on_choice):
+def _build(overlay, kind, status, on_retry, notes, on_hide):
+    global _window
     try:
         import tkinter as tk
         from tkinter import ttk
 
+        size = config.MODEL_SIZE
+        tier = model_manager.tier_for_size(size) or "fast"
+        info = model_manager.MODELS[tier]
+        title, lines = _texts(kind, info, notes)
+
         root = tk.Toplevel(overlay.root)
+        _window = root
         root.title("Talkative")
         app_icon.set_window_icon(root)
         root.configure(bg=overlay_thread.bg_color())
         root.resizable(False, False)
         root.attributes("-topmost", True)
 
-        ttk.Label(
-            root, padding=(18, 16, 18, 6), font=("Segoe UI", 12, "bold"),
-            text="Choose how Talkative processes your dictation",
-        ).pack(anchor="w")
+        body = ttk.Frame(root, padding=(20, 16, 20, 0))
+        body.pack(fill="x")
+        ttk.Label(body, text=title, font=("Segoe UI", 12, "bold")).pack(
+            anchor="w", pady=(0, 8))
+        for i, line in enumerate(lines):
+            ttk.Label(body, text=line, wraplength=440, justify="left",
+                      style="TLabel" if i == 0 else "Muted.TLabel").pack(
+                anchor="w", pady=(0, 6))
+        if kind == "first":
+            ttk.Label(body, text=hardware.local_fit(), wraplength=440,
+                      justify="left", style="Muted.TLabel").pack(anchor="w", pady=(0, 6))
 
-        def bullets(parent, items):
-            for item in items:
-                row = ttk.Frame(parent)
-                row.pack(fill="x", anchor="w", pady=(4, 0))
-                ttk.Label(row, text="•", style="Muted.TLabel").pack(side="left", anchor="n")
-                ttk.Label(
-                    row, wraplength=440, style="Muted.TLabel", text=item,
-                ).pack(side="left", padx=(6, 0), anchor="w")
+        bar = ttk.Progressbar(body, mode="determinate", maximum=100, length=440)
+        bar.pack(fill="x", pady=(8, 4))
+        state_label = ttk.Label(body, text="", wraplength=440, justify="left")
+        state_label.pack(anchor="w")
 
-        mode = tk.StringVar(value=config.PROCESSING_MODE)
+        buttons = ttk.Frame(root, padding=(20, 12, 20, 16))
+        buttons.pack(fill="x")
+        hide_btn = ttk.Button(buttons, text="Hide")
+        hide_btn.pack(side="right")
+        retry_btn = ttk.Button(buttons, text="Try again")
+        state = {"shown": None, "closed": False}
+        # Windows' own error reds, readable on each theme.
+        error_fg = ("#ff99a4" if overlay_thread._effective_theme() == "dark"
+                    else "#c42b1c")
 
-        cloud_box = ttk.LabelFrame(root, text="Cloud", padding=12)
-        cloud_box.pack(fill="x", padx=18, pady=(6, 6))
-        ttk.Radiobutton(
-            cloud_box, text="Online",
-            variable=mode, value="cloud",
-        ).pack(anchor="w")
-        bullets(cloud_box, [
-            "Uses no extra RAM or disk.",
-            "Your dictation audio, and the text just before the cursor (to "
-            "spell names right), is sent to a remote server to be processed.",
-        ])
-
-        local_box = ttk.LabelFrame(root, text="Local", padding=12)
-        local_box.pack(fill="x", padx=18, pady=(6, 6))
-        ttk.Radiobutton(
-            local_box, text="Fully offline",
-            variable=mode, value="local",
-        ).pack(anchor="w")
-        # The model a Local setup gets here (model_manager.default_size:
-        # Best on PCs with the memory, else Fast).
-        voice = model_manager.MODELS[model_manager.tier_for_size(config.MODEL_SIZE) or "fast"]
-        memory = model_manager.gb(model_manager.APP_RAM_MB + voice["ram_mb"])
-        bullets(local_box, [
-            "Everything stays private. Your voice and text never leave "
-            "this device.",
-            f"Ready to dictate after a one-time {voice['download_gb']} GB download. No "
-            "internet is needed after that.",
-            f"Uses about {memory} of memory while Talkative runs.",
-        ])
-        ttk.Label(local_box, wraplength=460, text=hardware.local_fit()).pack(
-            anchor="w", pady=(8, 0))
-
-        status =ttk.Label(root, padding=(18, 4, 18, 0), style="Muted.TLabel", wraplength=480)
-        status.pack(anchor="w")
-        bar = ttk.Progressbar(root, mode="indeterminate", length=300)
-
-        button_frame = ttk.Frame(root, padding=(18, 12, 18, 14))
-        button_frame.pack(fill="x", side="bottom")
-        continue_btn = ttk.Button(button_frame, text="Continue")
-        continue_btn.pack(side="right")
-
-        state = {"busy": False}
-
-        def finish(chosen_mode):
-            config.PROCESSING_MODE = chosen_mode
-            values = {"processing_mode": chosen_mode}
-            if chosen_mode == "cloud":
-                # This screen already explained Cloud -- don't show the
-                # separate one-time cloud_notice.py notice on top of it.
-                config.CLOUD_NOTICE_DONE = True
-                values["cloud_notice_done"] = True
-            settings.save(values)
-            usage_ping.mark_new_install()
-            _mark_done()
-            usage_ping.send_soon()
-            root.destroy()
-            if on_choice:
-                on_choice(chosen_mode)
-
-        def finish_local():
-            # Optimize Narration (the 1.5 GB grammar model) is opt-in since
-            # 2026-11-11: Settings > General > Local, not downloaded here.
-            finish("local")
-
-        def on_continue():
-            if state["busy"]:
-                # Changed their mind mid-download (slow connection, slow
-                # laptop): let them go with Cloud now instead of being
-                # stuck in this window until Local finishes -- a user
-                # reported being unable to get back to Cloud (2026-10-04).
-                # The download carries on in the background; nothing waits
-                # for it.
-                if mode.get() == "cloud":
-                    state["busy"] = False
-                    state["cancelled"] = True
-                    finish("cloud")
+        def close(hidden):
+            global _window
+            if state["closed"]:
                 return
-            chosen = mode.get()
-            if chosen != "local":
-                finish("cloud")
+            state["closed"] = True
+            _window = None
+            try:
+                root.destroy()
+            except tk.TclError:
+                pass
+            if hidden and on_hide:
+                on_hide()
+
+        def retry():
+            state["shown"] = None
+            on_retry()
+
+        retry_btn.config(command=retry)
+        hide_btn.config(command=lambda: close(True))
+        root.protocol("WM_DELETE_WINDOW", lambda: close(True))
+
+        def poll():
+            if state["closed"]:
                 return
-            if model_manager.is_downloaded(config.MODEL_SIZE):
-                finish_local()
-                return
-
-            # Only the voice model is needed: dictation works with it
-            # (rules-only cleanup; the grammar model is opt-in).
-            # Approximate size (measured live, 2026-09-19) -- used only as
-            # a progress-bar denominator, not for exact accounting. Real
-            # per-file byte callbacks would need hooking huggingface_hub's
-            # internals; polling disk usage against a known rough total is
-            # far simpler and good enough for a progress indicator.
-            needed_mb = voice["download_mb"]
-            baseline_mb = model_manager.storage_used_mb()
-
-            state["busy"] = True
-            continue_btn.config(state="disabled", text="Downloading…")
-            bar.config(mode="determinate", maximum=max(needed_mb, 1), value=0)
-            bar.pack(fill="x", padx=18, pady=(0, 8), before=button_frame)
-
-            def poll_progress():
-                if not state["busy"]:
-                    return
-                done_mb = max(0.0, model_manager.storage_used_mb() - baseline_mb)
-                done_mb = min(done_mb, needed_mb)
-                bar.config(value=done_mb)
-                pct = int(done_mb / needed_mb * 100) if needed_mb else 100
-                status.config(
-                    style="Muted.TLabel", foreground="",  # "" clears an error's red
-                    text=f"Getting dictation ready... {pct}% "
-                         f"({int(done_mb)} MB of {needed_mb} MB). "
-                         "Changed your mind? Choose Online above to "
-                         "start with Cloud right away.",
-                )
-                root.after(500, poll_progress)
-
-            poll_progress()
-
-            def work():
-                error = None
-                try:
-                    model_manager.download(config.MODEL_SIZE)
-                except Exception as exc:
-                    error = exc
-
-                def done():
-                    if state.get("cancelled"):
-                        return  # the user went with Cloud; window is gone
-                    state["busy"] = False
-                    bar.pack_forget()
-                    if error is not None:
-                        continue_btn.config(state="normal", text="Continue")
-                        status.config(
-                            foreground="red",
-                            text=f"Download failed: {error}. Check your "
-                                 "connection and try again, or pick Cloud.",
-                        )
-                        return
-                    finish_local()
-
-                if state.get("cancelled"):
-                    return
-                try:
-                    root.after(0, done)
-                except Exception:
-                    pass  # window already closed
-
-            threading.Thread(target=work, daemon=True).start()
-
-        def on_mode_change(*_):
-            if not state["busy"]:
-                return
-            if mode.get() == "cloud":
-                continue_btn.config(state="normal", text="Use Cloud instead")
+            now = status()
+            shown = now["state"]
+            if shown == "ready":
+                if state["shown"] != "ready":
+                    bar.config(value=100)
+                    state_label.config(foreground="", text=(
+                        "Ready. Dictation now runs on this PC." if kind == "move"
+                        else "Ready. Talkative is starting the voice model."))
+                    retry_btn.pack_forget()
+                    hide_btn.config(text="Close")
+                    state["shown"] = "ready"
+                    root.after(CLOSE_AFTER_READY_MS, lambda: close(False))
+            elif shown == "failed":
+                if state["shown"] != "failed":
+                    then = ("Dictation keeps working as before meanwhile."
+                            if kind == "move" else "Talkative tries again in a few minutes.")
+                    state_label.config(foreground=error_fg, text=(
+                        f"The download stopped: {now.get('error') or 'no connection'}. "
+                        f"{then}"))
+                    retry_btn.pack(side="right", padx=(0, 8))
+                    state["shown"] = "failed"
             else:
-                continue_btn.config(state="disabled", text="Downloading…")
+                if retry_btn.winfo_manager():
+                    retry_btn.pack_forget()
+                state["shown"] = "downloading"
+                done = model_manager.speech_download_mb(size)
+                needed = info["download_mb"]
+                pct = model_manager.download_percent(done, needed)
+                bar.config(value=pct)
+                state_label.config(foreground="", text=(
+                    f"Downloading… {pct}% ({min(int(done), needed)} of {needed} MB)"))
+            root.after(500, poll)
 
-        mode.trace_add("write", on_mode_change)
-        continue_btn.config(command=on_continue)
-        root.protocol("WM_DELETE_WINDOW", on_continue)
+        poll()
     except Exception:
-        _mark_done()
+        _window = None

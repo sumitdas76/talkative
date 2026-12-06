@@ -49,7 +49,6 @@ _KEYS = {
     # if it ever needs to differ from the shipped default. Still listed
     # here so load_into_config() picks it up.
     "cloud_shared_secret": "CLOUD_SHARED_SECRET",
-    "cloud_notice_done": "CLOUD_NOTICE_DONE",
     "onboarding_done": "ONBOARDING_DONE",
     "grammar_pending_download": "GRAMMAR_PENDING_DOWNLOAD",
     "manifest_url": "MANIFEST_URL",
@@ -82,7 +81,6 @@ _KEYS = {
     "usage_new_install": "USAGE_NEW_INSTALL",
     "usage_dictations": "USAGE_DICTATIONS",
     "speech_service": "SPEECH_SERVICE",
-    "speech_ui": "SPEECH_UI",
     "fix_suggestions": "FIX_SUGGESTIONS",
     "fix_dismissed": "FIX_DISMISSED",
     # Not in the settings UI: 0.0 turns the mic pre-roll off.
@@ -95,7 +93,9 @@ _KEYS = {
 # "play_sounds" and "output_device" (the start/stop beeps, removed
 # 2026-10-04) and "dev_hotkey" (the code key, removed 2026-12-06) may
 # still be in old files; they are ignored. So are "rewrite_hotkey" (the
-# rewrite key and cleanup tap, removed 2026-12-06) and "hindi_style".
+# rewrite key and cleanup tap, removed 2026-12-06), "hindi_style" and
+# "speech_ui" (Settings > Speech's Easy / Expert switch, removed 2026-12-06)
+# and "cloud_notice_done" (a Cloud notice, gone with Cloud).
 _SPECIAL_KEYS = ("hotkey", "input_device")
 
 # The user's own online keys (DPAPI-encrypted), removed 2026-12-06 with
@@ -205,8 +205,6 @@ def load_into_config(path=None):
                 value = "us_english"
             if not languages.valid(value):
                 continue
-        if key == "speech_ui" and value not in ("easy", "expert"):
-            continue
         setattr(config, attr, value)
         applied[key] = value
 

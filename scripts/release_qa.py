@@ -431,7 +431,7 @@ def main():
         record("D12", "Overlapping pastes keep the clipboard", "SKIP", "--no-gui")
         record("D16", "Clipboard formats survive a dictation", "SKIP", "--no-gui")
         record("W4", "Tray device submenus", "SKIP", "--no-gui")
-        record("F6", "First-run switch to Cloud mid-download", "SKIP", "--no-gui")
+        record("F6", "Setup window: progress, failure, Try again, Hide", "SKIP", "--no-gui")
         record("D26", "Text before the cursor read in Notepad and Edge", "SKIP", "--no-gui")
         record("D27", "Corrections noticed in Notepad", "SKIP", "--no-gui")
         record("D28", "Quick continuation joins the sentence", "SKIP", "--no-gui")
@@ -478,7 +478,8 @@ def main():
         _script_check("D12", "Overlapping pastes keep the user's clipboard", "clipboard_race_test.py", 90)
         _script_check("D16", "Clipboard image/files/rich text survive; dictation kept out of history",
                       "clipboard_formats_test.py", 60)
-        _script_check("F6", "First-run setup: switching to Cloud mid Local download works", "onboarding_cloud_test.py", 150)
+        _script_check("F6", "Setup window: progress, plain failure reason, Try again, Hide, closes when ready",
+                      "setup_window_test.py", 60)
         _script_check("D26", "Text before the cursor read, corrections noticed, in Edge (guest profile)",
                       "browser_context_e2e.py", 150)
         _script_check("D27", "Corrections noticed in Notepad", "fix_learning_e2e.py", 90)

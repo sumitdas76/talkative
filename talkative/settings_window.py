@@ -657,8 +657,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         for name in _PAGES:
             page = ttk.Frame(area, padding=(28, 16, 28, 8), style="Canvas.TFrame")
             page.grid(row=0, column=0, sticky="nsew")
-            # A row, so a page can put a control beside its title (Speech:
-            # Easy / Expert).
+            # A row, so a page can put a control beside its title.
             title_row = ttk.Frame(page, style="Canvas.TFrame")
             title_row.pack(fill="x", pady=(0, 10))
             ttk.Label(title_row, text=name, style="PageTitle.TLabel").pack(side="left")
@@ -705,9 +704,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
         """Cap the page height to the screen's work area (minus the Save
         bar and the title bar), then put the window where all of it shows."""
         self.root.update_idletasks()
-        # Wide enough from the start for the Speech page's widest view, so
-        # switching Online / On this PC doesn't resize the window (user,
-        # 2026-11-29: "the window keeps shifting a lot").
+        # Wide enough from the start for the Speech page (user, 2026-11-29:
+        # "the window keeps shifting a lot").
         self._page_min_w = self._speech_widest()
         self._fit_scroll()  # page sizes are known only now
         self.root.update_idletasks()
@@ -980,41 +978,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.configure("Section.TLabel", foreground=fg, font=(semi, 11))
         style.configure("Sub.TLabel", font=(semi, 10))
         style.configure("TSeparator", background=edge)
-        # Speech page (2026-11-28): Easy / Expert switch, small capitals
-        # headings, the Online / On this PC radios, step numbers, badges,
-        # and the hairline round the guide screenshots.
-        seg_bg = pill._mix(canvas, raised, 0.7)
+        # Speech page: the muted line under the title, small capitals headings.
         style.configure("CanvasMuted.TLabel", background=canvas, foreground=muted)
-        style.configure("InstrTitle.TLabel", background=canvas, foreground=title,
-                        font=(semi, 12))
-        # Easy / Expert: the chosen side is a filled accent pill (the Save
-        # button's colour), the other side muted, on an outlined track, so
-        # which one is on reads at a glance (user, 2026-11-28).
-        style.configure("Seg.TFrame", background=seg_bg, borderwidth=1, relief="solid",
-                        bordercolor=border, lightcolor=border, darkcolor=border)
-        style.configure("Seg.Toolbutton", background=seg_bg, foreground=muted,
-                        padding=(20, 5), borderwidth=0, relief="flat", font=(semi, 10),
-                        lightcolor=seg_bg, darkcolor=seg_bg, bordercolor=seg_bg)
-        style.map("Seg.Toolbutton",
-                  background=[("selected", accent), ("active", hover)],
-                  lightcolor=[("selected", accent), ("active", hover)],
-                  darkcolor=[("selected", accent), ("active", hover)],
-                  bordercolor=[("selected", accent), ("active", hover)],
-                  foreground=[("selected", accent_fg), ("active", fg)],
-                  relief=[("selected", "flat"), ("pressed", "flat")])
         style.configure("Cap.TLabel", foreground=muted, font=(semi, 8))
-        # Guide carousel dots: the current step in the accent colour.
-        style.configure("Dot.TLabel", foreground=border, font=(semi, 16))
-        style.configure("DotOn.TLabel", foreground=title if dark else accent,
-                        font=(semi, 16))
-        style.configure("Head.TRadiobutton", font=(semi, 10))
-        style.configure("Num.TLabel", background=title if dark else accent,
-                        foreground=canvas if dark else accent_fg, font=(semi, 9),
-                        padding=(2, 1))
-        style.configure("Badge.TLabel", background=title if dark else accent,
-                        foreground=canvas if dark else accent_fg, font=(semi, 8),
-                        padding=(6, 0))
-        style.configure("Shot.TFrame", background=border)
         # Boxes inside a section (the model cards, the dictation example):
         # a slightly tinted panel with a hairline edge.
         style.configure("Card.TFrame", background=inset, bordercolor=edge,
@@ -1791,8 +1757,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.var_usage = tk.BooleanVar(value=config.USAGE_COUNT)
         row = self._setting_row(
             count, "Send the anonymous usage count",
-            "Once a day: version, Cloud or Local, and roughly how many "
-            "dictations. No ID and nothing you dictate.", wrap=_ABOUT_WRAP - 60)
+            "Once a day: the version, how it was installed, and roughly how "
+            "many dictations. No ID and nothing you dictate.", wrap=_ABOUT_WRAP - 60)
         ttk.Checkbutton(row, variable=self.var_usage,
                         style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
 

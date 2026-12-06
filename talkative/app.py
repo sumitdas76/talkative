@@ -35,6 +35,29 @@ _CLOUD_TRANSCRIBER = object()
 # A former Cloud install whose model download failed tries again after this.
 MOVE_RETRY_SECONDS = 600
 
+
+def _short_error(exc):
+    """The setup window's reason for a failed download, in plain words:
+    the common causes by name, anything else as the first line of the
+    exception, at most 120 characters."""
+    import errno
+
+    text = (str(exc).strip().splitlines() or [""])[0].strip()
+    low = text.lower()
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC or "no space left" in low:
+        return "the disk is full"
+    names = {type(e).__name__ for e in (exc, exc.__cause__, exc.__context__) if e}
+    if (names & {"ConnectionError", "ConnectTimeout", "ReadTimeout", "Timeout",
+                 "MaxRetryError", "NameResolutionError", "LocalEntryNotFoundError",
+                 "ConnectionResetError", "TimeoutError"}
+            or any(w in low for w in ("max retries", "connection", "timed out",
+                                      "getaddrinfo", "network", "offline"))):
+        return "Talkative couldn't reach the download server. Check the internet connection"
+    if not text:
+        return type(exc).__name__
+    return text if len(text) <= 120 else text[:117] + "..."
+
+
 # A hotkey chord containing a Windows or Alt key: Windows treats that key
 # as "pressed alone" if nothing else was typed between its down and up,
 # and on release opens the Start menu (Win) or puts the focused window in
@@ -193,7 +216,9 @@ class TalkativeApp:
         self._recording_id = 0  # bumped per recording, so a stale auto-stop timer can't stop a later one
         self._stop_lock = threading.Lock()
         self._mode_lock = threading.Lock()  # transcriber swaps vs. a finishing background load
-        self._moving = False  # _move_to_local is running
+        self._moving = False  # _set_up_local is running
+        self._setup = {"state": "downloading", "error": ""}  # for the setup window
+        self._setup_retry = threading.Event()
         self._fallback = None  # Local model borrowed while Cloud is busy (_cloud_transcribe)
         self._fallback_timer = None
         self._fallback_lock = threading.Lock()
@@ -229,23 +254,12 @@ class TalkativeApp:
             reload=self.reload_model,
             unload=self.unload_model,
             has_model=lambda: self.transcriber is not None,
+            # The voice model the setup window is downloading, or None.
+            setting_up=lambda: (config.MODEL_SIZE if self._moving
+                                and self._setup["state"] == "downloading" else None),
             undo_update=lambda: updater.undo_last_update(self.updater_controller()),
         )
         open_settings(on_applied=self._apply_settings, model_controller=controller)
-
-    def _onboarding_done(self, mode):
-        """First-run Cloud/Local choice made: set up that mode, and check
-        how fast the microphone starts now (not allowed before the choice),
-        so the try-it-now box can show it."""
-        self._sync_processing_mode()
-        threading.Thread(target=self._probe_mic, daemon=True).start()
-        # Local opens the box once its model has loaded; Cloud has nothing
-        # to wait for. Before 2026-10-31 Cloud never opened it, so most new
-        # users missed the mic check (found in the 1.3.21 fresh-install
-        # test). Only here, not in _enter_cloud_mode: existing Cloud users
-        # never had the box and shouldn't get it popping up after an update.
-        if self._cloud_active():
-            try_it_now.maybe_show()
 
     def _set_input_device(self, index):
         """Tray menu -> Microphone. Same effect as Settings -> Audio: saved,
@@ -284,54 +298,89 @@ class TalkativeApp:
         2026-10-23; removed at the user's request.)"""
         return not self._cloud_active()
 
-    def _enter_cloud_mode(self):
+    def _enter_cloud_mode(self, notes=()):
         """An install that used Talkative Cloud (saved before 1.3.28):
         dictation goes through the Worker until the Local voice model is
-        downloaded (_move_to_local), so nobody is left without dictation."""
+        downloaded (_set_up_local), so nobody is left without dictation."""
         self.transcriber = _CLOUD_TRANSCRIBER
         self._no_model = False
+        if not config.ONBOARDING_DONE:
+            # A Cloud user already: nothing to set up first.
+            config.ONBOARDING_DONE = True
+            settings.save({"onboarding_done": True})
         self.tray.set_mode_label("Cloud")
         self.tray.set_idle()
         self.tray.notify(f"Ready. {self._ready_hint()} Talkative is setting up "
                          "speech on this PC in the background.")
-        self._start_move_to_local()
+        self._start_setup("move", notes)
 
-    def _start_move_to_local(self):
+    def _start_setup(self, kind, notes=()):
+        """Download this PC's voice model with the setup window
+        (onboarding.py): kind "first" for a fresh install, "move" for a
+        former Cloud install. One download at a time."""
         with self._mode_lock:
             if self._moving:
                 return
             self._moving = True
-        threading.Thread(target=self._move_to_local, daemon=True,
-                         name="move-to-local").start()
+            self._setup = {"state": "downloading", "error": ""}
+            self._setup_retry = threading.Event()
+        threading.Thread(target=self._set_up_local, daemon=True,
+                         name="set-up-local").start()
+        later = ("Dictation works as before meanwhile." if kind == "move"
+                 else "Talkative says when dictation is ready.")
+        onboarding.show(
+            kind, status=lambda: dict(self._setup), on_retry=self._setup_retry.set,
+            notes=notes,
+            on_hide=lambda: self.tray.notify(
+                f"Talkative keeps downloading in the background. {later}"))
 
-    def _move_to_local(self):
-        """Download this PC's voice model (model_manager.default_size, or
-        the one already chosen), then switch to Local for good. A failed
-        download is tried again every MOVE_RETRY_SECONDS while the app
-        runs; dictation stays on the Worker meanwhile."""
+    def _set_up_local(self):
+        """Download this PC's voice model (config.MODEL_SIZE, chosen by
+        model_manager.default_size on a new install), then dictate on this
+        PC for good. A failed download is tried again every
+        MOVE_RETRY_SECONDS, or at once from the window's Try again; a
+        former Cloud install keeps dictating through the Worker meanwhile."""
         try:
-            while self._running and self._cloud_active():
-                size = config.MODEL_SIZE
+            size = config.MODEL_SIZE
+            while True:
+                if not self._running:
+                    return
+                self._setup.update(state="downloading", error="")
                 t0 = time.time()
                 try:
                     if not model_manager.is_downloaded(size):
                         model_manager.download(size)
                     if not model_manager.is_downloaded(size):
                         raise RuntimeError("files missing after download")
+                    break
                 except Exception as exc:
-                    logging.warning("Move to Local: download of %s failed: %s", size, exc)
+                    logging.warning("Local setup: download of %s failed: %s", size, exc)
                     _debug_log(move_to_local=f"{size} download failed after "
                                              f"{time.time() - t0:.0f}s: {exc}")
-                    for _ in range(int(MOVE_RETRY_SECONDS / 0.5)):
-                        if not self._running:
-                            return
-                        time.sleep(0.5)
-                    continue
-                _debug_log(move_to_local=f"{size} ready after {time.time() - t0:.0f}s")
+                    self._setup.update(state="failed", error=_short_error(exc))
+                    deadline = time.time() + MOVE_RETRY_SECONDS
+                    while (self._running and time.time() < deadline
+                           and not self._setup_retry.wait(0.5)):
+                        pass
+                    self._setup_retry.clear()
+            _debug_log(move_to_local=f"{size} ready after {time.time() - t0:.0f}s")
+            config.MODEL_SIZE = size
+            if not config.ONBOARDING_DONE:
+                config.ONBOARDING_DONE = True
+                settings.save({"onboarding_done": True})
+                usage_ping.mark_new_install()
+                usage_ping.send_soon()
+                threading.Thread(target=self._probe_mic, daemon=True).start()
+            if self._cloud_active():
                 config.PROCESSING_MODE = "local"
                 settings.save({"processing_mode": "local", "model_size": size})
+                self._setup["state"] = "ready"
                 self._sync_processing_mode()
-                return
+            else:
+                settings.save({"model_size": size})
+                self._setup["state"] = "ready"
+                self._load_model_async()
+                threading.Thread(target=self._load_grammar, daemon=True).start()
         finally:
             self._moving = False
 
@@ -583,13 +632,12 @@ class TalkativeApp:
             self.tray.notify("Updating. Ready in a moment.")
             return
 
-        # Nothing is recorded (so nothing is sent to Cloud) until the user
-        # has picked Cloud or Local on the first-run screen -- a network
-        # transfer the user explicitly chose, as PRIVACY.md promises and
-        # SignPath's signing policy expects. onboarding marks itself done
-        # if its window can't open, so this can't lock dictation out.
+        # A new install records nothing until its voice model is on the
+        # PC (_set_up_local marks onboarding done; it runs whether or not
+        # the setup window could open).
         if not config.ONBOARDING_DONE:
-            error_toast.show("Choose Cloud or Local in the setup window first.")
+            error_toast.show("Talkative is still downloading its voice model. "
+                             "Dictation starts when it's ready.")
             return
 
         if self.transcriber is None:
@@ -838,8 +886,8 @@ class TalkativeApp:
 
     def _probe_mic(self):
         """Measure how fast the mic Talkative uses starts (mic_warmup):
-        at startup and after a microphone change, never before the user
-        has chosen Cloud or Local (nothing is recorded until then)."""
+        at startup and after a microphone change, never before a new
+        install's setup is done (nothing is recorded until then)."""
         if not config.ONBOARDING_DONE or not self._running:
             return
         try:
@@ -1461,8 +1509,9 @@ class TalkativeApp:
 
     def _drop_online_leftovers(self):
         """Online processing was removed in 1.3.28: delete a saved own
-        Groq / Sarvam key and switch a dropped language to English, each
-        said once."""
+        Groq / Sarvam key and switch a dropped language to English. Returns
+        what to tell the user, once (run puts it in the setup window, or
+        the tray)."""
         notes = []
         if config.OWN_KEY_DROPPED:
             try:
@@ -1480,8 +1529,7 @@ class TalkativeApp:
             notes.append(f"{config.LANGUAGE_DROPPED} needed online processing, which "
                          "Talkative no longer uses, so dictation is in English now.")
             config.LANGUAGE_DROPPED = ""
-        if notes:
-            self.tray.notify(" ".join(notes))
+        return notes
 
     def _fixes_noticed(self, pairs):
         heard, typed = pairs[0]
@@ -1508,25 +1556,34 @@ class TalkativeApp:
 
     def run(self):
         self._sync_autostart()
-        if self._cloud_active():
-            self._enter_cloud_mode()
-            grammar_engine.unload()
-        else:
-            self._load_model_async()
-            # Separate thread: the grammar engine must never delay dictation
-            # readiness; until (unless) it loads, cleaned_up mode is rules-only.
-            threading.Thread(target=self._load_grammar, daemon=True).start()
-        # Models load above as usual, but _on_press refuses to record until
-        # this screen is answered. on_choice re-syncs everything (model
-        # loading, grammar source) if the user picks something different
-        # from the configured default.
         try_it_now.controller = SimpleNamespace(
             get=lambda: self.recorder.device, set=self._set_input_device)
-        onboarding.maybe_show(on_choice=self._onboarding_done)
-        self._drop_online_leftovers()
+        notes = self._drop_online_leftovers()
+        if self._cloud_active():
+            # Saved before 1.3.28: the setup window says what changed.
+            self._enter_cloud_mode(notes)
+            grammar_engine.unload()
+        else:
+            if notes:
+                self.tray.notify(" ".join(notes))
+            if not config.ONBOARDING_DONE:
+                # A new install: the setup window downloads this PC's model
+                # (or, on a reinstall that kept it, just finishes setup).
+                self.tray.set_loading("setting up speech on this PC...")
+                self._start_setup("first")
+            elif model_manager.is_downloaded(config.MODEL_SIZE):
+                self._load_model_async()
+                # Separate thread: the grammar engine must never delay
+                # dictation readiness; until (unless) it loads, cleaned_up
+                # mode is rules-only.
+                threading.Thread(target=self._load_grammar, daemon=True).start()
+            else:
+                # The model was deleted: Settings > Speech downloads one.
+                self._no_model = True
+                self.tray.set_loading("no model: open Settings, then Speech")
         usage_ping.start()
         # Local setup's background grammar download, if Talkative was
-        # closed before it finished (see onboarding.finish_local).
+        # closed before it finished.
         if config.GRAMMAR_PENDING_DOWNLOAD and config.ENABLE_GRAMMAR_ENGINE:
             grammar_engine.download_in_background()
         updater.start_background_check(self.updater_controller())

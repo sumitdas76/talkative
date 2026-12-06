@@ -13,7 +13,8 @@ flags that let the Worker count exactly:
   - new installs ("new_install": the first check-in after the first-run
     setup, not existing installs updating to this version),
 
-plus the version, Cloud / own key / Local, installer / store / source, and
+plus the version, the mode ("local", or "cloud" while a former Cloud
+install's voice model downloads), installer / store / source, and
 how many dictations since the last check-in, as a range ("6-20").
 
 TALKATIVE_NO_USAGE=1 turns it off for tests and release QA, so throwaway
@@ -85,15 +86,9 @@ def note_dictation():
 
 
 def mode():
-    if config.PROCESSING_MODE != "cloud":
-        return "local"
-    try:
-        from . import groq_direct
-        if groq_direct.active():
-            return "own-key"
-    except Exception:
-        pass
-    return "cloud"
+    # "cloud" only while a former Cloud install's model downloads
+    # (app._set_up_local); "own-key" went with the own keys (1.3.28).
+    return "cloud" if config.PROCESSING_MODE == "cloud" else "local"
 
 
 def channel():
