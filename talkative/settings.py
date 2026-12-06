@@ -82,12 +82,6 @@ _KEYS = {
     "usage_new_install": "USAGE_NEW_INSTALL",
     "usage_dictations": "USAGE_DICTATIONS",
     "speech_service": "SPEECH_SERVICE",
-    # DPAPI-encrypted, only this Windows user can read it (secret_store.py).
-    "groq_key_dpapi": "GROQ_KEY_DPAPI",
-    "use_own_groq_key": "USE_OWN_GROQ_KEY",
-    "sarvam_key_dpapi": "SARVAM_KEY_DPAPI",
-    "use_sarvam_key": "USE_SARVAM_KEY",
-    "hindi_style": "HINDI_STYLE",
     "speech_ui": "SPEECH_UI",
     "fix_suggestions": "FIX_SUGGESTIONS",
     "fix_dismissed": "FIX_DISMISSED",
@@ -100,8 +94,15 @@ _KEYS = {
 # Keys handled outside the type-checked table.
 # "play_sounds" and "output_device" (the start/stop beeps, removed
 # 2026-10-04) and "dev_hotkey" (the code key, removed 2026-12-06) may
-# still be in old files; they are ignored.
-_SPECIAL_KEYS = ("hotkey", "rewrite_hotkey", "input_device")
+# still be in old files; they are ignored. So are "rewrite_hotkey" (the
+# rewrite key and cleanup tap, removed 2026-12-06) and "hindi_style".
+_SPECIAL_KEYS = ("hotkey", "input_device")
+
+# The user's own online keys (DPAPI-encrypted), removed 2026-12-06 with
+# all online processing: deleted from the file at the next start
+# (forget_own_keys).
+OWN_KEY_FIELDS = ("groq_key_dpapi", "use_own_groq_key", "sarvam_key_dpapi",
+                  "use_sarvam_key")
 
 
 def settings_dir():
@@ -193,14 +194,17 @@ def load_into_config(path=None):
         # that the field is read-only. Keep the built-in address instead.
         if key == "cloud_endpoint_url" and not value.strip():
             continue
-        # Branch builds of 2026-10-23 saved "talkative" / "azure" (the
-        # user's own key) before the choice became an accent.
-        if key == "speech_service":
-            value = {"talkative": "us_english", "azure": "indian_english"}.get(value, value)
+        # Indian English and old branch names are plain English now; a
+        # language that went with online processing becomes English, and
+        # app.run says so once (and saves it).
+        if key == "speech_service" and isinstance(value, str):
+            if value in languages.ENGLISH_ALIASES:
+                value = "us_english"
+            elif value in languages.DROPPED:
+                config.LANGUAGE_DROPPED = languages.DROPPED[value]
+                value = "us_english"
             if not languages.valid(value):
                 continue
-        if key == "hindi_style" and value not in languages.HINDI_STYLES:
-            continue
         if key == "speech_ui" and value not in ("easy", "expert"):
             continue
         setattr(config, attr, value)
@@ -211,25 +215,7 @@ def load_into_config(path=None):
         config.HOTKEY = hotkey
         applied["hotkey"] = data["hotkey"]
 
-    # rewrite_hotkey: same format; an empty list turns that key off.
-    if data.get("rewrite_hotkey") == []:
-        config.REWRITE_HOTKEY = ()
-        applied["rewrite_hotkey"] = []
-    else:
-        parsed = _parse_hotkey(data.get("rewrite_hotkey"))
-        if parsed is not None:
-            config.REWRITE_HOTKEY = parsed
-            applied["rewrite_hotkey"] = data["rewrite_hotkey"]
-
-    # The rewrite key (new in 1.3.25, default Right Ctrl + Right Alt) must
-    # not be the same chord as a key the user already chose: their saved
-    # dictation key would otherwise turn every dictation into a rewrite.
-    # Settings refuses that on Save, but an update never goes through
-    # Settings (neutral QA 2026-11-23). Off, and the app says so once.
-    config.REWRITE_KEY_CLASH = False
-    if config.REWRITE_HOTKEY and set(config.REWRITE_HOTKEY) == set(config.HOTKEY):
-        config.REWRITE_HOTKEY = ()
-        config.REWRITE_KEY_CLASH = True
+    config.OWN_KEY_DROPPED = bool(data.get("groq_key_dpapi") or data.get("sarvam_key_dpapi"))
 
     # input_device: None (default) or a sounddevice input index / name.
     if "input_device" in data and isinstance(data["input_device"], (type(None), int, str)):
@@ -263,6 +249,22 @@ def remove_old_examples(path=None):
             save(values, target)
         except Exception:
             pass
+
+
+def forget(keys, path=None):
+    """Delete `keys` from the settings file (any key, known or not). No
+    file, nothing to delete: nothing is written."""
+    path = settings_path() if path is None else Path(path)
+    with _save_lock:
+        try:
+            current = json.loads(path.read_text(encoding="utf-8-sig"))
+        except Exception:
+            return
+        if not isinstance(current, dict) or not any(k in current for k in keys):
+            return
+        for k in keys:
+            current.pop(k, None)
+        _write_atomic(path, json.dumps(current, indent=2, ensure_ascii=False))
 
 
 # One save at a time: each one reads, merges and rewrites the whole file,

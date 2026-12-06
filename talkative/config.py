@@ -121,33 +121,9 @@ ENABLE_SPOKEN_SYMBOLS = True
 # 2026-12-06: nobody used it, and Local's Best model can't take its
 # prompt. A saved "dev_hotkey" is ignored.
 
-# Second hotkey: select text, hold it, say what to change ("make it
-# shorter"); the selection is replaced by the rewrite (rewrite.py, Cloud
-# only). It may contain HOTKEY: adding Right Alt while
-# Right Ctrl is held turns that recording into a rewrite. Where Right Alt
-# is AltGr (many European layouts) pick another pair. Empty tuple = off.
-REWRITE_HOTKEY = (keyboard.Key.ctrl_r, keyboard.Key.alt_r)
-# Set by settings.load_into_config when the rewrite key was the same as the
-# dictation key and has been switched off (app.run tells the user).
-REWRITE_KEY_CLASH = False
-# Longest selection sent for a rewrite, and longest answer pasted back.
-REWRITE_MAX_CHARS = 4000
-# The spoken instruction's limit, the same as the Worker's
-# REWRITE_MAX_INSTRUCTION (UTF-16 units, rewrite.utf16_len).
-REWRITE_MAX_INSTRUCTION = 1000
-REWRITE_MAX_REPLY = 8000
-# A quick tap of REWRITE_HOTKEY (released within TAP_MAX_SECONDS) cleans up
-# the punctuation of what Talkative just typed (cleanup_tap.py); the longest
-# run of text it sends. The rewrite key is hold-only, also in tap mode.
-CLEANUP_MAX_CHARS = 2000
-# A press of REWRITE_HOTKEY released within this many seconds is a
-# cleanup tap. Longer than TAP_MAX_SECONDS: a two-key chord pressed and
-# let go at an ordinary pace takes 0.5-1 s (user's live test 2026-12-03).
-# A press with nothing selected and nothing said cleans up too, at any length.
-CLEANUP_TAP_MAX_SECONDS = 1.0
-# How long a cleanup waits, before pasting, for hotkey keys to be let go
-# (the next dictation may already be held; it is queued after the cleanup).
-CLEANUP_KEYS_WAIT_SECONDS = 30.0
+# The rewrite key (REWRITE_HOTKEY: voice rewrite of a selection, and a
+# tap to clean up the last dictation's punctuation) was removed 2026-12-06
+# with online processing. A saved "rewrite_hotkey" is ignored.
 
 # SELF_CORRECTION_TRIGGERS: phrases that signal the speaker is retracting what
 # they just said and the following words should replace it (e.g. "Send it
@@ -242,15 +218,13 @@ USE_GPU = True
 STT_BEAM_SIZE = 5
 
 # ---------------------------------------------------------------------------
-# Processing: "cloud" (default, ships out of the box -- see cloud/ and
-# CHANGELOG.md) vs "local" (fully offline, downloaded separately from
-# Settings -> Speech). "cloud" skips loading the local
-# Whisper and grammar models entirely (no RAM, no download) and instead
-# sends audio and text to CLOUD_ENDPOINT_URL (a Cloudflare Worker) for the
-# same two steps. Empty CLOUD_ENDPOINT_URL is treated as "not configured"
-# and falls back to local processing even if PROCESSING_MODE is "cloud".
+# Processing: "local" (everything on this PC) is the only mode since
+# 1.3.28 (PROJECT_CHECKS "Feature 2026-12-05"). "cloud" survives only as a
+# saved value from an older version: such an install dictates through
+# CLOUD_ENDPOINT_URL (the Worker's /transcribe) while its Local voice model
+# downloads, then switches to "local" for good (app._move_to_local).
 # ---------------------------------------------------------------------------
-PROCESSING_MODE = "cloud"
+PROCESSING_MODE = "local"
 CLOUD_ENDPOINT_URL = "https://talkative-cloud.sumitdas76.workers.dev"
 # Cloud mode's speech-to-text, shown in Settings as the accent:
 # "us_english" -- Groq's Whisper (Talkative Cloud, as always), or
@@ -259,6 +233,12 @@ CLOUD_ENDPOINT_URL = "https://talkative-cloud.sumitdas76.workers.dev"
 # Was Microsoft Azure en-IN until its trial ended (2026-11-22). Developer
 # English always uses turbo.
 SPEECH_SERVICE = "us_english"
+# Set by settings.load_into_config when a saved language went with online
+# processing (its name, e.g. "Spanish"): app.run says so once.
+LANGUAGE_DROPPED = ""
+# Set by settings.load_into_config when settings.json still holds an own
+# Groq / Sarvam key: app.run deletes it and says so once.
+OWN_KEY_DROPPED = False
 # The user's own free Groq key (Settings > Speech, Expert, optional;
 # groq_direct.py), DPAPI-encrypted by secret_store.protect(). Set: Cloud
 # calls Groq directly with it (Indian English too), and Talkative Cloud

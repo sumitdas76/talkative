@@ -1,9 +1,8 @@
-"""Cloud processing mode (see config.PROCESSING_MODE).
-
-Sends the two model-backed pipeline stages -- speech-to-text and grammar
-cleanup -- to a Cloudflare Worker (cloud/worker.js) instead of running them
-on-device, so the local app never loads faster-whisper or the grammar
-engine. Every request carries this install's anonymous id (X-Install-Id,
+"""Talkative Cloud transcription, kept only for the move to Local-only
+(PROJECT_CHECKS "Feature 2026-12-05"): an install that used Cloud
+dictates through the Worker's /transcribe (cloud/worker.js) until its
+Local voice model is downloaded, then never again. Grammar, rewrite and
+the user's own Groq / Sarvam keys were removed 2026-12-06. Every request carries this install's anonymous id (X-Install-Id,
 see feedback.install_id()) so the Worker can enforce a per-install daily
 quota -- the shared secret alone is not real protection once it ships
 inside a public EXE (see worker.js's module docstring for the full
@@ -19,7 +18,6 @@ import base64
 import http.client
 import io
 import json
-import logging
 import threading
 import time
 import urllib.error
@@ -29,7 +27,7 @@ import wave
 
 import numpy as np
 
-from . import config, feedback, grammar_engine, groq_direct, sarvam_direct
+from . import config, feedback
 
 CLOUD_BUSY_MESSAGE = "Cloud is busy right now -- please try again in a bit."
 
@@ -109,19 +107,7 @@ def warm():
     goes down in Cloud mode), so the handshake happens while the user
     speaks. Never raises. Returns False if Cloud couldn't be reached (the
     app then says so while the user is still speaking), else True -- also
-    when nothing was tested (a pooled connection, or a system proxy).
-    With the user's own Groq key, Groq is warmed; the Worker only if Groq
-    can't be reached (it's the fallback). With the user's Sarvam key and
-    Indian English or Hindi, Sarvam is warmed first; Hindi has no fallback,
-    so nothing else is warmed for it (its own failure says why)."""
-    service = config.SPEECH_SERVICE
-    if service == "hindi" and sarvam_direct.saved():
-        sarvam_direct.warm()
-        return True
-    if service == "indian_english" and sarvam_direct.active() and sarvam_direct.warm():
-        return True
-    if groq_direct.active() and groq_direct.warm():
-        return True
+    when nothing was tested (a pooled connection, or a system proxy)."""
     try:
         target = _target()
         if target is None:
@@ -175,9 +161,6 @@ def _post(route, body, headers, timeout):
 # Seconds of trailing silence the last transcribe() on this thread cut off,
 # for debug.log (app._process_audio_inner).
 last_trim = threading.local()
-# The last transcribe() on this thread: .via (which recognizer answered:
-# "groq", "own-key", "workers-ai-...").
-last_stt = threading.local()
 
 def _pieces(audio, sample_rate, max_seconds):
     """`audio` cut into pieces no longer than `max_seconds`, in the middle
@@ -289,140 +272,17 @@ def _wav_bytes(audio, sample_rate):
     return buf.getvalue()
 
 
-class SarvamUnavailable(RuntimeError):
-    """A Hindi dictation Sarvam couldn't take. Its text is the reason for
-    the user. Never retried on Groq: it can't write Hindi faithfully."""
-
-
-def transcribe(audio, sample_rate, initial_prompt=None, indian_english=False,
-               language="en", hindi=False, keyterms=None):
+def transcribe(audio, sample_rate, initial_prompt=None, language="en"):
     """Same contract as Transcriber.transcribe(): returns the transcript
-    string, raises on failure (the app.py call site already handles that
-    the same way it handles a local transcription failure).
-    `indian_english` (config.SPEECH_SERVICE) uses Groq's whisper-large-v3
-    instead of turbo, on the user's own key or the Worker.
-    `language` is the Whisper code (languages.code()); English for both
-    accents.
-    `hindi` (languages.sarvam_only): the user's own Sarvam key only, in
-    config.HINDI_STYLE; raises SarvamUnavailable when that fails. Indian
-    English tries Sarvam first when sarvam_direct.active(), then the routes
-    below. `keyterms` (sarvam_direct.keyterms) bias Sarvam to names."""
-    last_stt.via = ""
+    string, raises on failure (app.py handles that like a local failure).
+    `language` is the Whisper code (languages.code())."""
     end = _speech_end(audio, sample_rate)
     if end == 0:
         return ""
     trimmed = _trim_trailing_silence(audio, sample_rate, speech_end=end)
     last_trim.secs = (audio.size - trimmed.size) / sample_rate
-    audio = trimmed
-    if hindi:
-        text = _hindi(audio, sample_rate, keyterms)
-        last_stt.via = "sarvam"
-        return text
-    indian = indian_english and language == "en"
-    if indian and sarvam_direct.active():
-        text = _own_sarvam(lambda: sarvam_direct.transcribe(
-            audio, sample_rate, "indian_english", "transcribe", keyterms,
-            _timeout(audio, sample_rate)))
-        if text is not None:
-            last_stt.via = "sarvam"
-            return text
-    if groq_direct.active():
-        model = groq_direct.INDIAN_STT_MODEL if indian else groq_direct.STT_MODEL
-        text = _own_key(lambda: groq_direct.transcribe(
-            _wav_bytes(audio, sample_rate), initial_prompt, _timeout(audio, sample_rate),
-            language, model=model))
-        if text is not None:
-            last_stt.via = "own-key"
-            return text
-    result = _transcribe_once(audio, sample_rate, initial_prompt, language=language,
-                              indian=indian)
-    last_stt.via = result.get("via", "")
+    result = _transcribe_once(trimmed, sample_rate, initial_prompt, language=language)
     return str(result.get("text", "")).strip()
-
-
-# Set when Groq refused the user's own key; app.py shows it once per run
-# (take_key_notice) so they know Talkative Cloud is being used instead.
-_key_notice = {"pending": False, "shown": False}
-
-
-# The same for Sarvam on Indian English: the reason, once per run.
-_sarvam_notice = {"pending": "", "shown": False}
-
-
-def take_key_notice():
-    """A message for the user if their own Groq key was refused, or their
-    Sarvam key refused or out of credit, since the last call and they
-    haven't been told this run, else None."""
-    if _key_notice["pending"] and not _key_notice["shown"]:
-        _key_notice["pending"], _key_notice["shown"] = False, True
-        return ("Groq refused your own key, so Talkative Cloud is being used. "
-                "Check the key in Settings > Speech.")
-    if _sarvam_notice["pending"] and not _sarvam_notice["shown"]:
-        why = _sarvam_notice["pending"]
-        _sarvam_notice["pending"], _sarvam_notice["shown"] = "", True
-        instead = "your own Groq key is" if groq_direct.active() else "Talkative Cloud is"
-        return f"{why}, so {instead} being used for Indian English."
-    return None
-
-
-def _own_sarvam(call):
-    """Run one request on the user's own Sarvam key (Indian English).
-    Returns its result, or None when it failed (the caller then uses the
-    other routes). Never raises; never logs the key."""
-    try:
-        return call()
-    except sarvam_direct.KeyRefused as exc:
-        _sarvam_notice["pending"] = "Sarvam refused your key"
-        logging.warning("Own Sarvam key: %s; using Groq", exc)
-    except sarvam_direct.NoCredit as exc:
-        _sarvam_notice["pending"] = "Your Sarvam credit is used up"
-        logging.warning("Own Sarvam key: %s; using Groq", exc)
-    except sarvam_direct.SarvamError as exc:
-        logging.warning("Own Sarvam key: %s; using Groq", exc)
-    except Exception as exc:
-        logging.warning("Own Sarvam key: can't reach Sarvam (%s); using Groq",
-                        type(exc).__name__)
-    return None
-
-
-def _hindi(audio, sample_rate, keyterms):
-    """A Hindi dictation on the user's Sarvam key, or SarvamUnavailable."""
-    if not sarvam_direct.saved():
-        raise SarvamUnavailable("Hindi needs your own Sarvam key (Settings).")
-    try:
-        return sarvam_direct.transcribe(audio, sample_rate, "hindi", config.HINDI_STYLE,
-                                        keyterms, _timeout(audio, sample_rate))
-    except sarvam_direct.KeyRefused:
-        why = "Sarvam refused your key."
-    except sarvam_direct.NoCredit:
-        why = "Your Sarvam credit is used up."
-    except sarvam_direct.KeyLimited:
-        why = "Sarvam is busy on your key right now."
-    except sarvam_direct.SarvamError as exc:
-        logging.warning("Own Sarvam key, Hindi: %s", exc)
-        why = "Sarvam had a problem with that one."
-    except Exception as exc:
-        logging.warning("Own Sarvam key, Hindi: can't reach Sarvam (%s)",
-                        type(exc).__name__)
-        why = "Couldn't reach Sarvam. Check your internet connection."
-    raise SarvamUnavailable(why)
-
-
-def _own_key(call):
-    """Run one request on the user's own Groq key. Returns its result, or
-    None when it failed (the caller then uses Talkative Cloud). Never
-    raises; never logs the key (exceptions here don't contain it)."""
-    try:
-        return call()
-    except groq_direct.KeyRefused as exc:
-        _key_notice["pending"] = True
-        logging.warning("Own Groq key: %s; using Talkative Cloud", exc)
-    except groq_direct.GroqError as exc:
-        logging.warning("Own Groq key: %s; using Talkative Cloud", exc)
-    except Exception as exc:
-        logging.warning("Own Groq key: can't reach Groq (%s); using Talkative Cloud",
-                        type(exc).__name__)
-    return None
 
 
 def _timeout(audio, sample_rate):
@@ -436,8 +296,6 @@ def _timeout(audio, sample_rate):
 def friendly_error(exc):
     """Why a Cloud transcription failed, in words for the user."""
     text = str(exc)
-    if isinstance(exc, SarvamUnavailable):
-        return text
     if text == CLOUD_BUSY_MESSAGE:
         return "Talkative Cloud is busy right now."
     if text.startswith("Cloud transcription failed: HTTP"):
@@ -447,17 +305,15 @@ def friendly_error(exc):
     return "Couldn't reach Talkative Cloud. Check your internet connection."
 
 
-def _transcribe_once(audio, sample_rate, initial_prompt, language="en", indian=False):
+def _transcribe_once(audio, sample_rate, initial_prompt, language="en"):
     """One /transcribe request -> the Worker's JSON. Raises on failure."""
     body = _wav_bytes(audio, sample_rate)
     headers = _headers("audio/wav")
     if language != "en":
         headers["X-Language"] = language
-    if indian:
-        headers["X-Stt-Model"] = "whisper-large-v3"
     if initial_prompt:
-        # The bias prompt (sentence style + personal-dictionary vocabulary,
-        # or developer mode's literal-symbol style) reaches Groq's `prompt`
+        # The bias prompt (sentence style + personal-dictionary vocabulary)
+        # reaches Groq's `prompt`
         # field via the Worker. Base64 because headers must be ASCII and
         # dictionary words needn't be. Until 2026-09-25 this was accepted
         # and silently dropped, so Cloud mode never got any biasing. Too
@@ -473,71 +329,3 @@ def _transcribe_once(audio, sample_rate, initial_prompt, language="en", indian=F
     if status != 200:
         raise RuntimeError(f"Cloud transcription failed: HTTP {status}")
     return json.loads(data.decode("utf-8"))
-
-
-def grammar_apply(text, language="en", strict=False):
-    """Same contract as grammar_engine.apply(): on any failure or guard
-    rejection, return `text` unchanged -- cleanup must never break
-    dictation. The deterministic guards (grammar_engine.validate) run here client-side (the
-    Worker's model output is trusted no more than the local model's).
-    `strict`: the local engine's tighter leash (the cleanup tap)."""
-    if not text:
-        return text
-    out = (_own_key(lambda: groq_direct.grammar(text, language=language))
-           if groq_direct.active() else None)
-    if out is not None:
-        return (out if grammar_engine.validate(text, out, strict=strict, language=language)
-                else text)
-    try:
-        body = json.dumps({"text": text}).encode("utf-8")
-        headers = _headers("application/json")
-        if language != "en":
-            headers["X-Language"] = language
-        status, data = _post("/grammar", body, headers, timeout=20)
-        if status != 200:
-            return text
-        result = json.loads(data.decode("utf-8"))
-        out = str(result.get("text", "")).strip()
-    except Exception:
-        return text
-    if not grammar_engine.validate(text, out, strict=strict, language=language):
-        return text
-    return out
-
-
-class RewriteFailed(RuntimeError):
-    """A rewrite couldn't be done; str() is the reason, for the user."""
-
-
-def rewrite(text, instruction):
-    """The model's reply for rewriting `text` as `instruction` asks
-    (rewrite.py checks it). The user's own Groq key first, then the
-    Worker's /rewrite route. No Workers AI fallback: its small model
-    can't follow instructions well enough. Raises RewriteFailed."""
-    if groq_direct.active():
-        out = _own_key(lambda: groq_direct.rewrite(text, instruction))
-        if out is not None:
-            last_stt.rewrite_via = "own-key"
-            return out
-    last_stt.rewrite_via = "worker"
-    try:
-        body = json.dumps({"text": text, "instruction": instruction}).encode("utf-8")
-        status, data = _post("/rewrite", body, _headers("application/json"), timeout=30)
-    except Exception as exc:
-        if "timed out" in str(exc).lower() or isinstance(exc, TimeoutError):
-            raise RewriteFailed("Talkative Cloud took too long to answer.") from None
-        raise RewriteFailed("Couldn't reach Talkative Cloud. Check your internet "
-                            "connection.") from None
-    if status == 429:
-        # Busy, or this install's 100 rewrites today are used up.
-        raise RewriteFailed("Talkative Cloud can't take more rewrites right now. "
-                            "Try again later, or add your own free Groq key in "
-                            "Settings > Speech.")
-    if status == 404:
-        raise RewriteFailed("Talkative Cloud can't rewrite text yet.")
-    if status != 200:
-        raise RewriteFailed("Talkative Cloud had a problem with that one.")
-    try:
-        return str(json.loads(data.decode("utf-8")).get("text", ""))
-    except Exception:
-        raise RewriteFailed("Talkative Cloud had a problem with that one.") from None

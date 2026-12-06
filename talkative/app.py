@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 from pynput import keyboard
 
-from . import audio_devices, cleanup_tap, cloud_client, cloud_notice, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, history, mic_warmup, model_manager, onboarding, paste_target, pill, rewrite, sarvam_direct, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
+from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
 from .audio_recorder import AudioRecorder
 from .autostart import BLOCKED_BY_POLICY, BLOCKED_BY_USER, BLOCKED_MESSAGE, sync_autostart
 from .cleanup import collapse_repeats, finish_sentence, remove_fillers
@@ -15,13 +15,13 @@ from .articles import fix_articles
 from .bullets import BULLET, format_bullets
 from .numbers import format_numbers, restore_spoken_point
 from .dictionary import apply_dictionary, vocabulary_prompt
-from . import focus_check
+from . import focus_check, hotwords
 from .focus_check import is_focus_editable
 from .keynames import friendly as friendly_key
 from .self_correction import apply_self_corrections
 from . import languages
 from .spoken_symbols import apply_spoken_symbols
-from .text_inserter import copy_only, copy_selection, insert_text
+from .text_inserter import copy_only, insert_text
 from .transcriber import make as make_transcriber
 from .tray import TrayApp, show_error_popup
 
@@ -31,8 +31,9 @@ from .tray import TrayApp, show_error_popup
 # though nothing ever calls .transcribe() on it -- _process_audio_inner
 # branches on _cloud_active() before it would.
 _CLOUD_TRANSCRIBER = object()
-# How long a Hindi recording Sarvam couldn't take stays for Retry.
-RETRY_HOLD_SECONDS = 600
+
+# A former Cloud install whose model download failed tries again after this.
+MOVE_RETRY_SECONDS = 600
 
 # A hotkey chord containing a Windows or Alt key: Windows treats that key
 # as "pressed alone" if nothing else was typed between its down and up,
@@ -52,44 +53,20 @@ _mask_controller = keyboard.Controller()
 
 def _same_key(key):
     """Right Alt reaches the hook as Key.alt_gr (pynput names vk 165 that
-    on Windows), but the default rewrite chord and older settings say
-    Key.alt_r, and the two don't compare equal: Right Ctrl + Right Alt
-    never started a rewrite (found by tools/e2e/new_features_e2e.py,
-    2026-11-23). One name for both; settings._parse_one_key does the same."""
+    on Windows), but saved hotkeys say Key.alt_r, and the two don't compare
+    equal (found 2026-11-23). One name for both; settings._parse_one_key
+    does the same."""
     return keyboard.Key.alt_r if key == keyboard.Key.alt_gr else key
 
 
 def _hotkey_key(key):
-    """`key` is part of one of the two hotkeys."""
-    return key in config.HOTKEY or key in config.REWRITE_HOTKEY
+    """`key` is part of the hotkey."""
+    return key in config.HOTKEY
 
 
 def _chord_held(held):
-    """One of the hotkey chords is fully inside the set `held`."""
-    return any(chord and set(chord) <= held
-               for chord in (config.HOTKEY, config.REWRITE_HOTKEY))
-
-
-class _SelectionRead:
-    """The selected text, read through UI Automation on its own thread as
-    soon as the rewrite chord is complete (the user is still speaking, so
-    the read costs nothing). get() -> (text before, selected) or None when
-    the app doesn't expose it (then the processing thread copies it)."""
-
-    def __init__(self):
-        self._done = threading.Event()
-        self._result = None
-        threading.Thread(target=self._read, daemon=True, name="read-selection").start()
-
-    def _read(self):
-        try:
-            self._result = screen_context.caret_and_selection(config.REWRITE_MAX_CHARS + 1)
-        finally:
-            self._done.set()
-
-    def get(self, timeout=3.0):
-        self._done.wait(timeout)
-        return self._result
+    """The hotkey chord is fully inside the set `held`."""
+    return set(config.HOTKEY) <= held
 
 
 def _physically_down(key):
@@ -201,7 +178,6 @@ class TalkativeApp:
         # one could otherwise be typed before a long first one.
         self._order = threading.Condition()
         self._next_seq = 0       # number for the next dictation
-        self._cleanup_queued = False  # a cleanup tap is waiting or running
         self._turn = 0           # the dictation whose turn it is to paste
         self._finished = set()   # finished early, waiting for earlier ones
         self._job_seq = threading.local()
@@ -210,20 +186,17 @@ class TalkativeApp:
         self._job_report = threading.local()  # diagnostics, sent once the outcome is known
         self._target = None  # paste_target.Target captured at the hotkey press
         self._swapping = False  # model swap in progress (update install/undo)
-        self._hotkey_pressed = set()  # currently-held keys that are part of HOTKEY or REWRITE_HOTKEY
+        self._hotkey_pressed = set()  # currently-held keys that are part of HOTKEY
         self._chord_active = False  # chord already handled for this press-hold, ignore OS key-repeat
-        self._selection = None  # _SelectionRead: current recording is a rewrite (REWRITE_HOTKEY)
         self._latched = False  # toggle mode: recording stays on after a tap, until the next one
         self._lost_release_checks = 0  # see _check_lost_release
         self._recording_id = 0  # bumped per recording, so a stale auto-stop timer can't stop a later one
         self._stop_lock = threading.Lock()
         self._mode_lock = threading.Lock()  # transcriber swaps vs. a finishing background load
+        self._moving = False  # _move_to_local is running
         self._fallback = None  # Local model borrowed while Cloud is busy (_cloud_transcribe)
         self._fallback_timer = None
         self._fallback_lock = threading.Lock()
-        self._held = None  # (audio, target, monotonic time): _hold_for_retry
-        self._held_lock = threading.RLock()
-        self._cloud_down = threading.local()  # .value: this dictation's Cloud transcription failed
         self._masked = False  # mask key already sent for the chord currently held
         self._chord_engaged = False  # full chord was down since all its keys were last up
         self._context = None  # screen_context.Pending for the current recording, or None
@@ -232,8 +205,6 @@ class TalkativeApp:
             on_quit=self.quit, on_settings=self.open_settings,
             hotkey_label=friendly_key(config.HOTKEY),
             on_input_device=self._set_input_device,
-            on_retry=self.retry_held,
-            can_retry=lambda: self._held_audio() is not None,
         )
         self._refresh_hotkey_label()
 
@@ -314,12 +285,55 @@ class TalkativeApp:
         return not self._cloud_active()
 
     def _enter_cloud_mode(self):
+        """An install that used Talkative Cloud (saved before 1.3.28):
+        dictation goes through the Worker until the Local voice model is
+        downloaded (_move_to_local), so nobody is left without dictation."""
         self.transcriber = _CLOUD_TRANSCRIBER
         self._no_model = False
         self.tray.set_mode_label("Cloud")
         self.tray.set_idle()
-        self.tray.notify(f"Ready (cloud). {self._ready_hint()}")
-        cloud_notice.maybe_show()
+        self.tray.notify(f"Ready. {self._ready_hint()} Talkative is setting up "
+                         "speech on this PC in the background.")
+        self._start_move_to_local()
+
+    def _start_move_to_local(self):
+        with self._mode_lock:
+            if self._moving:
+                return
+            self._moving = True
+        threading.Thread(target=self._move_to_local, daemon=True,
+                         name="move-to-local").start()
+
+    def _move_to_local(self):
+        """Download this PC's voice model (model_manager.default_size, or
+        the one already chosen), then switch to Local for good. A failed
+        download is tried again every MOVE_RETRY_SECONDS while the app
+        runs; dictation stays on the Worker meanwhile."""
+        try:
+            while self._running and self._cloud_active():
+                size = config.MODEL_SIZE
+                t0 = time.time()
+                try:
+                    if not model_manager.is_downloaded(size):
+                        model_manager.download(size)
+                    if not model_manager.is_downloaded(size):
+                        raise RuntimeError("files missing after download")
+                except Exception as exc:
+                    logging.warning("Move to Local: download of %s failed: %s", size, exc)
+                    _debug_log(move_to_local=f"{size} download failed after "
+                                             f"{time.time() - t0:.0f}s: {exc}")
+                    for _ in range(int(MOVE_RETRY_SECONDS / 0.5)):
+                        if not self._running:
+                            return
+                        time.sleep(0.5)
+                    continue
+                _debug_log(move_to_local=f"{size} ready after {time.time() - t0:.0f}s")
+                config.PROCESSING_MODE = "local"
+                settings.save({"processing_mode": "local", "model_size": size})
+                self._sync_processing_mode()
+                return
+        finally:
+            self._moving = False
 
     def _sync_processing_mode(self):
         """Switch local <-> cloud model state after Settings is saved. A
@@ -520,11 +534,10 @@ class TalkativeApp:
             return
         self._drop_stale_keys(key)
         self._hotkey_pressed.add(key)
-        rew = bool(config.REWRITE_HOTKEY) and self._hotkey_pressed == set(config.REWRITE_HOTKEY)
         # Once per physical chord press (key-repeat re-fires on_press), and
         # only for the complete chord -- the Windows key pressed on its
         # own must still open Start.
-        complete = rew or self._hotkey_pressed == set(config.HOTKEY)
+        complete = self._hotkey_pressed == set(config.HOTKEY)
         if complete:
             self._chord_engaged = True
         # A Win/Alt key still held after the rest of the chord was let go
@@ -544,21 +557,15 @@ class TalkativeApp:
                 pass
         if self._recording and self._latched:
             # Toggle mode, recording left on by an earlier tap: a fresh
-            # press of either chord stops it. _chord_active stays set until
+            # press of the chord stops it. _chord_active stays set until
             # release so OS key-repeat can't start a new recording.
             if self._chord_active:
                 return
-            if self._hotkey_pressed == set(config.HOTKEY) or rew:
+            if complete:
                 self._chord_active = True
                 self._stop_recording(reason="stop tap")
             return
-        if self._recording:
-            # The rewrite chord may contain the normal one: completing it
-            # mid-recording upgrades this dictation to a rewrite.
-            if rew:
-                self._begin_rewrite()
-            return
-        if not rew and self._hotkey_pressed != set(config.HOTKEY):
+        if self._recording or not complete:
             return
         # Windows re-fires on_press at the OS key-repeat rate for as long as
         # the chord is held. Without this guard, holding the hotkey over an
@@ -571,7 +578,6 @@ class TalkativeApp:
         if self._chord_active:
             return
         self._chord_active = True
-        self._selection = None
 
         if self._swapping:
             self.tray.notify("Updating. Ready in a moment.")
@@ -594,10 +600,6 @@ class TalkativeApp:
                 )
             else:
                 self.tray.notify("Still loading the speech model, please wait...")
-            return
-
-        if rew and not self._cloud_active():
-            self._say(rewrite.NEEDS_CLOUD)
             return
 
         if not is_focus_editable():
@@ -623,8 +625,6 @@ class TalkativeApp:
         fix_learning.check()
         self._recording = True
         self._latched = False
-        if rew:
-            self._begin_rewrite()
         self._recording_id += 1
         self._record_start_time = time.time()
         self._live_warned = False
@@ -638,19 +638,6 @@ class TalkativeApp:
             # and if Cloud can't be reached, say so now, not after.
             threading.Thread(target=self._warm_cloud,
                              args=(self._recording_id,), daemon=True).start()
-
-    def _begin_rewrite(self):
-        """The rewrite chord is complete: this recording is the spoken
-        instruction for the selected text (rewrite.py). Read the selection
-        now, while it's certainly still there. Local mode can't rewrite,
-        so a recording upgraded there is dropped with the reason."""
-        if self._selection is not None:
-            return
-        if not self._cloud_active():
-            self._stop_recording(process=False)
-            self._say(rewrite.NEEDS_CLOUD)
-            return
-        self._selection = _SelectionRead()
 
     def _warm_cloud(self, rec_id):
         if cloud_client.warm() or self._recording_id != rec_id or not self._recording:
@@ -944,15 +931,6 @@ class TalkativeApp:
         if not self._recording:
             return
 
-        # A quick tap of the rewrite key cleans up what Talkative just typed
-        # (cleanup_tap.py); holding it records a rewrite instruction. Checked
-        # before tap mode's latch: the rewrite key is hold-only in both modes.
-        if (self._selection is not None
-                and time.time() - self._record_start_time < config.CLEANUP_TAP_MAX_SECONDS):
-            self._stop_recording(process=False, reason="rewrite key tap")
-            self._start_cleanup()
-            return
-
         # Toggle mode: a quick tap leaves recording on until the next tap.
         # A longer press behaves like hold mode and stops here.
         if (self._toggle_mode()
@@ -1019,12 +997,12 @@ class TalkativeApp:
             args=(audio, seq,
                   _audio_summary(audio, config.SAMPLE_RATE, reason)
                   + _ready_note(self.recorder, cold), self._context,
-                  self._press, paste_target.at_release(self._target), self._selection),
+                  self._press, paste_target.at_release(self._target)),
         ).start()
         return True
 
     def _process_audio(self, audio, seq=None, info="", context=None, press=None,
-                       target=None, selection=None):
+                       target=None):
         with self._order:
             self._jobs += 1
         self._job_seq.value = seq
@@ -1054,7 +1032,7 @@ class TalkativeApp:
         slow.daemon = True
         slow.start()
         try:
-            self._process_audio_inner(audio, info, context, press, selection)
+            self._process_audio_inner(audio, info, context, press)
         except Exception:
             logging.exception("Dictation failed")
             self._not_typed("Something went wrong, so nothing was typed. "
@@ -1071,7 +1049,7 @@ class TalkativeApp:
             self._job_finished(seq)
 
     def _job_finished(self, seq):
-        """A job (dictation or cleanup) is done: let the next one paste."""
+        """A dictation is done: let the next one paste."""
         with self._order:
             self._jobs -= 1
             idle = self._jobs == 0
@@ -1083,172 +1061,6 @@ class TalkativeApp:
                 self._order.notify_all()
         if idle:
             pill.done()
-
-    def _start_cleanup(self):
-        """The rewrite key was tapped: clean up what Talkative just typed,
-        in turn after any dictation still being processed."""
-        with self._order:
-            # Repeat taps while one cleanup is queued would only say
-            # "Couldn't find anything to fix" after it (live test 12-05).
-            if self._cleanup_queued:
-                _debug_log(cleanup="tap ignored: a cleanup is already on its way")
-                return
-            self._cleanup_queued = True
-            seq = self._next_seq
-            self._next_seq += 1
-            self._jobs += 1
-        try:
-            pill.busy()
-            threading.Thread(target=self._cleanup_job, daemon=True, name="cleanup-tap",
-                             args=(seq, paste_target.at_release(self._target))).start()
-        except Exception:
-            logging.exception("Cleanup couldn't start")
-            self._cleanup_queued = False
-            self._job_finished(seq)
-
-    def _cleanup_job(self, seq, target):
-        self._job_seq.value = seq
-        self._job_target.value = target
-        self._job_report.value = None
-        try:
-            self._clean_up(target)
-        except Exception:
-            logging.exception("Cleanup failed")
-            self._say("Something went wrong, so the text was left as it is. "
-                      "The details are in errors.log.")
-        finally:
-            self._cleanup_queued = False
-            self._job_finished(seq)
-
-    def _clean_up(self, target):
-        """Fix the punctuation of the run Talkative typed last in the
-        window in front (cleanup_tap.py). Read back before the model call
-        and again before replacing; anything uncertain leaves the text
-        alone and says why. Only the changed stretch (plus one unchanged
-        character each side, to prove the position) is replaced: selected
-        and pasted over, then read back, and undone with Ctrl+Z if it
-        didn't come out as expected. In a terminal, where text can't be
-        selected, it is Backspaced and typed again."""
-        if not self._cloud_active():
-            self._say(rewrite.NEEDS_CLOUD)
-            return
-        if config.INSERT_MODE == "clipboard":
-            self._say(cleanup_tap.NOTHING_HERE)
-            return
-        if not languages.english(True):
-            self._say(cleanup_tap.ENGLISH_ONLY)
-            return
-        self._wait_for_turn()
-        self._wait_keys_up()  # simulated keys must not meet a held Ctrl/Alt
-        hwnd = getattr(target, "hwnd", None)
-
-        def in_front():
-            try:
-                return bool(hwnd) and paste_target.user32.GetForegroundWindow() == hwnd
-            except Exception:
-                return False
-
-        if not in_front():
-            self._say(cleanup_tap.NOTHING_HERE)
-            return
-        cls, exe = paste_target.window_kind(hwnd)
-        terminal = cls in paste_target.TERMINAL_CLASSES
-        if not terminal and "xterm" in screen_context.focused_class().lower():
-            # VS Code's terminal (xterm.js): a UI Automation selection there
-            # doesn't move the shell's cursor, so a paste would land elsewhere.
-            self._say(cleanup_tap.NOT_HERE)
-            return
-        limit = config.CLEANUP_MAX_CHARS + 200
-
-        def read():
-            around = screen_context.around_caret(limit)
-            if around is None:
-                return None, cleanup_tap.CANT_READ
-            if not cleanup_tap.after_ok(around[1]):
-                return None, cleanup_tap.TEXT_AFTER
-            if not terminal:
-                sel = screen_context.caret_and_selection(10)
-                if sel is not None and sel[1]:
-                    return None, cleanup_tap.SELECTED
-            return cleanup_tap.find(hwnd, around[0], terminal)
-
-        body, trailing = read()
-        if body is None:
-            _debug_log(cleanup=f"refused: {trailing}")
-            self._say(trailing)
-            return
-        t0 = time.time()
-        out = cloud_client.grammar_apply(body, language="en", strict=True)
-        new, why = cleanup_tap.check(body, out)
-        _debug_log(cleanup=f"{body!r} -> {(new or out)!r} in {time.time() - t0:.1f}s"
-                           + (f", not used: {why}" if why else ""))
-        if why:
-            self._say(why)
-            return
-        # The grammar call took a moment: the user may already hold the keys
-        # for the next dictation (queued after this job), and a simulated
-        # Ctrl+V must not meet a held Ctrl/Alt (review 2026-12-05).
-        if not self._wait_keys_up(config.CLEANUP_KEYS_WAIT_SECONDS):
-            self._say(cleanup_tap.KEYS_HELD)
-            return
-        # The user may have typed, moved or switched windows meanwhile.
-        again, _ = read()
-        if again != body or not in_front():
-            self._say(cleanup_tap.EDITED)
-            return
-        if terminal:
-            start, end, piece = cleanup_tap.changed_span(body, new)
-            insert_text(new[start:] + trailing, take_back=len(body) - start + len(trailing),
-                        append_space=False, press_enter=False)
-            time.sleep(0.15)
-            done = screen_context.around_caret(limit)
-            if done is None or not cleanup_tap.collapsed(done[0]).endswith(
-                    cleanup_tap.collapsed(new)):
-                # No undo in a terminal: logged, to find such cases.
-                logging.warning("cleanup tap: terminal text not read back as expected")
-        else:
-            start, end, piece = cleanup_tap.changed_span(body, new, margin=1)
-            back = len(body) - end + len(trailing)  # characters after the span
-            picked = screen_context.select_back(back, end - start)
-            if picked is None or picked[0] != body[start:end] or not in_front():
-                if picked is not None:
-                    picked[1]()  # caret back where it was
-                self._say(cleanup_tap.CANT_SELECT)
-                return
-            insert_text(piece, append_space=False, press_enter=False)
-            if back and not screen_context.move_caret(back):
-                for _ in range(back):
-                    _mask_controller.press(keyboard.Key.right)
-                    _mask_controller.release(keyboard.Key.right)
-            around = None
-            for wait in (0.15, 0.35, 0.5):  # Electron apps paste late
-                time.sleep(wait)
-                around = screen_context.around_caret(limit)
-                if around is not None and cleanup_tap.nb(around[0]).rstrip().endswith(new):
-                    break
-            if around is None:
-                # Can't read it back: an undo could take back something else
-                # (the user's last action), so leave it and log.
-                logging.warning("cleanup tap: replaced text couldn't be read back")
-                _debug_log(cleanup="replaced text couldn't be read back: left as it is")
-                cleanup_tap.reset()
-                continuation.forget()
-                return
-            if not cleanup_tap.nb(around[0]).rstrip().endswith(new):
-                # Not what was meant: take the paste back.
-                _mask_controller.press(keyboard.Key.ctrl)
-                _mask_controller.press("z")
-                _mask_controller.release("z")
-                _mask_controller.release(keyboard.Key.ctrl)
-                _debug_log(cleanup="replaced text not read back as expected: undone")
-                cleanup_tap.reset()
-                self._say(cleanup_tap.UNDONE)
-                return
-        cleanup_tap.replaced(hwnd, new + trailing)
-        continuation.forget()  # the last paste's ending may have changed
-        # The fix-learning watcher would read the cleanup's own capitals as
-        # the user's corrections: it watches the cleaned text from now on.
-        fix_learning.watch(new + trailing)
 
     def _not_typed(self, reason):
         """A dictation that won't be typed says why, near the cursor, long
@@ -1267,9 +1079,8 @@ class TalkativeApp:
         with self._order:
             self._order.wait_for(lambda: self._turn >= seq, timeout=30)
 
-    def _process_audio_inner(self, audio, info="", context=None, press=None,
-                             selection=None):
-        # Another language on Cloud (languages.py) has its own sentence.
+    def _process_audio_inner(self, audio, info="", context=None, press=None):
+        # Another language (languages.py) has its own sentence.
         base_prompt = (languages.stt_prompt(self._cloud_active())
                        or config.PUNCTUATION_PROMPT)
         # The text before the cursor goes last: Whisper reads the prompt as
@@ -1277,17 +1088,10 @@ class TalkativeApp:
         # (screen_context.py). Re-checked here in case the mode changed
         # while recording.
         on_screen = ""
-        if selection is not None:
-            # A rewrite: the instruction is said in Cloud, or not at all.
-            if not self._cloud_active():
-                self._not_typed(rewrite.NEEDS_CLOUD)
-                return
-            context = None
         if context is not None and screen_context.enabled(self._cloud_active()):
             on_screen = context.get()
         prompt = " ".join(p for p in (base_prompt, vocabulary_prompt(), on_screen) if p) or None
         t0 = time.time()
-        self._cloud_down.value = False
         transcriber = self.transcriber
         if not self._cloud_active() and (
                 transcriber is None or transcriber is _CLOUD_TRANSCRIBER):
@@ -1297,8 +1101,8 @@ class TalkativeApp:
             self.tray.notify("Local mode is still getting ready, so that "
                              "dictation was skipped. Try again in a moment.")
             return
-        # Names for the user's Sarvam key (it takes keyterms, not a prompt).
-        keyterms = sarvam_direct.keyterms(
+        # Names for the Best voice model (Parakeet takes hotwords, not a prompt).
+        keyterms = hotwords.terms(
             config.DICTIONARY.values() if config.ENABLE_RECOGNITION_BIAS else (), on_screen)
         try:
             if self._cloud_active():
@@ -1307,14 +1111,6 @@ class TalkativeApp:
                 text = transcriber.transcribe(
                     audio, config.SAMPLE_RATE, initial_prompt=prompt, hotwords=keyterms
                 )
-        except cloud_client.SarvamUnavailable as exc:
-            # Hindi: never typed by Groq instead (it can't write Hindi
-            # faithfully), so the recording is kept for a Retry.
-            logging.warning("Hindi dictation not transcribed: %s", exc)
-            self._hold_for_retry(audio)
-            self._not_typed(f"{exc} Nothing was typed. To try it again, right-click "
-                            "the Talkative icon and pick Retry.")
-            return
         except Exception as exc:
             logging.warning("Transcription failed: %s", exc)
             if self._cloud_active():
@@ -1340,24 +1136,16 @@ class TalkativeApp:
             last_trim.secs = 0.0
         if info and trim:
             info += f", {trim:.1f}s silence trimmed"
-        via = getattr(cloud_client.last_stt, "via", "") if self._cloud_active() else ""
-        via = {"own-key": "own Groq key", "sarvam": "own Sarvam key"}.get(via)
-        if via:
-            info = f"{info}, {via}" if info else via
 
         raw = text
-        if selection is not None:
-            self._rewrite_selection(audio, raw, selection, info, transcribe_secs)
-            return
         # Symbol words ("underscore", "dot") first, before anything else
         # sees the text -- this fixes literal-word transcription
         # ("settings dot py") into the intended identifier
         # ("settings.py"), and doing it early means the grammar engine's
         # word-retention guard checks against the already-fused text
         # instead of expecting "dot" to survive verbatim.
-        # Another language on Cloud (languages.py): the rules below read
-        # English words, so only grammar (told the language), the sentence
-        # end and the personal dictionary run.
+        # Another language (languages.py): the rules below read English
+        # words, so only the sentence end and the personal dictionary run.
         language = languages.text_code(self._cloud_active())
         if language != "en":
             (text, after_fillers, after_corrections, after_collapse,
@@ -1381,14 +1169,11 @@ class TalkativeApp:
                 after_collapse = text
                 pre_grammar = text
                 t0 = time.time()
+                # Local only: while a former Cloud install still dictates
+                # through the Worker (its model downloading), rules only.
                 grammar_used_local = self._grammar_uses_local()
                 if grammar_used_local:
                     text = grammar_engine.apply(text)
-                elif not self._cloud_down.value:
-                    # Skipped when Cloud just refused the transcription: it
-                    # would most likely refuse this too, maybe after a 20 s
-                    # timeout. The rule-based cleanup above still ran.
-                    text = cloud_client.grammar_apply(text)
                 grammar_secs = time.time() - t0
                 after_grammar = text
                 text = finish_sentence(text)
@@ -1431,8 +1216,7 @@ class TalkativeApp:
             grammar=after_grammar,
             final=text,
             timing=f"transcribe {transcribe_secs:.1f}s, grammar {grammar_secs:.1f}s"
-            + (f" [{config.GRAMMAR_MODEL_DIR if grammar_used_local else 'cloud'}]"
-               if grammar_secs else "")
+            + (f" [{config.GRAMMAR_MODEL_DIR}]" if grammar_secs else "")
             + (f" [grammar skipped: {grammar_engine.last_skip}]"
                if grammar_used_local and grammar_engine.last_skip else ""),
         )
@@ -1440,20 +1224,13 @@ class TalkativeApp:
 
     def _other_language(self, text, language):
         """Cleanup for a dictation in another language (languages.py):
-        Cloud grammar told the language, then the sentence end. Returns
-        (text, after_fillers, after_corrections, after_collapse,
-        grammar seconds) for the debug record. Local (Best in Italian,
-        Portuguese or Dutch) gets no grammar: nothing leaves the PC, and
-        the local grammar model only knows English."""
+        the sentence end only, since the local grammar model only knows
+        English. Returns (text, after_fillers, after_corrections,
+        after_collapse, grammar seconds) for the debug record."""
         before = text
-        t0 = time.time()
-        if (config.CLEANUP_MODE == "cleaned_up" and self._cloud_active()
-                and not self._cloud_down.value and languages.grammar_on(language)):
-            text = cloud_client.grammar_apply(text, language=language)
-        secs = time.time() - t0
         if config.CLEANUP_MODE == "cleaned_up":
             text = finish_sentence(text)
-        return text, before, before, before, secs
+        return text, before, before, before, 0.0
 
     def _record(self, audio, **stages):
         """One dictation's stages to debug.log (if on) and, if the user
@@ -1486,7 +1263,7 @@ class TalkativeApp:
                 again = self._cloud_transcribe(audio, prompt or None)
             else:
                 # Parakeet's hotwords: the dictionary only, like the prompt.
-                names = sarvam_direct.keyterms(
+                names = hotwords.terms(
                     config.DICTIONARY.values() if config.ENABLE_RECOGNITION_BIAS else ())
                 again = transcriber.transcribe(audio, config.SAMPLE_RATE,
                                                initial_prompt=prompt or None,
@@ -1499,42 +1276,23 @@ class TalkativeApp:
         return text, False
 
     def _cloud_transcribe(self, audio, prompt, keyterms=None):
-        """Cloud transcription that doesn't lose the dictation when Cloud
-        is busy or unreachable (both Groq and the Workers AI fallback
-        refused, the per-install daily cap, no internet). If the Local
-        voice model is downloaded, that dictation is transcribed on this
-        PC instead -- the audio never leaves it, so nothing new for
-        PRIVACY.md. Without it, Cloud is retried twice (Groq's limit is
-        per minute, so seconds later usually works) before giving up.
-        Windows' own recognizer is no fallback: the one apps can call
-        (SAPI dictation) got 85% of words wrong on the 59 real recordings
-        Cloud gets 14.6% on (2026-10-04); Win+H voice typing has no API.
-
-        Indian English (config.SPEECH_SERVICE) uses Groq's whisper-large-v3.
-        Hindi goes only to the user's Sarvam key: its failure
-        (cloud_client.SarvamUnavailable) is raised at once, with no Local
-        model or Groq retry, which would type an English guess."""
-        indian = config.SPEECH_SERVICE == "indian_english"
-        hindi = languages.sarvam_only(True)
+        """Talkative Cloud transcription for an install still moving to
+        Local (its model is downloading), that doesn't lose the dictation
+        when Cloud is busy or unreachable: if the Local voice model is
+        downloaded by now, that dictation is transcribed on this PC
+        instead; without it, Cloud is retried twice (Groq's limit is per
+        minute, so seconds later usually works) before giving up."""
         language = languages.code(True)
         try:
-            text = cloud_client.transcribe(audio, config.SAMPLE_RATE,
-                                           initial_prompt=prompt, indian_english=indian,
-                                           language=language, hindi=hindi,
-                                           keyterms=keyterms)
-            key_notice = cloud_client.take_key_notice()
-            if key_notice:
-                self.tray.notify(key_notice)
-            return text
-        except cloud_client.SarvamUnavailable:
-            raise
+            return cloud_client.transcribe(audio, config.SAMPLE_RATE,
+                                           initial_prompt=prompt, language=language)
         except Exception as exc:
             first_error = exc
-        self._cloud_down.value = True
         logging.warning("Cloud transcription failed (%s); falling back", first_error)
-        # The Local voice model is English only (small.en): for another
-        # language it would type an English guess, so Cloud is retried.
-        local = self._fallback_transcriber() if language == "en" else None
+        # Fast (small.en) is English only: for another language it would
+        # type an English guess, so Cloud is retried.
+        local = (self._fallback_transcriber()
+                 if language == "en" or languages.local_ok(config.SPEECH_SERVICE) else None)
         if local is not None:
             text = local.transcribe(audio, config.SAMPLE_RATE, initial_prompt=prompt,
                                     hotwords=keyterms)
@@ -1548,46 +1306,10 @@ class TalkativeApp:
             try:
                 text = cloud_client.transcribe(audio, config.SAMPLE_RATE,
                                                initial_prompt=prompt, language=language)
-                self._cloud_down.value = False
                 return text
             except Exception as exc:
                 logging.warning("Cloud retry failed (%s)", exc)
         raise first_error
-
-    def _hold_for_retry(self, audio):
-        """Keep a Hindi recording Sarvam couldn't take, with the window it
-        was meant for, for the tray's Retry: memory only, never on disk,
-        dropped after RETRY_HOLD_SECONDS or when replaced."""
-        with self._held_lock:
-            self._held = (audio, self._job_target.value, time.monotonic())
-        # Dropped on time even if nobody opens the tray menu (PRIVACY.md
-        # promises it; review 2026-12-05). _held_audio drops it when too old.
-        timer = threading.Timer(RETRY_HOLD_SECONDS + 1, self._held_audio)
-        timer.daemon = True
-        timer.start()
-
-    def _held_audio(self):
-        """The held recording and its target, or None (none, or too old)."""
-        with self._held_lock:
-            if self._held and time.monotonic() - self._held[2] > RETRY_HOLD_SECONDS:
-                self._held = None
-            return self._held
-
-    def retry_held(self):
-        """Tray > Retry: run the held Hindi recording through the pipeline
-        again, as a new dictation in order with any others."""
-        with self._held_lock:
-            held, self._held = self._held_audio(), None
-        if held is None:
-            return
-        audio, target, _ = held
-        pill.busy()
-        with self._order:
-            seq = self._next_seq
-            self._next_seq += 1
-        threading.Thread(target=self._process_audio, daemon=True,
-                         args=(audio, False, seq, "retry of a held dictation", None,
-                               None, target, None)).start()
 
     def _fallback_transcriber(self):
         """The Local voice model for a Cloud-busy dictation, loaded on
@@ -1728,24 +1450,6 @@ class TalkativeApp:
         if config.INSERT_MODE != "clipboard":
             appended = config.APPEND_SPACE if space is None else space
             continuation.note_paste(text + (" " if appended else ""))
-            # What the cleanup tap may clean later: prose only, never a code
-            # line or a list.
-            if learn and "\n" not in text and BULLET not in text:
-                try:
-                    hwnd = paste_target.user32.GetForegroundWindow()
-                except Exception:
-                    hwnd = None
-                terminal = paste_target.window_kind(hwnd)[0] in paste_target.TERMINAL_CLASSES
-                # Fitted into existing text (a join, or after a mid-sentence
-                # word: a leading space or a lowercase start): never the start
-                # of a run the cleanup tap sends on its own.
-                fitted = bool(take_back) or text[:1].isspace() or text[:1].islower()
-                cleanup_tap.note_paste(text + (" " if appended else ""), take_back, hwnd,
-                                       fitted=fitted,
-                                       before=around[0] if around is not None else before,
-                                       terminal=terminal)
-            else:
-                cleanup_tap.reset()
         if learn and config.INSERT_MODE != "clipboard":
             fix_learning.watch(text, on_new=self._fixes_noticed)
         if config.ENABLE_HISTORY:
@@ -1755,122 +1459,29 @@ class TalkativeApp:
         if config.INSERT_MODE == "clipboard":
             self.tray.notify("Copied to clipboard. Press Ctrl+V to paste.")
 
-    def _wait_keys_up(self, limit=2.0):
-        """Until no hotkey key is physically held (at most `limit` s), so a
-        simulated Ctrl+C isn't seen as Ctrl+Alt+C."""
-        end = time.monotonic() + limit
-        keys = set(config.HOTKEY) | set(config.REWRITE_HOTKEY)
-        while any(_physically_down(k) for k in keys):
-            if time.monotonic() >= end:
-                return False
-            time.sleep(0.03)
-        return True
-
-    def _rewrite_selection(self, audio, raw, selection, info, transcribe_secs):
-        """Replace the selected text with what the spoken instruction asks
-        for (rewrite.py). The selection was read when the chord completed;
-        apps that don't expose it get a Ctrl+C now. Anything uncertain
-        leaves the text alone and says why."""
-        said = rewrite.instruction(raw)
-        read = selection.get()
-        copied = read is None
-        if copied:
-            self._wait_for_turn()
-            self._wait_keys_up()
-            # Ctrl+C goes to whatever is in front: only the window the
-            # instruction was spoken into.
-            hwnd = getattr(getattr(self._job_target, "value", None), "hwnd", None)
+    def _drop_online_leftovers(self):
+        """Online processing was removed in 1.3.28: delete a saved own
+        Groq / Sarvam key and switch a dropped language to English, each
+        said once."""
+        notes = []
+        if config.OWN_KEY_DROPPED:
             try:
-                moved = bool(hwnd) and paste_target.user32.GetForegroundWindow() != hwnd
+                settings.forget(settings.OWN_KEY_FIELDS)
+                config.OWN_KEY_DROPPED = False
+                notes.append("Your Groq key was removed: Talkative now works "
+                             "only on this PC.")
             except Exception:
-                moved = True
-            cls, exe = paste_target.window_kind(hwnd) if hwnd else ("", "")
-            if cls in paste_target.TERMINAL_CLASSES:
-                # Never Ctrl+C a terminal: it interrupts the running command
-                # (neutral QA 2026-11-23).
-                self._record(audio, audio_info=info, raw=raw, final="[rewrite: terminal]",
-                             timing=f"transcribe {transcribe_secs:.1f}s [rewrite]")
-                self._not_typed("Rewriting doesn't work in a terminal. The text was "
-                                "left as it was.")
-                return
-            selected = "" if moved else copy_selection()
-            # VS Code and other editors copy the whole line when nothing is
-            # selected; rewriting that would paste a second copy of the line.
-            if (selected and exe in paste_target.LINE_COPY_EDITORS
-                    and selected.endswith("\n") and selected.count("\n") == 1):
-                selected = ""
-        else:
-            selected = read[1]
-        if selected == "" and not said:
-            # Nothing selected and nothing said: a slow tap. Clean up.
-            self._record(audio, audio_info=info, raw=raw,
-                         final="[rewrite: nothing selected or said, cleaning up]",
-                         timing=f"transcribe {transcribe_secs:.1f}s [rewrite]")
-            self._clean_up(getattr(self._job_target, "value", None))
-            return
-        if selected is None:
-            problem, selected = "Couldn't read the selected text here.", ""
-        else:
-            selected = selected.replace("\r\n", "\n").replace("\r", "\n")
-            problem = (rewrite.selection_problem(selected)
-                       or rewrite.instruction_problem(said))
-        # Lengths only: the selected text is never logged or reported.
-        self._record(audio, audio_info=info, raw=raw,
-                     final=f"[rewrite: {len(selected)} characters selected"
-                           + (", copied" if copied else "") + "]",
-                     timing=f"transcribe {transcribe_secs:.1f}s [rewrite]")
-        if problem:
-            self._not_typed(problem)
-            return
-        t0 = time.time()
-        try:
-            reply = cloud_client.rewrite(selected, said)
-        except cloud_client.RewriteFailed as exc:
-            self._not_typed(f"{exc} The text was left as it was.")
-            return
-        new, why = rewrite.read_reply(selected, reply)
-        _debug_log(rewrite=f"{len(selected)} -> {len(new or '')} characters in "
-                           f"{time.time() - t0:.1f}s via "
-                           f"{getattr(cloud_client.last_stt, 'rewrite_via', '?')}"
-                           + (f", refused: {why}" if why else ""))
-        if why:
-            self._not_typed(why)
-            return
-        self._wait_for_turn()
-        target = getattr(self._job_target, "value", None)
-        try:
-            back = paste_target.bring_back(target)
-        except paste_target.Lost:
-            copy_only(new)
-            self._not_typed("The window with the selected text was closed or couldn't be "
-                            "brought back, so the rewrite is on the clipboard.")
-            return
-        try:
-            if not copied:
-                now = screen_context.caret_and_selection(config.REWRITE_MAX_CHARS + 1)
-                if now is not None and not rewrite.same_selection(selected, now[1]):
-                    copy_only(new)
-                    self._not_typed("The selection changed while you spoke, so the "
-                                    "rewrite is on the clipboard. Select the text again "
-                                    "and press Ctrl+V.")
-                    return
-            if config.INSERT_MODE == "clipboard":
-                copy_only(new)
-                continuation.forget()
-                self._say("The rewrite is on the clipboard (Copy to clipboard only is "
-                          "on). Press Ctrl+V to replace the selection.")
-                return
-            insert_text(new, append_space=False, press_enter=False)
-            continuation.forget()
-            cleanup_tap.reset()
-            self._report("rewrote the selection")
-        finally:
-            paste_target.return_to(back, target)
-
-    def _say(self, message):
-        """A short message near the cursor (not a dictation outcome)."""
-        _debug_log(message=message)
-        error_toast.show(message, seconds=config.NOT_TYPED_SECONDS)
+                logging.warning("could not remove the saved own key", exc_info=True)
+        if config.LANGUAGE_DROPPED:
+            try:
+                settings.save({"speech_service": config.SPEECH_SERVICE})
+            except Exception:
+                logging.warning("could not save speech_service", exc_info=True)
+            notes.append(f"{config.LANGUAGE_DROPPED} needed online processing, which "
+                         "Talkative no longer uses, so dictation is in English now.")
+            config.LANGUAGE_DROPPED = ""
+        if notes:
+            self.tray.notify(" ".join(notes))
 
     def _fixes_noticed(self, pairs):
         heard, typed = pairs[0]
@@ -1912,10 +1523,7 @@ class TalkativeApp:
         try_it_now.controller = SimpleNamespace(
             get=lambda: self.recorder.device, set=self._set_input_device)
         onboarding.maybe_show(on_choice=self._onboarding_done)
-        if config.REWRITE_KEY_CLASH:
-            error_toast.show(
-                "The rewrite key was the same as your dictation key, so it's off. "
-                "Pick another in Settings > Hotkeys.", seconds=8, info=True)
+        self._drop_online_leftovers()
         usage_ping.start()
         # Local setup's background grammar download, if Talkative was
         # closed before it finished (see onboarding.finish_local).

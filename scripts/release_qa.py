@@ -281,21 +281,6 @@ def check_defaults():
            + (f"old name in {old_name}" if old_name else ""))
 
 
-def check_mode_switch():
-    """Local -> Cloud while the local model is still loading, and deleting
-    the local voice model while in Cloud. Needs the local models on this PC."""
-    problems = []
-    for scenario in ("during", "delete", "update"):
-        code, out = run_py(["mode_switch_test.py", scenario], E2E, timeout=180)
-        last = [l for l in out.splitlines() if l.startswith(("25 s later:", "after deleting", "after a model update"))]
-        if code != 0 or not last or "transcriber=CLOUD" not in last[-1] or "(Cloud" not in last[-1]:
-            problems.append(f"{scenario}: {last[-1].split('transcriber=')[-1][:40] if last else 'no output'}")
-        if scenario == "delete" and "dictation blocked: False" not in out:
-            problems.append("delete: dictation blocked")
-    record("D10", "Local -> Cloud sticks (mid-load too); deleting or updating local models leaves Cloud alone",
-           "PASS" if not problems else "FAIL", "; ".join(problems))
-
-
 def _script_check(check_id, name, script, timeout=180):
     code, out = run_py([script], E2E, timeout=timeout)
     passed = len(re.findall(r"^PASS ", out, re.M))
@@ -307,11 +292,10 @@ def _script_check(check_id, name, script, timeout=180):
 def check_hotkey_rules():
     sys.path.insert(0, str(ROOT))
     from talkative.settings_window import _hotkey_problem as p
-    must_pass = [(["ctrl_r"], ["ctrl_r", "alt_r"]), (["ctrl_l", "alt_l"], ["ctrl_r"]), (["f9"], [])]
-    must_block = [(["a"], []), (["space"], []), (["shift", "a"], []), (["shift_r"], []),
-                  (["ctrl_r"], ["ctrl_r"]), (["alt_l", "ctrl_l"], ["ctrl_l", "alt_l"])]
-    wrong = [c for c in must_pass if p(*c)] + [c for c in must_block if not p(*c)]
-    record("W3", "Settings refuses typing-key hotkeys and identical dictation/rewrite keys",
+    must_pass = [["ctrl_r"], ["ctrl_l", "alt_l"], ["f9"]]
+    must_block = [["a"], ["space"], ["shift", "a"], ["shift_r"]]
+    wrong = [c for c in must_pass if p(c)] + [c for c in must_block if not p(c)]
+    record("W3", "Settings refuses typing-key hotkeys",
            "PASS" if not wrong else "FAIL", f"wrong: {wrong}" if wrong else "")
 
 
@@ -329,22 +313,14 @@ def check_text_rules():
                              ("D50", "still_working_test.py"),
                              ("D51", "single_instance_test.py"),
                              ("D52", "packaging_test.py"),
-                             ("D53", "own_groq_key_test.py"),
-                             ("D53", "groq_prompt_drift_test.py"),
-                             ("W12", "own_groq_key_settings_test.py"),
-                             ("D55", "rewrite_test.py"),
-                             ("D55", "rewrite_hotkey_test.py"),
                              ("D56", "languages_test.py"),
+                             ("D61", "local_only_migration_test.py"),
                              ("D57", "usage_ping_test.py"),
                              ("W13", "history_page_test.py"),
                              ("W14", "pill_preview_test.py"),
                              ("D58", "models_dir_test.py"),
-                             ("D59", "cleanup_tap_test.py"),
                              ("D56", "language_guards_test.py"),
-                             ("D59", "qa_fixes_1325_test.py"),
                              ("D54", "parakeet_test.py"),
-                             ("D60", "sarvam_direct_test.py"),
-                             ("D60", "sarvam_routing_test.py"),
                              ("D28", "continuation_question_test.py")):
         code, out = run_py([script], ROOT / "tools", timeout=60)
         last = out.strip().splitlines()[-1] if out.strip() else "no output"
@@ -464,7 +440,8 @@ def main():
     check_voice_engines(exe)
     check_hotkeys()
     check_tap_mode()
-    check_mode_switch()
+    # D10 (Local -> Cloud sticks) retired 2026-12-06: Cloud is gone; the
+    # move back to Local is D61 (local_only_migration_test.py).
     _script_check("D11", "Overlapping dictations are typed in spoken order", "order_test.py")
     _script_check("D13", "Cloud busy/offline: Local fallback or retry, never lost", "cloud_busy_test.py", 300)
     _script_check("P4", "Leftover temp copies removed, a copy in use never touched", "temp_cleanup_test.py", 60)

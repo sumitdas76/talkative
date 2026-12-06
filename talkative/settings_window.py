@@ -558,23 +558,20 @@ def _key_names(keys):
     return [getattr(k, "name", None) or getattr(k, "char", None) for k in keys]
 
 
-def _hotkey_problem(normal, rewrite=()):
-    """Why these hotkeys can't be saved, or None. Both are lists of key
-    names (settings.json format); rewrite may be [] (that key off)."""
+def _hotkey_problem(normal):
+    """Why this hotkey can't be saved, or None. A list of key names
+    (settings.json format)."""
     def typing_only(names):
         # Shift counts too: Shift + A is a capital A, and Shift alone goes
         # down with every capital letter.
         return names and all(
             n in _TYPING_KEYS or len(n) == 1 or n.startswith("shift") for n in names)
 
-    if typing_only(normal) or typing_only(rewrite):
+    if typing_only(normal):
         return ("A hotkey can't be only letters, numbers, Shift, Space or Enter -- "
                 "dictation would start while you type. Pick a key like "
                 "Right Ctrl, or a pair such as Ctrl + Alt. Your previous "
-                "hotkeys are kept.")
-    if rewrite and set(rewrite) == set(normal):
-        return ("The rewrite key is the same as the dictation key. Pick a "
-                "different key for it. Your previous hotkeys are kept.")
+                "hotkey is kept.")
     return None
 
 
@@ -588,7 +585,6 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.model_controller = model_controller
         self.overlay = overlay
         self.pending_hotkey = None
-        self.pending_rewrite_hotkey = None
         self._capturing = False
 
     def build(self):
@@ -1528,24 +1524,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         )
         self.hotkey_btn.grid(row=0, column=1, sticky="e")
 
-        rewrite_box = self._section(f, "Rewrite and clean up")
-        ttk.Label(rewrite_box, wraplength=560, style="Muted.TLabel",
-                  text="Select text, hold this key and say what to change, like "
-                       "“make it shorter” or “turn this into a list”. Tap it "
-                       "instead to fix the punctuation of what Talkative just "
-                       "typed. Needs Cloud. Press Ctrl+Z to get the original "
-                       "back.").pack(
-            anchor="w", pady=(0, 4))
-        row = self._setting_row(rewrite_box, "Hotkey",
-                                "Click it, then hold the key(s) you want.")
-        self.rewrite_hotkey_btn = ttk.Button(
-            row,
-            text=_hotkey_display(config.REWRITE_HOTKEY) if config.REWRITE_HOTKEY else "Not set",
-            command=lambda: self._capture_hotkey("rewrite"),
-        )
-        self.rewrite_hotkey_btn.grid(row=0, column=1, sticky="e")
-
-        # Applies to both hotkeys. Toggle is for long dictations where
+        # Toggle is for long dictations where
         # holding a key the whole time gets tiring.
         style_box = self._section(f, "How the hotkeys work")
         self.var_hotkey_mode = tk.StringVar(
@@ -1566,11 +1545,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
                  "to cancel a dictation without typing it.",
         ).pack(anchor="w", pady=(6, 0))
 
-    def _capture_hotkey(self, which="normal"):
+    def _capture_hotkey(self):
         if self._capturing:
             return
         self._capturing = True
-        btn = self.rewrite_hotkey_btn if which == "rewrite" else self.hotkey_btn
+        btn = self.hotkey_btn
         btn.config(text="Hold 1 or 2 keys…")
 
         pressed = []   # currently-held key names during this capture, max 2
@@ -1596,10 +1575,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 pressed.remove(name)
             if pressed or not chosen:
                 return
-            if which == "rewrite":
-                self.pending_rewrite_hotkey = list(chosen)
-            else:
-                self.pending_hotkey = list(chosen)
+            self.pending_hotkey = list(chosen)
             self._capturing = False
             return False  # stop this capture listener
 
@@ -2011,24 +1987,14 @@ class _SettingsWindow(settings_speech.SpeechTab):
         }
         values["usage_count"] = self.var_usage.get()
         self._speech_values(values)
-        problem = _hotkey_problem(
-            self.pending_hotkey or _key_names(config.HOTKEY),
-            self.pending_rewrite_hotkey if self.pending_rewrite_hotkey is not None
-            else _key_names(config.REWRITE_HOTKEY),
-        )
+        problem = _hotkey_problem(self.pending_hotkey or _key_names(config.HOTKEY))
         if problem:
-            # Keep the current keys; everything else still saves.
+            # Keep the current key; everything else still saves.
             messagebox.showwarning(APP_NAME, problem, parent=self.root)
             self.pending_hotkey = None
-            self.pending_rewrite_hotkey = None
             self.hotkey_btn.config(text=_hotkey_display(config.HOTKEY))
-            self.rewrite_hotkey_btn.config(
-                text=_hotkey_display(config.REWRITE_HOTKEY) if config.REWRITE_HOTKEY
-                else "Not set")
         if self.pending_hotkey:
             values["hotkey"] = self.pending_hotkey
-        if self.pending_rewrite_hotkey is not None:
-            values["rewrite_hotkey"] = self.pending_rewrite_hotkey
         try:
             values["input_device"] = self._audio_values[self.audio_combo.current()]
         except Exception:
