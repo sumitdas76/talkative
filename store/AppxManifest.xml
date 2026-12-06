@@ -10,7 +10,7 @@
     container.
   - microphone: dictation. Shows Talkative in Windows' microphone privacy
     list.
-  - internetClient: Cloud mode, model downloads, update checks for models.
+  - internetClient: model downloads, update checks, the Worker during a former Cloud install's move to Local.
   - StartupTask "TalkativeStartup": start with Windows (talkative/autostart.py
     uses this id). Off until the user turns it on, like the GitHub version.
   - VCLibs: the Visual C++ runtime the speech engine needs; the Store

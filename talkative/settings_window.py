@@ -1702,10 +1702,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # history, feedback, diagnostics -- are in PRIVACY.md.
         ttk.Label(
             box, wraplength=_ABOUT_WRAP,
-            text="Cloud sends your audio, and the text just before the "
-                 "cursor, to a server for processing. Nothing you dictate is kept unless "
-                 "you turn on diagnostic data below. Local keeps everything "
-                 "on this PC.",
+            text="Speech is turned into text on this PC. Your audio and what "
+                 "you dictate are not sent anywhere unless you turn on "
+                 "diagnostic data below.",
         ).pack(anchor="w")
         link = ttk.Label(box, text="Read the privacy policy", cursor="hand2",
                          foreground=self._link, takefocus=True)
