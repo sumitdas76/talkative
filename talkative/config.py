@@ -117,24 +117,18 @@ ENABLE_SELF_CORRECTION = True
 # choice.
 ENABLE_SPOKEN_SYMBOLS = True
 
-# Second hotkey for "developer English": a dictation made with it goes
-# through dev_mode.py (SQL, terminal commands and code come out as runnable
-# text) instead of the normal cleanup. A separate key rather than a mode
-# switch, so the choice is made per dictation and never left on by
-# accident -- its rules ("star" -> *, no sentence period) are wrong for
-# ordinary writing. May contain HOTKEY (the default does): holding the
-# normal key and then adding the extra one upgrades that recording to
-# developer English. Empty tuple = off.
-DEV_HOTKEY = (keyboard.Key.ctrl_r, keyboard.Key.shift_r)
+# The "developer English" code key (DEV_HOTKEY, dev_mode.py) was removed
+# 2026-12-06: nobody used it, and Local's Best model can't take its
+# prompt. A saved "dev_hotkey" is ignored.
 
-# Third hotkey: select text, hold it, say what to change ("make it
+# Second hotkey: select text, hold it, say what to change ("make it
 # shorter"); the selection is replaced by the rewrite (rewrite.py, Cloud
-# only). Like DEV_HOTKEY it may contain HOTKEY: adding Right Alt while
+# only). It may contain HOTKEY: adding Right Alt while
 # Right Ctrl is held turns that recording into a rewrite. Where Right Alt
 # is AltGr (many European layouts) pick another pair. Empty tuple = off.
 REWRITE_HOTKEY = (keyboard.Key.ctrl_r, keyboard.Key.alt_r)
 # Set by settings.load_into_config when the rewrite key was the same as the
-# dictation or code key and has been switched off (app.run tells the user).
+# dictation key and has been switched off (app.run tells the user).
 REWRITE_KEY_CLASH = False
 # Longest selection sent for a rewrite, and longest answer pasted back.
 REWRITE_MAX_CHARS = 4000

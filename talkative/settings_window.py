@@ -22,7 +22,7 @@ from tkinter import filedialog, messagebox, ttk
 from pynput import keyboard
 from PIL import Image, ImageColor, ImageDraw, ImageTk
 
-from . import __version__, app_icon, audio_devices, config, dev_mode, error_toast, feedback, fix_learning, history, mic_warmup, overlay_thread, packaging, palette, pill, settings, settings_speech, try_it_now, updater
+from . import __version__, app_icon, audio_devices, config, error_toast, feedback, fix_learning, history, mic_warmup, overlay_thread, packaging, palette, pill, settings, settings_speech, try_it_now, updater
 from .keynames import friendly as _friendly_key_name
 
 log = logging.getLogger(__name__)
@@ -488,7 +488,7 @@ def _anim_glyph(style, color):
     return img.resize((w, h), Image.LANCZOS)
 
 
-# The open window, for test scripts (tools/dev_mode_study/settings_layout.py).
+# The open window, for test scripts.
 _window = None
 
 # Sidebar pages, top to bottom; About sits at the bottom of the sidebar.
@@ -558,26 +558,22 @@ def _key_names(keys):
     return [getattr(k, "name", None) or getattr(k, "char", None) for k in keys]
 
 
-def _hotkey_problem(normal, dev, rewrite=()):
-    """Why these hotkeys can't be saved, or None. All are lists of key
-    names (settings.json format); dev and rewrite may be [] (that key off)."""
+def _hotkey_problem(normal, rewrite=()):
+    """Why these hotkeys can't be saved, or None. Both are lists of key
+    names (settings.json format); rewrite may be [] (that key off)."""
     def typing_only(names):
         # Shift counts too: Shift + A is a capital A, and Shift alone goes
         # down with every capital letter.
         return names and all(
             n in _TYPING_KEYS or len(n) == 1 or n.startswith("shift") for n in names)
 
-    if typing_only(normal) or typing_only(dev) or typing_only(rewrite):
+    if typing_only(normal) or typing_only(rewrite):
         return ("A hotkey can't be only letters, numbers, Shift, Space or Enter -- "
                 "dictation would start while you type. Pick a key like "
                 "Right Ctrl, or a pair such as Ctrl + Alt. Your previous "
                 "hotkeys are kept.")
-    if dev and set(dev) == set(normal):
-        return ("The dictation key and the code dictation key are the same, "
-                "so every dictation would come out as code. Pick a different "
-                "key for one of them. Your previous hotkeys are kept.")
-    if rewrite and set(rewrite) in (set(normal), set(dev or ())):
-        return ("The rewrite key is the same as another hotkey. Pick a "
+    if rewrite and set(rewrite) == set(normal):
+        return ("The rewrite key is the same as the dictation key. Pick a "
                 "different key for it. Your previous hotkeys are kept.")
     return None
 
@@ -592,7 +588,6 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.model_controller = model_controller
         self.overlay = overlay
         self.pending_hotkey = None
-        self.pending_dev_hotkey = None
         self.pending_rewrite_hotkey = None
         self._capturing = False
 
@@ -1525,39 +1520,13 @@ class _SettingsWindow(settings_speech.SpeechTab):
         ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
 
     def _tab_hotkeys(self, f):
-        # Two keys: which one you hold picks the kind of dictation, every
-        # time -- no mode to switch or turn off. Each in its own section, so
-        # the code example and help link clearly belong to the code key
-        # (user request 2026-11-23: the two looked like one block).
-        regular = self._section(f, "Regular typing", first=True)
-        ttk.Label(regular, wraplength=560, style="Muted.TLabel",
-                  text="For emails, messages and anything in sentences.").pack(
-            anchor="w", pady=(0, 4))
+        regular = self._section(f, "Dictation", first=True)
         row = self._setting_row(regular, "Hotkey",
                                 "Click it, then hold the key(s) you want.")
         self.hotkey_btn = ttk.Button(
             row, text=_hotkey_display(config.HOTKEY), command=self._capture_hotkey
         )
         self.hotkey_btn.grid(row=0, column=1, sticky="e")
-
-        code = self._section(f, "Code typing")
-        ttk.Label(code, wraplength=560, style="Muted.TLabel",
-                  text="For SQL, terminal commands and code. “select star from users "
-                       "where id equals five” types SELECT * FROM users WHERE id = 5.").pack(
-            anchor="w", pady=(0, 4))
-        row = self._setting_row(code, "Hotkey",
-                                "Click it, then hold the key(s) you want.")
-        self.dev_hotkey_btn = ttk.Button(
-            row,
-            text=_hotkey_display(config.DEV_HOTKEY) if config.DEV_HOTKEY else "Not set",
-            command=lambda: self._capture_hotkey("dev"),
-        )
-        self.dev_hotkey_btn.grid(row=0, column=1, sticky="e")
-        help_link = ttk.Label(code, text="How to say code…", cursor="hand2",
-                              foreground=self._link, takefocus=True)
-        help_link.pack(anchor="w", pady=(4, 0))
-        for seq in ("<Button-1>", "<Return>", "<space>"):
-            help_link.bind(seq, lambda e: self._show_dev_help())
 
         rewrite_box = self._section(f, "Rewrite and clean up")
         ttk.Label(rewrite_box, wraplength=560, style="Muted.TLabel",
@@ -1597,66 +1566,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
                  "to cancel a dictation without typing it.",
         ).pack(anchor="w", pady=(6, 0))
 
-    def _show_dev_help(self):
-        """A table, not a text dump (2026-10-13): what to say in the
-        normal font, what gets typed in a code font in the accent colour,
-        notes in grey; sections in two columns so the window stays short."""
-        win = tk.Toplevel(self.root)
-        win.title("How to say code")
-        app_icon.set_window_icon(win)
-        win.transient(self.root)
-        win.resizable(False, False)
-        body = ttk.Frame(win, padding=(18, 16, 18, 8))
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text="How to say code",
-                  font=("Segoe UI", 12, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(body, style="Muted.TLabel",
-                  text="Hold the code dictation key and say it like this.").grid(
-            row=1, column=0, columnspan=2, sticky="w", pady=(2, 10))
-
-        # One grid per side, so the "you get" column lines up across that
-        # side's sections.
-        cols = [ttk.Frame(body), ttk.Frame(body)]
-        cols[0].grid(row=2, column=0, sticky="nw", padx=(0, 32))
-        cols[1].grid(row=2, column=1, sticky="nw")
-        split = 2   # Operators + Brackets left, Symbols + Names right
-        rows_used = [0, 0]
-        for i, (title, rows) in enumerate(dev_mode.HELP_SECTIONS):
-            side = 0 if i < split else 1
-            col, r = cols[side], rows_used[side]
-            ttk.Label(col, text=title, font=("Segoe UI", 10, "bold")).grid(
-                row=r, column=0, columnspan=2, sticky="w", pady=(12 if r else 0, 4))
-            r += 1
-            for say, get, note in rows:
-                ttk.Label(col, text=say).grid(row=r, column=0, sticky="nw", padx=(0, 16))
-                cell = ttk.Frame(col)
-                cell.grid(row=r, column=1, sticky="nw")
-                ttk.Label(cell, text=get, font=("Consolas", 10),
-                          foreground=self._link).pack(side="left")
-                if note:
-                    ttk.Label(cell, text="  " + note, style="Muted.TLabel",
-                              font=("Segoe UI", 9)).pack(side="left")
-                r += 1
-            rows_used[side] = r
-
-        notes = ttk.Frame(body)
-        notes.grid(row=3, column=0, columnspan=2, sticky="we", pady=(14, 4))
-        ttk.Label(notes, text="Good to know", font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        for line in dev_mode.HELP_NOTES:
-            ttk.Label(notes, text="•  " + line, wraplength=820,
-                      justify="left").pack(anchor="w", pady=(3, 0))
-        # Themed footer: the button straight on the Toplevel showed its
-        # unthemed (white) background as a strip.
-        footer = ttk.Frame(win, padding=(18, 4, 18, 14))
-        footer.pack(fill="x")
-        ttk.Button(footer, text="Close", command=win.destroy).pack(anchor="e")
-
     def _capture_hotkey(self, which="normal"):
         if self._capturing:
             return
         self._capturing = True
-        btn = {"dev": self.dev_hotkey_btn,
-               "rewrite": self.rewrite_hotkey_btn}.get(which, self.hotkey_btn)
+        btn = self.rewrite_hotkey_btn if which == "rewrite" else self.hotkey_btn
         btn.config(text="Hold 1 or 2 keys…")
 
         pressed = []   # currently-held key names during this capture, max 2
@@ -1682,9 +1596,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 pressed.remove(name)
             if pressed or not chosen:
                 return
-            if which == "dev":
-                self.pending_dev_hotkey = list(chosen)
-            elif which == "rewrite":
+            if which == "rewrite":
                 self.pending_rewrite_hotkey = list(chosen)
             else:
                 self.pending_hotkey = list(chosen)
@@ -2101,8 +2013,6 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._speech_values(values)
         problem = _hotkey_problem(
             self.pending_hotkey or _key_names(config.HOTKEY),
-            self.pending_dev_hotkey if self.pending_dev_hotkey is not None
-            else _key_names(config.DEV_HOTKEY),
             self.pending_rewrite_hotkey if self.pending_rewrite_hotkey is not None
             else _key_names(config.REWRITE_HOTKEY),
         )
@@ -2110,18 +2020,13 @@ class _SettingsWindow(settings_speech.SpeechTab):
             # Keep the current keys; everything else still saves.
             messagebox.showwarning(APP_NAME, problem, parent=self.root)
             self.pending_hotkey = None
-            self.pending_dev_hotkey = None
             self.pending_rewrite_hotkey = None
             self.hotkey_btn.config(text=_hotkey_display(config.HOTKEY))
             self.rewrite_hotkey_btn.config(
                 text=_hotkey_display(config.REWRITE_HOTKEY) if config.REWRITE_HOTKEY
                 else "Not set")
-            self.dev_hotkey_btn.config(
-                text=_hotkey_display(config.DEV_HOTKEY) if config.DEV_HOTKEY else "Not set")
         if self.pending_hotkey:
             values["hotkey"] = self.pending_hotkey
-        if self.pending_dev_hotkey is not None:
-            values["dev_hotkey"] = self.pending_dev_hotkey
         if self.pending_rewrite_hotkey is not None:
             values["rewrite_hotkey"] = self.pending_rewrite_hotkey
         try:

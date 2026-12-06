@@ -99,8 +99,9 @@ _KEYS = {
 
 # Keys handled outside the type-checked table.
 # "play_sounds" and "output_device" (the start/stop beeps, removed
-# 2026-10-04) may still be in old files; they are ignored.
-_SPECIAL_KEYS = ("hotkey", "dev_hotkey", "rewrite_hotkey", "input_device")
+# 2026-10-04) and "dev_hotkey" (the code key, removed 2026-12-06) may
+# still be in old files; they are ignored.
+_SPECIAL_KEYS = ("hotkey", "rewrite_hotkey", "input_device")
 
 
 def settings_dir():
@@ -210,17 +211,15 @@ def load_into_config(path=None):
         config.HOTKEY = hotkey
         applied["hotkey"] = data["hotkey"]
 
-    # dev_hotkey / rewrite_hotkey: same format; an empty list turns that
-    # key off.
-    for key, attr in (("dev_hotkey", "DEV_HOTKEY"), ("rewrite_hotkey", "REWRITE_HOTKEY")):
-        if data.get(key) == []:
-            setattr(config, attr, ())
-            applied[key] = []
-        else:
-            parsed = _parse_hotkey(data.get(key))
-            if parsed is not None:
-                setattr(config, attr, parsed)
-                applied[key] = data[key]
+    # rewrite_hotkey: same format; an empty list turns that key off.
+    if data.get("rewrite_hotkey") == []:
+        config.REWRITE_HOTKEY = ()
+        applied["rewrite_hotkey"] = []
+    else:
+        parsed = _parse_hotkey(data.get("rewrite_hotkey"))
+        if parsed is not None:
+            config.REWRITE_HOTKEY = parsed
+            applied["rewrite_hotkey"] = data["rewrite_hotkey"]
 
     # The rewrite key (new in 1.3.25, default Right Ctrl + Right Alt) must
     # not be the same chord as a key the user already chose: their saved
@@ -228,9 +227,7 @@ def load_into_config(path=None):
     # Settings refuses that on Save, but an update never goes through
     # Settings (neutral QA 2026-11-23). Off, and the app says so once.
     config.REWRITE_KEY_CLASH = False
-    if config.REWRITE_HOTKEY and any(
-            chord and set(config.REWRITE_HOTKEY) == set(chord)
-            for chord in (config.HOTKEY, config.DEV_HOTKEY)):
+    if config.REWRITE_HOTKEY and set(config.REWRITE_HOTKEY) == set(config.HOTKEY):
         config.REWRITE_HOTKEY = ()
         config.REWRITE_KEY_CLASH = True
 

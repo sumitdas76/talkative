@@ -196,10 +196,9 @@ class TrayApp:
         self._on_quit()
         self.icon.stop()
 
-    def set_hotkey_label(self, label, dev_label="", verb="hold"):
+    def set_hotkey_label(self, label, verb="hold"):
         """verb: "hold" or "tap", matching config.HOTKEY_MODE."""
         self._hotkey_label = label
-        self._dev_hotkey_label = dev_label
         self._hotkey_verb = verb
 
     def set_mode_label(self, label):
@@ -225,12 +224,10 @@ class TrayApp:
             logging.getLogger(__name__).exception("tray icon update failed")
 
     def set_idle(self):
-        dev = getattr(self, "_dev_hotkey_label", "")
         self._set(
             self._idle_image,
             f"Talkative ({self._mode_prefix()}{getattr(self, '_hotkey_verb', 'hold')} "
-            f"{self._hotkey_label} to dictate"
-            + (f", {dev} for code" if dev else "") + ")",
+            f"{self._hotkey_label} to dictate)",
         )
 
     def set_loading(self, note="loading model..."):

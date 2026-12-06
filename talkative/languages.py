@@ -85,40 +85,38 @@ def local_ok(service, size=None):
         service in LOCAL_PARAKEET and model_manager.engine(size) == "sherpa")
 
 
-def code(cloud=True, dev=False):
-    """The Whisper language code this dictation uses. The developer key
-    (code is English) is always "en"; Local is "en" unless local_ok()."""
-    if dev:
-        return "en"
+def code(cloud=True):
+    """The Whisper language code this dictation uses. Local is "en"
+    unless local_ok()."""
     if not cloud and not local_ok(config.SPEECH_SERVICE):
         return "en"
     return _CODE.get(config.SPEECH_SERVICE, "en")
 
 
-def text_code(cloud=True, dev=False):
+def text_code(cloud=True):
     """The language of the typed text, which decides the cleanup: the same
     as code() except Hindi translated to English, which is English text
     and gets the English pipeline."""
-    if (code(cloud, dev) == "hi" and config.SPEECH_SERVICE == "hindi"
+    if (code(cloud) == "hi" and config.SPEECH_SERVICE == "hindi"
             and config.HINDI_STYLE == "translate"):
         return "en"
-    return code(cloud, dev)
+    return code(cloud)
 
 
-def english(cloud=True, dev=False):
+def english(cloud=True):
     """Whether the typed text is English (text_code())."""
-    return text_code(cloud, dev) == "en"
+    return text_code(cloud) == "en"
 
 
-def sarvam_only(cloud=True, dev=False):
+def sarvam_only(cloud=True):
     """This dictation can only go to the user's own Sarvam key."""
-    return cloud and not dev and config.SPEECH_SERVICE in SARVAM_ONLY
+    return cloud and config.SPEECH_SERVICE in SARVAM_ONLY
 
 
-def stt_prompt(cloud=True, dev=False):
+def stt_prompt(cloud=True):
     """The bias sentence for this language, or None for English (the caller
     keeps config.PUNCTUATION_PROMPT)."""
-    if english(cloud, dev):
+    if english(cloud):
         return None
     return _PROMPT.get(config.SPEECH_SERVICE)
 

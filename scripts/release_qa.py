@@ -26,7 +26,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
-STUDY = ROOT / "tools" / "dev_mode_study"
 E2E = ROOT / "tools" / "e2e"
 BASELINE = Path(__file__).with_name("release_qa_baseline.json")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -239,11 +238,11 @@ def check_fresh_launch(exe):
 
 # --------------------------------------------------------------------- D1 / F4
 def check_hotkeys():
-    code, out = run_py(["hotkey_test.py"], STUDY, timeout=120)
+    code, out = run_py(["hotkey_test.py"], ROOT / "tools", timeout=120)
     ok = len(re.findall(r"^OK ", out, re.M))
     bad = re.findall(r"^BAD (.*)$", out, re.M)
     gate = "before the first-run choice" in out and not any("first-run" in b for b in bad)
-    record("D1", "Hotkeys, chord upgrade, key repeat", "PASS" if code == 0 and ok and not bad else "FAIL",
+    record("D1", "Hotkeys, key repeat", "PASS" if code == 0 and ok and not bad else "FAIL",
            f"{ok} OK" + (f", BAD: {bad}" if bad else ""))
     record("F4", "Nothing recorded before the first-run choice", "PASS" if gate else "FAIL")
 
@@ -308,11 +307,11 @@ def _script_check(check_id, name, script, timeout=180):
 def check_hotkey_rules():
     sys.path.insert(0, str(ROOT))
     from talkative.settings_window import _hotkey_problem as p
-    must_pass = [(["ctrl_r"], ["ctrl_r", "shift_r"]), (["ctrl_l", "alt_l"], ["ctrl_r"]), (["f9"], [])]
+    must_pass = [(["ctrl_r"], ["ctrl_r", "alt_r"]), (["ctrl_l", "alt_l"], ["ctrl_r"]), (["f9"], [])]
     must_block = [(["a"], []), (["space"], []), (["shift", "a"], []), (["shift_r"], []),
                   (["ctrl_r"], ["ctrl_r"]), (["alt_l", "ctrl_l"], ["ctrl_l", "alt_l"])]
     wrong = [c for c in must_pass if p(*c)] + [c for c in must_block if not p(*c)]
-    record("W3", "Settings refuses typing-key hotkeys and identical normal/code keys",
+    record("W3", "Settings refuses typing-key hotkeys and identical dictation/rewrite keys",
            "PASS" if not wrong else "FAIL", f"wrong: {wrong}" if wrong else "")
 
 
@@ -353,29 +352,21 @@ def check_text_rules():
 
 
 def check_pipeline():
-    code, out = run_py(["pipeline_test.py"], STUDY, timeout=300)
-    want = [
-        ("SELECT * FROM users WHERE id = 5", "(STT prompt: dev)"),
-        ('git commit -m "fix login bug"', "(STT prompt: dev)"),
-    ]
-    lines = out.splitlines()
-    missing = [w for w, p in want if not any(w in l and p in l for l in lines)]
-    normal_prompt = sum("(STT prompt: normal)" in l for l in lines)
-    ok = code == 0 and not missing and normal_prompt == 2
-    record("D2", "Dictation pipeline: code as code, right speech prompt", "PASS" if ok else "FAIL",
-           (f"missing {missing}; " if missing else "") + f"normal-prompt lines {normal_prompt}/2"
-           + ("" if code == 0 else f"; exit {code}"))
+    code, out = run_py(["pipeline_test.py"], ROOT / "tools", timeout=300)
+    ok_lines = len(re.findall(r"^OK ", out, re.M))
+    bad = re.findall(r"^BAD (.*)$", out, re.M)
+    ok = code == 0 and ok_lines == 2 and not bad
+    record("D2", "Dictation pipeline: text pasted, right speech prompt", "PASS" if ok else "FAIL",
+           f"{ok_lines} OK" + (f", BAD: {bad}" if bad else "") + ("" if code == 0 else f"; exit {code}"))
 
 
 def check_layout():
-    code, out = run_py(["settings_layout.py"], STUDY, timeout=180)
+    code, out = run_py(["settings_layout.py"], ROOT / "tools", timeout=180)
     tabs = re.findall(r"^\s+(\S[^\n]*?)\s+needs .*?(OK|PROBLEM)$", out, re.M)
     probs = [t for t, s in tabs if s == "PROBLEM"]
-    m = re.search(r"help window needs/has: \((\d+), (\d+), (\d+), (\d+)\)", out)
-    help_ok = bool(m) and int(m.group(3)) >= int(m.group(1)) and int(m.group(4)) >= int(m.group(2))
-    ok = code == 0 and tabs and not probs and help_ok
-    record("W1", "Settings tabs and help window fit", "PASS" if ok else "FAIL",
-           f"{len(tabs)} tabs" + (f", PROBLEM: {probs}" if probs else "") + ("" if help_ok else ", help window doesn't fit"))
+    ok = code == 0 and tabs and not probs
+    record("W1", "Settings tabs fit", "PASS" if ok else "FAIL",
+           f"{len(tabs)} tabs" + (f", PROBLEM: {probs}" if probs else ""))
 
 
 def check_voice_engines(exe):
@@ -414,55 +405,6 @@ def check_guard_eval():
     record("D15", "Grammar: invented endings caught, no new false alarms", "PASS" if ok else "FAIL",
            f"cut endings caught {cut[4] if cut else '?'} (min 9), hard {hard[3:] if hard else '?'}, "
            f"prose {prose[3:] if prose else '?'}")
-
-
-# --------------------------------------------------------------------- D3
-def check_corpora():
-    sys.path.insert(0, str(ROOT))
-    sys.path.insert(0, str(STUDY))
-    from talkative import dev_mode
-    import corpus2, corpus3, corpus4
-
-    # prose_guard.py runs its check on import; take only its sentence list.
-    src = (STUDY / "prose_guard.py").read_text(encoding="utf-8").split("\nbad = ")[0]
-    ns = {"__file__": str(STUDY / "prose_guard.py")}  # it locates the project from its own path
-    exec(compile(src, "prose_guard.py", "exec"), ns)
-    sentences = ns["SENTENCES"]
-
-    def norm(s):
-        s = s.replace("‑", "-").replace("’", "'").replace("“", '"').replace("”", '"')
-        return re.sub(r"\s*,\s*", ", ", re.sub(r"\s+", " ", s.strip()))
-
-    def score(cases):
-        ok = 0
-        for cat, spoken, want in cases:
-            got, is_code = dev_mode.process(spoken)
-            if cat == "prose":
-                ok += not is_code
-            elif is_code:
-                g, w = norm(got), norm(want)
-                ok += (g.lower() == w.lower()) if cat in ("sql", "shell") else g == w
-        return ok
-
-    base = json.loads(BASELINE.read_text(encoding="utf-8"))["code_dictation"]
-    now = {
-        "corpus2_all": score(corpus2.CASES),
-        "corpus3_final": score(corpus3.FINAL),
-        "corpus4_tune": score(corpus4.TUNE),
-        "corpus4_final": score(corpus4.FINAL),
-        "prose_guard": sum(not dev_mode.process(s)[1] for s in sentences),
-    }
-    totals = {"corpus2_all": len(corpus2.CASES), "corpus3_final": len(corpus3.FINAL),
-              "corpus4_tune": len(corpus4.TUNE), "corpus4_final": len(corpus4.FINAL),
-              "prose_guard": len(sentences)}
-    worse = {k: (now[k], base[k]) for k in now if now[k] < base.get(k, 0)}
-    better = [k for k in now if now[k] > base.get(k, 0)]
-    detail = ", ".join(f"{k} {now[k]}/{totals[k]}" for k in now)
-    if worse:
-        detail += " | BELOW BASELINE: " + ", ".join(f"{k} {a} < {b}" for k, (a, b) in worse.items())
-    elif better:
-        detail += " | improved: raise the baseline for " + ", ".join(better)
-    record("D3", "Code-dictation scores vs baseline", "FAIL" if worse else "PASS", detail)
 
 
 # --------------------------------------------------------------------- D5
@@ -530,7 +472,6 @@ def main():
     _script_check("D21", "Lost hotkey release dropped, wake-up reset", "lost_release_test.py", 60)
     _script_check("D22", "Cloud connections reused, stale one retried, proxy falls back",
                   "cloud_conn_test.py", 120)
-    _script_check("D23", "'new line' in code dictation; tool sentences stay prose", "code_newline_test.py", 60)
     _script_check("D24", "Win/Alt left held after the chord: every repeat masked", "alt_mask_test.py", 60)
     _script_check("D25", "Cloud silence trim never cuts quiet speech", "cloud_trim_test.py", 180)
     _script_check("W5", "settings.json saved atomically, one save at a time", "settings_save_test.py", 60)
@@ -570,7 +511,6 @@ def main():
                       "continuation_e2e.py", 120)
         _script_check("D41", "Switched windows before the text was ready: it goes where you dictated",
                       "paste_target_test.py", 90)
-    check_corpora()
     if a.grammar:
         check_grammar()
         check_guard_eval()
