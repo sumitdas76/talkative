@@ -122,6 +122,22 @@ def check_secrets():
            + (f"; found in {hits}" if hits else ""))
 
 
+def check_lock():
+    """B8: CI installs requirements-lock.txt, not requirements.txt. On
+    2026-12-07 sherpa-onnx was only in requirements.txt, so the CI EXE
+    had no Best voice engine (caught by D54)."""
+    def names(path):
+        out = set()
+        for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
+            line = line.split("#")[0].strip()
+            if line:
+                out.add(re.sub(r"[-_.]+", "-", re.split(r"[=<>!~\[; ]", line)[0]).lower())
+        return out
+    missing = sorted(names("requirements.txt") - names("requirements-lock.txt"))
+    record("B8", "Every requirement is in the CI lock file", "FAIL" if missing else "PASS",
+           f"missing from requirements-lock.txt: {missing}" if missing else "all pinned")
+
+
 # --------------------------------------------------------------------- B
 def check_version():
     app = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "talkative" / "__init__.py").read_text(encoding="utf-8")).group(1)
@@ -423,6 +439,7 @@ def main():
     check_lint()
     check_audit()
     check_secrets()
+    check_lock()
     check_version()
     check_tcl(exe)
     check_single_tk_root()
