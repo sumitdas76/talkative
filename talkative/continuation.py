@@ -61,8 +61,8 @@ _END = re.compile(r"(?:\.|\.\.\.|…|[-–—]+\.?)([\"'”’)\]]*)$")
 
 def _foreground():
     try:
-        import ctypes
-        return ctypes.windll.user32.GetForegroundWindow()
+        from . import paste_target  # root window, not a child (2026-12-07)
+        return paste_target._foreground()
     except Exception:
         return None
 

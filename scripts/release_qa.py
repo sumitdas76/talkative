@@ -46,7 +46,9 @@ def run_py(args, cwd, timeout=600):
     (2026-11-23: settings_layout.py hung and the whole run crashed on
     TimeoutExpired with half the checks never run)."""
     try:
-        p = subprocess.run([PY, *args], cwd=cwd, capture_output=True, text=True,
+        # -u: tests that end with os._exit lose buffered output when piped
+        # (F6 reported "0 passed" after 14/14, 2026-12-07).
+        p = subprocess.run([PY, "-u", *args], cwd=cwd, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout,
                            env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     except subprocess.TimeoutExpired as exc:

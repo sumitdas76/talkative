@@ -68,6 +68,19 @@ user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 for _fn in ("IsWindow", "IsIconic", "SetForegroundWindow", "BringWindowToTop"):
     getattr(user32, _fn).argtypes = [ctypes.c_void_p]
 user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+# A private handle: argtypes on the shared windll.user32 function would
+# break uiautomation, which calls GetAncestor with a c_int flag.
+_GetAncestor = ctypes.WinDLL("user32").GetAncestor
+_GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+_GetAncestor.restype = ctypes.c_void_p
+
+
+def _foreground():
+    """The foreground window's root: Windows can report a child window
+    (seen 2026-12-07: Tk's TkChild after a UIA SetFocus), which can't be
+    brought back with SetForegroundWindow."""
+    h = user32.GetForegroundWindow()
+    return (_GetAncestor(h, 2) or h) if h else h  # GA_ROOT
 
 _SW_RESTORE, _SW_MINIMIZE = 9, 6
 _VK_HELD = (0x10, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt, Win (both)
@@ -89,14 +102,14 @@ def capture():
         control = auto.GetFocusedControl()
     except Exception:
         control = None
-    return Target(user32.GetForegroundWindow(), control)
+    return Target(_foreground(), control)
 
 
 def at_release(target):
     """At the release. Moving to another window *while speaking* means the
     words go there: keep only that window (its own focus is restored when
     it's activated)."""
-    hwnd = user32.GetForegroundWindow()
+    hwnd = _foreground()
     if target is None or hwnd != target.hwnd:
         return Target(hwnd)
     return target
@@ -136,7 +149,7 @@ def bring_back(target):
     if target is None or not target.hwnd:
         return None
     _keys_up(config.PASTE_TARGET_KEYS_WAIT)
-    now = user32.GetForegroundWindow()
+    now = _foreground()
     if now == target.hwnd:
         return None
     if not user32.IsWindow(target.hwnd):
@@ -146,9 +159,9 @@ def bring_back(target):
         user32.ShowWindow(target.hwnd, _SW_RESTORE)
     _activate(target.hwnd)
     end = time.time() + 0.5
-    while user32.GetForegroundWindow() != target.hwnd and time.time() < end:
+    while _foreground() != target.hwnd and time.time() < end:
         time.sleep(0.02)
-    if user32.GetForegroundWindow() != target.hwnd:
+    if _foreground() != target.hwnd:
         if minimized:
             user32.ShowWindow(target.hwnd, _SW_MINIMIZE)
         raise Lost("Windows kept the other window in front")

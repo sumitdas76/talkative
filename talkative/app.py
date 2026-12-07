@@ -1431,7 +1431,7 @@ class TalkativeApp:
         target = getattr(self._job_target, "value", None)
         try:
             return bool(target is not None and target.hwnd and target.control is not None
-                        and paste_target.user32.GetForegroundWindow() == target.hwnd)
+                        and paste_target._foreground() == target.hwnd)
         except Exception:
             return False
 
