@@ -142,8 +142,10 @@ _NOT_SEEN = "not seen"
 class PasteResult:
     """What insert_text did. `outcome`: "clipboard" (clipboard mode),
     "verified", "retried+verified", "unverifiable" (the control doesn't
-    show its text, so the paste couldn't be checked) or "not seen" (the
-    text never appeared; it is still on the clipboard). Never holds the
+    show its text, so the paste couldn't be checked), "changed" (the text
+    before the caret changed but not to the pasted tail: treated as
+    typed) or "not seen" (nothing changed after the retry; the text is
+    still on the clipboard). Never holds the
     text itself."""
 
     def __init__(self, outcome, seconds=0.0, modifiers=(), window=""):
@@ -252,7 +254,7 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
     the restore and pasted nothing): the text before the caret is read
     before Ctrl+V and polled afterwards until it ends with the pasted
     text's tail. Nothing inserted at all -> Ctrl+V once more. Still
-    nothing (or something else) -> the clipboard keeps the dictation and
+    nothing -> the clipboard keeps the dictation and
     the result is "not seen" (the caller says so; Enter is not pressed).
     A control that doesn't show its text can't be checked: the restore
     delay then grows with the text length.
@@ -320,11 +322,18 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
                         mods.append(n)
                 _send_paste()
                 state, after = _poll_for(before, text)
-                outcome = "retried+verified" if state == "seen" else _NOT_SEEN
-                if state == "unreadable":
+                if state == "seen":
+                    outcome = "retried+verified"
+                elif state == "unreadable":
                     outcome = "unverifiable"
+                elif after == before:
+                    outcome = _NOT_SEEN
+                else:
+                    outcome = "changed"
             elif state == "no":
-                outcome = _NOT_SEEN
+                # Text changed but the tail doesn't match (browsers, Electron,
+                # autocorrect show partial or altered text): assume it landed.
+                outcome = "changed"
             # "unreadable": the control stopped showing its text; unverifiable.
         result = PasteResult(outcome, time.time() - started, mods, _window_class())
 
@@ -336,7 +345,7 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
             _press_enter()
         if outcome == "unverifiable":
             time.sleep(_restore_delay(text))
-        else:
+        else:  # verified, retried+verified, changed
             time.sleep(config.PASTE_SETTLE)
         if previous is not None:
             try:
