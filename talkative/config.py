@@ -101,6 +101,21 @@ TOGGLE_MAX_SECONDS = 300
 # How long to wait after simulating Ctrl+V before restoring the user's original clipboard.
 CLIPBOARD_RESTORE_DELAY = 0.4
 
+# Paste verification (text_inserter.insert_text, 2026-12-20): Notepad reads
+# the clipboard after Ctrl+V returns, so restoring too early pasted the old
+# contents (or nothing). Wait up to MODIFIERS_WAIT for Shift/Ctrl/Alt/Win to
+# be up before Ctrl+V; then poll the text before the caret for up to
+# PASTE_VERIFY_TIMEOUT every PASTE_VERIFY_POLL; restore the clipboard
+# PASTE_SETTLE after it was seen. When the control can't be read, the
+# restore delay grows with the text: CLIPBOARD_RESTORE_DELAY plus
+# RESTORE_DELAY_PER_100_CHARS per 100 characters, at most RESTORE_DELAY_MAX.
+PASTE_MODIFIERS_WAIT = 1.0
+PASTE_VERIFY_TIMEOUT = 1.5
+PASTE_VERIFY_POLL = 0.1
+PASTE_SETTLE = 0.3
+RESTORE_DELAY_PER_100_CHARS = 0.1
+RESTORE_DELAY_MAX = 1.5
+
 # Pasting into the window dictated into after the user switched away
 # (paste_target.py): pause after switching to it, and again after the
 # paste before switching back; and how long to wait for Alt/Ctrl/Shift/Win

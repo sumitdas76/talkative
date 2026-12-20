@@ -1,12 +1,15 @@
 import ctypes
 import ctypes.wintypes as wt
+import logging
 import threading
 import time
 
 import pyperclip
 from pynput.keyboard import Controller, Key
 
-from . import config
+from . import config, paste_target, screen_context
+
+log = logging.getLogger(__name__)
 
 _controller = Controller()
 _paste_lock = threading.Lock()
@@ -132,11 +135,127 @@ def copy_only(text):
     pyperclip.copy(text.replace("\r\n", "\n").replace("\n", "\r\n"))
 
 
+_MODIFIERS = {"Shift": 0x10, "Ctrl": 0x11, "Alt": 0x12, "LWin": 0x5B, "RWin": 0x5C}
+_NOT_SEEN = "not seen"
+
+
+class PasteResult:
+    """What insert_text did. `outcome`: "clipboard" (clipboard mode),
+    "verified", "retried+verified", "unverifiable" (the control doesn't
+    show its text, so the paste couldn't be checked) or "not seen" (the
+    text never appeared; it is still on the clipboard). Never holds the
+    text itself."""
+
+    def __init__(self, outcome, seconds=0.0, modifiers=(), window=""):
+        self.outcome, self.seconds = outcome, seconds
+        self.modifiers, self.window = list(modifiers), window
+
+    @property
+    def not_seen(self):
+        return self.outcome == _NOT_SEEN
+
+    def line(self):
+        return (f"{self.outcome}, {self.seconds:.2f}s, modifiers down: "
+                f"{','.join(self.modifiers) or 'none'}, window: {self.window or '?'}")
+
+
+def _held_modifiers():
+    """Names of Shift/Ctrl/Alt/Win keys physically down right now."""
+    return [n for n, vk in _MODIFIERS.items()
+            if paste_target.user32.GetAsyncKeyState(vk) & 0x8000]
+
+
+def _wait_modifiers_up():
+    """Wait up to PASTE_MODIFIERS_WAIT for the modifiers to be let go (a
+    Ctrl+V sent with Alt still down is Ctrl+Alt+V), then go ahead anyway.
+    Returns the names that were down at any point."""
+    seen = []
+    end = time.time() + config.PASTE_MODIFIERS_WAIT
+    while True:
+        held = _held_modifiers()
+        for n in held:
+            if n not in seen:
+                seen.append(n)
+        if not held or time.time() >= end:
+            return seen
+        time.sleep(0.03)
+
+
+def _window_class():
+    try:
+        return paste_target.window_kind(paste_target._foreground())[0]
+    except Exception:
+        return ""
+
+
+def _before_caret():
+    """Raw text before the caret, or None when the control doesn't show it."""
+    around = screen_context.around_caret()
+    return None if around is None else around[0]
+
+
+def _squash(s):
+    return "".join(s.split())
+
+
+def _tail(text):
+    return _squash(text)[-20:]
+
+
+def _seen(before, after, text):
+    """The text now ends with the pasted text's tail, and something changed."""
+    tail = _tail(text)
+    return bool(tail) and after != before and _squash(after).endswith(tail)
+
+
+def _restore_delay(text):
+    extra = config.RESTORE_DELAY_PER_100_CHARS * len(text) / 100
+    return min(config.CLIPBOARD_RESTORE_DELAY + extra, config.RESTORE_DELAY_MAX)
+
+
+def _send_paste():
+    _controller.press(Key.ctrl)
+    _controller.press("v")
+    _controller.release("v")
+    _controller.release(Key.ctrl)
+
+
+def _poll_for(before, text):
+    """Poll up to PASTE_VERIFY_TIMEOUT. Returns (state, after): state is
+    "seen", "unreadable" (the caret text vanished) or "no" (timed out)."""
+    end = time.time() + config.PASTE_VERIFY_TIMEOUT
+    after = before
+    while True:
+        time.sleep(config.PASTE_VERIFY_POLL)
+        after = _before_caret()
+        if after is None:
+            return "unreadable", None
+        if _seen(before, after, text):
+            return "seen", after
+        if time.time() >= end:
+            return "no", after
+
+
+def _press_enter():
+    time.sleep(0.1)
+    _controller.press(Key.enter)
+    _controller.release(Key.enter)
+
+
 def insert_text(text, take_back=0, append_space=None, press_enter=None):
     """Copy text to the clipboard, paste it via simulated Ctrl+V into
-    whatever control currently has focus, then restore the user's previous
-    clipboard contents a moment later. In "clipboard" mode, only copy --
-    the user pastes manually, and the clipboard is not restored.
+    whatever control currently has focus, check that it arrived, then
+    restore the user's previous clipboard. Returns a PasteResult. In
+    "clipboard" mode, only copy -- the user pastes manually, and the
+    clipboard is not restored.
+    Verification (2026-12-20: Windows 11 Notepad read the clipboard after
+    the restore and pasted nothing): the text before the caret is read
+    before Ctrl+V and polled afterwards until it ends with the pasted
+    text's tail. Nothing inserted at all -> Ctrl+V once more. Still
+    nothing (or something else) -> the clipboard keeps the dictation and
+    the result is "not seen" (the caller says so; Enter is not pressed).
+    A control that doesn't show its text can't be checked: the restore
+    delay then grows with the text length.
     `take_back` Backspaces go first (continuation.py: the full stop that
     ended the last dictation, when this one carries on its sentence).
     `append_space` overrides config.APPEND_SPACE (None = use it):
@@ -149,10 +268,11 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
     text = text.replace("\r\n", "\n").replace("\n", "\r\n")
     if config.INSERT_MODE == "clipboard":
         pyperclip.copy(text)
-        return
+        return PasteResult("clipboard")
 
     if config.APPEND_SPACE if append_space is None else append_space:
         text = text + " "
+    enter = config.PRESS_ENTER_AFTER if press_enter is None else press_enter
 
     # One paste at a time, from saving the clipboard to restoring it. Two
     # dictations finishing close together used to interleave: the second
@@ -164,11 +284,14 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
         try:
             previous = _save_clipboard()
         except Exception:
+            log.warning("Could not save the clipboard before pasting", exc_info=True)
             previous = None
 
         try:
             _put_private_text(text)
         except Exception:
+            log.warning("Could not put the text on the clipboard privately; "
+                        "using plain copy", exc_info=True)
             pyperclip.copy(text)
 
         for _ in range(take_back):
@@ -180,19 +303,45 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
             # and the paste arrives as a plain "v".
             time.sleep(0.08)
 
-        _controller.press(Key.ctrl)
-        _controller.press("v")
-        _controller.release("v")
-        _controller.release(Key.ctrl)
+        started = time.time()
+        mods = _wait_modifiers_up()
+        before = _before_caret()
+        _send_paste()
 
-        if config.PRESS_ENTER_AFTER if press_enter is None else press_enter:
-            time.sleep(0.1)
-            _controller.press(Key.enter)
-            _controller.release(Key.enter)
+        outcome = "unverifiable"
+        if before is not None:
+            state, after = _poll_for(before, text)
+            if state == "seen":
+                outcome = "verified"
+            elif state == "no" and after == before:
+                # Nothing at all arrived: the one retry.
+                for n in _wait_modifiers_up():
+                    if n not in mods:
+                        mods.append(n)
+                _send_paste()
+                state, after = _poll_for(before, text)
+                outcome = "retried+verified" if state == "seen" else _NOT_SEEN
+                if state == "unreadable":
+                    outcome = "unverifiable"
+            elif state == "no":
+                outcome = _NOT_SEEN
+            # "unreadable": the control stopped showing its text; unverifiable.
+        result = PasteResult(outcome, time.time() - started, mods, _window_class())
 
-        time.sleep(config.CLIPBOARD_RESTORE_DELAY)
+        if result.not_seen:
+            # Leave the dictation on the clipboard: the caller tells the user.
+            return result
+
+        if enter:
+            _press_enter()
+        if outcome == "unverifiable":
+            time.sleep(_restore_delay(text))
+        else:
+            time.sleep(config.PASTE_SETTLE)
         if previous is not None:
             try:
                 _restore_clipboard(previous)
             except Exception:
-                pass
+                log.warning("Could not restore the clipboard after pasting",
+                            exc_info=True)
+        return result

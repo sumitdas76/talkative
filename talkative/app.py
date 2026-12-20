@@ -1490,7 +1490,14 @@ class TalkativeApp:
                 # Logged with the control, to find the app (Backlog
                 # missing-space-app, 2026-11-22).
                 _debug_log(cursor=f"caret text unavailable in {kind}, not fitted")
-        insert_text(text, take_back=take_back, append_space=space)
+        result = insert_text(text, take_back=take_back, append_space=space)
+        if result is not None and result.outcome != "clipboard":
+            _debug_log(paste=result.line())
+            if result.not_seen:
+                # The text never appeared; insert_text left it on the clipboard.
+                self._report("not typed: paste not seen")
+                self._not_typed("Couldn't type it. It's on the clipboard: press Ctrl+V.")
+                return
         if config.INSERT_MODE == "clipboard":
             self._report("copied (clipboard mode)")
         else:
