@@ -8,10 +8,8 @@ from pynput import keyboard
 # else system-wide.
 HOTKEY = (keyboard.Key.ctrl_r,)
 
-# faster-whisper model. Smaller = faster/less accurate, larger = slower/more accurate.
-# ".en" suffixed models are English-only and a bit faster/more accurate for English speech.
-# Options roughly by size: tiny.en, base.en, small.en, medium.en, large-v3
-MODEL_SIZE = "small.en"
+# The voice model: a "size" in model_manager.MODELS.
+MODEL_SIZE = "canary-180m-flash-int8"
 DEVICE = "cpu"
 COMPUTE_TYPE = "int8"
 

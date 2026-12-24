@@ -1719,10 +1719,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         box = self._section(left, "Credits")
         ttk.Label(
             box, wraplength=_ABOUT_WRAP, style="Muted.TLabel",
-            text="Best voice model: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), "
+            text="Voice model: NVIDIA Canary 180M Flash (CC BY 4.0), "
                  "converted to int8 by the sherpa-onnx project and run with "
-                 "sherpa-onnx (Apache 2.0). Fast: OpenAI Whisper small.en (MIT) "
-                 "on faster-whisper (MIT).",
+                 "sherpa-onnx (Apache 2.0).",
         ).pack(anchor="w")
         link = ttk.Label(box, text="Licences", cursor="hand2",
                          foreground=self._link, takefocus=True)

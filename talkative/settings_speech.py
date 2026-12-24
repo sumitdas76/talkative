@@ -79,12 +79,12 @@ class SpeechTab:
         self._render_speech()
 
     def _build_local_lang(self, parent):
-        """The language: English, or with Best also Italian, Portuguese or
-        Dutch (languages.LOCAL_PARAKEET). Saved with Save."""
+        """The language, when the voice model has more than English (languages.LOCAL_OTHER). Saved with Save."""
         row = ttk.Frame(parent)
-        row.pack(side="right")
+        if languages.LOCAL_OTHER:
+            row.pack(side="right")
         ttk.Label(row, text="Language", style="Muted.TLabel").pack(side="left")
-        self._local_lang_ids = ["us_english", *languages.LOCAL_PARAKEET]
+        self._local_lang_ids = ["us_english", *languages.LOCAL_OTHER]
         self.local_lang_combo = ttk.Combobox(
             row, state="readonly", width=12,
             values=[languages.LABELS[i] for i in self._local_lang_ids])
@@ -95,14 +95,14 @@ class SpeechTab:
         self._local_lang_state = None
 
     def _render_local_lang(self):
-        best = model_manager.engine(config.MODEL_SIZE) == "sherpa"
+        best = not model_manager.english_only(config.MODEL_SIZE)
         service = self.var_speech_service.get()
         if best:
             label = languages.LABELS.get(service, "English")
-            state, note = "readonly", ""
+            state = "readonly"
         else:
             label, state = "English", "disabled"
-            note = "Best also takes Italian, Portuguese and Dutch."
+        note = ""
         key = (label, state, note)
         if key == self._local_lang_state:
             return
@@ -144,8 +144,8 @@ class SpeechTab:
         voice model is downloaded (the cards then say "In use")."""
         if model_manager.is_downloaded(config.MODEL_SIZE):
             return ""
-        tier = model_manager.tier_for_size(config.MODEL_SIZE) or "fast"
-        info = model_manager.MODELS.get(tier, model_manager.MODELS["fast"])
+        tier = model_manager.tier_for_size(config.MODEL_SIZE) or model_manager.DEFAULT_TIER
+        info = model_manager.MODELS[tier]
         if self._model_tile_state(tier, info["size"]) == "download":
             return f"Downloading the {info['label']} voice model. Dictation starts when it's ready."
         chosen = info["label"]
@@ -201,7 +201,8 @@ class SpeechTab:
         head = ttk.Frame(outer)
         head.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Label(head, text="VOICE MODEL", style="Cap.TLabel").pack(side="left")
-        ttk.Label(head, text="pick one", style="Muted.TLabel").pack(side="left", padx=(8, 0))
+        if n_tiles > 1:
+            ttk.Label(head, text="pick one", style="Muted.TLabel").pack(side="left", padx=(8, 0))
         self._build_local_lang(head)
         ttk.Separator(outer, orient="vertical").grid(row=0, column=1, rowspan=2,
                                                      sticky="ns", padx=14)
@@ -214,7 +215,7 @@ class SpeechTab:
         # One radio per voice card: picking one switches at once (no Save),
         # like the grammar switch; disabled until that model is downloaded.
         self.var_voice = tk.StringVar(
-            value=model_manager.tier_for_size(config.MODEL_SIZE) or "fast")
+            value=model_manager.tier_for_size(config.MODEL_SIZE) or model_manager.DEFAULT_TIER)
         for col, tier in enumerate(tiers):
             info = model_manager.MODELS[tier]
             box = ttk.Frame(tiles_row, style="Card.TFrame", padding=(14, 12))
@@ -558,7 +559,7 @@ class SpeechTab:
         uses about 2.3 GB of RAM.' -- for the voice model in use and the
         grammar switch."""
         size = config.MODEL_SIZE
-        tier = model_manager.tier_for_size(size) or "fast"
+        tier = model_manager.tier_for_size(size) or model_manager.DEFAULT_TIER
         grammar = config.ENABLE_GRAMMAR_ENGINE and grammar_engine.is_installed()
         label = model_manager.MODELS[tier]["label"]
         combo = f"{label} voice model and Optimize Narration {'on' if grammar else 'off'}"
@@ -692,7 +693,7 @@ class SpeechTab:
         other_tiers = sorted(
             (t for t, i in model_manager.MODELS.items()
              if t != tier and not i.get("retired") and model_manager.is_downloaded(i["size"])),
-            key=lambda t: t != "best")
+            key=lambda t: t != model_manager.DEFAULT_TIER)
         other_tier = other_tiers[0] if other_tiers else None
         other = model_manager.MODELS[other_tier] if other_tier else None
 

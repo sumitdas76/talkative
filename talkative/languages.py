@@ -51,8 +51,9 @@ ENGLISH_ALIASES = {"indian_english", "talkative", "azure"}
 DROPPED = {"spanish": "Spanish", "french": "French", "german": "German",
            "hindi": "Hindi"}
 
-# Languages Local can type besides English, with the Best voice model only.
-LOCAL_PARAKEET = ("italian", "portuguese", "dutch")
+# Languages Local can type besides English: none with Canary for now
+# (Italian, Portuguese and Dutch went with Best, 2026-12-24).
+LOCAL_OTHER = ()
 LOCAL_ENGLISH = ("us_english",)
 
 
@@ -63,7 +64,7 @@ def local_ok(service, size=None):
 
     size = config.MODEL_SIZE if size is None else size
     return service in LOCAL_ENGLISH or (
-        service in LOCAL_PARAKEET and model_manager.engine(size) == "sherpa")
+        service in LOCAL_OTHER and not model_manager.english_only(size))
 
 
 def code(cloud=True):

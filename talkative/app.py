@@ -173,14 +173,9 @@ class TalkativeApp:
         # very next line reads settings.json out of it.
         settings.migrate_data_folder()
         applied = settings.load_into_config()
-        # Voice model: Best for a new Local setup on a PC with the memory,
-        # and off retired Accurate once its files are gone. Saved only when
-        # replacing a saved choice, so "never chosen" stays that way.
-        chosen = model_manager.choose_voice_model(applied, config.MODEL_SIZE)
-        if chosen != config.MODEL_SIZE:
-            config.MODEL_SIZE = chosen
-            if "model_size" in applied:
-                settings.save({"model_size": chosen})
+        # A saved voice model that is no longer offered (Fast, Best) becomes
+        # the default. Not saved: it is worked out the same at every start.
+        config.MODEL_SIZE = model_manager.choose_voice_model(applied, config.MODEL_SIZE)
         settings.remove_old_examples()
         self.recorder = AudioRecorder(
             sample_rate=config.SAMPLE_RATE, device=config.INPUT_DEVICE

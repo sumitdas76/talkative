@@ -86,7 +86,7 @@ def _build(overlay, kind, status, on_retry, notes, on_hide):
         from tkinter import ttk
 
         size = config.MODEL_SIZE
-        tier = model_manager.tier_for_size(size) or "fast"
+        tier = model_manager.tier_for_size(size) or model_manager.DEFAULT_TIER
         info = model_manager.MODELS[tier]
         title, lines = _texts(kind, info, notes)
 

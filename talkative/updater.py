@@ -59,7 +59,6 @@ from . import __version__, app_icon, config, model_manager, overlay_thread, pack
 # speech-accurate removed 2026-07-20 along with the Accurate model tier
 # itself (see model_manager.py) -- no longer offered, so no longer checked.
 MANAGED = {
-    "speech-fast": {"kind": "speech", "size": "small.en"},
     "grammar": {"kind": "grammar"},
 }
 
