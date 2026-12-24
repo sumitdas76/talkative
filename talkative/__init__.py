@@ -1,4 +1,4 @@
-__version__ = "1.3.28"
+__version__ = "1.3.29"
 import os as _os
 
 # Model downloads over plain HTTPS, not Hugging Face's Xet engine: Xet
