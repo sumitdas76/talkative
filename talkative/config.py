@@ -116,6 +116,12 @@ PASTE_SETTLE = 0.3
 RESTORE_DELAY_PER_100_CHARS = 0.1
 RESTORE_DELAY_MAX = 1.5
 
+# Text that is ready while the user holds the hotkey for the next dictation
+# waits until they let go (app._wait_keys_up): Ctrl+V with Ctrl+Alt down is
+# Ctrl+Alt+V, which types nothing (lost dictations, 2026-12-24). Modifiers
+# held for any other reason are waited for this long.
+PASTE_KEYS_MAX_WAIT = 10.0
+
 # Pasting into the window dictated into after the user switched away
 # (paste_target.py): pause after switching to it, and again after the
 # paste before switching back; and how long to wait for Alt/Ctrl/Shift/Win

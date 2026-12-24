@@ -21,7 +21,7 @@ from .keynames import friendly as friendly_key
 from .self_correction import apply_self_corrections
 from . import languages
 from .spoken_symbols import apply_spoken_symbols
-from .text_inserter import copy_only, insert_text
+from .text_inserter import copy_only, held_modifiers, insert_text
 from .transcriber import make as make_transcriber
 from .tray import TrayApp, show_error_popup
 
@@ -1069,7 +1069,8 @@ class TalkativeApp:
 
         def still_working():
             with notice_lock:  # not if the dictation finished meanwhile
-                if not finished:
+                # Waiting for the user's own keys is not slowness.
+                if not finished and not self._keys_waiting:
                     notice.append(error_toast.show(
                         "Still working on it…"
                         + (" Talkative Cloud is slower than usual right now."
@@ -1120,12 +1121,38 @@ class TalkativeApp:
     def _wait_for_turn(self):
         """Block until every earlier dictation has pasted (or finished
         without text). Capped, so one stuck dictation can't hold the rest
-        back for ever."""
+        back for ever -- but an earlier one waiting for the hotkey to be let
+        go isn't stuck, so that time doesn't count."""
         seq = getattr(self._job_seq, "value", None)
         if seq is None:
             return
         with self._order:
-            self._order.wait_for(lambda: self._turn >= seq, timeout=30)
+            while not self._order.wait_for(lambda: self._turn >= seq, timeout=30):
+                if not self._keys_waiting:
+                    return
+
+    # A ready dictation is waiting for the hotkey to be let go. At most one
+    # at a time (_wait_for_turn).
+    _keys_waiting = False
+
+    def _wait_keys_up(self):
+        """Hold a ready dictation back while modifiers are down. Usually the
+        user is already speaking the next one: it is typed the moment they
+        let go, however long that takes (the lost-release watchdog ends a
+        recording whose keys are really up). Held for any other reason: up
+        to PASTE_KEYS_MAX_WAIT. Returns the names still held."""
+        end = time.time() + config.PASTE_KEYS_MAX_WAIT
+        self._keys_waiting = True
+        try:
+            while held := held_modifiers():
+                if getattr(self, "_recording", False):
+                    end = time.time() + config.PASTE_KEYS_MAX_WAIT
+                elif time.time() >= end:
+                    break
+                time.sleep(0.03)
+            return held
+        finally:
+            self._keys_waiting = False
 
     def _process_audio_inner(self, audio, info="", context=None, press=None):
         # Another language (languages.py) has its own sentence.
@@ -1403,6 +1430,25 @@ class TalkativeApp:
                 self._not_typed("No words were heard, so nothing was typed.")
             return
         self._wait_for_turn()
+        # Pressed again between the wait and the paste: nothing was typed,
+        # wait for that dictation's release too.
+        while not self._insert_at_target(text, learn, press):
+            pass
+
+    def _insert_at_target(self, text, learn, press):
+        """One try at typing a dictation. False when the hotkey went down
+        again before anything was typed; True when it is typed, or the user
+        was told why not."""
+        ignore_held = False
+        if config.INSERT_MODE != "clipboard":
+            held = self._wait_keys_up()
+            # Ctrl alone doesn't spoil a Ctrl+V; any other key would.
+            ignore_held = bool(held)
+            if set(held) - {"Ctrl"}:
+                copy_only(text)
+                self._not_typed(f"{' and '.join(held)} stayed held down, so the text "
+                                "is on the clipboard. Let go and press Ctrl+V.")
+                return True
         # The user may have switched windows since letting go of the key:
         # paste where they dictated, then give them their window back
         # (paste_target.py; their choice, 2026-10-27).
@@ -1417,9 +1463,9 @@ class TalkativeApp:
                 self._not_typed("The window you dictated into was closed or couldn't "
                                 "be brought back, so the text is on the clipboard. "
                                 "Click where it goes and press Ctrl+V.")
-                return
+                return True
         try:
-            self._insert_here(text, learn, press)
+            return self._insert_here(text, learn, press, ignore_held) is not False
         finally:
             paste_target.return_to(back, target)
 
@@ -1435,7 +1481,9 @@ class TalkativeApp:
         except Exception:
             return False
 
-    def _insert_here(self, text, learn, press):
+    def _insert_here(self, text, learn, press, ignore_held=False):
+        """Returns False when a held key kept it from being typed (try
+        again); anything else means done."""
         editable, why, kind = focus_check.focus_state()
         trusted = False
         if not editable and why in focus_check.UNSEEN and self._still_in_target():
@@ -1490,9 +1538,12 @@ class TalkativeApp:
                 # Logged with the control, to find the app (Backlog
                 # missing-space-app, 2026-11-22).
                 _debug_log(cursor=f"caret text unavailable in {kind}, not fitted")
-        result = insert_text(text, take_back=take_back, append_space=space)
+        result = insert_text(text, take_back=take_back, append_space=space,
+                             **({"ignore_held": True} if ignore_held else {}))
         if result is not None and result.outcome != "clipboard":
             _debug_log(paste=result.line())
+            if result.keys_held:
+                return False
             if result.not_seen:
                 # The text never appeared; insert_text left it on the clipboard.
                 self._report("not typed: paste not seen")
