@@ -193,6 +193,9 @@ ENABLE_GRAMMAR_ENGINE = False
 # side ("grammar-15" = Qwen2.5-1.5B, "grammar-05" = Qwen2.5-0.5B) switched
 # via the grammar_model settings key + app restart.
 GRAMMAR_MODEL_DIR = "grammar"
+# TRIAL 2026-12-24: "s1" = S1-mini (s1_cleanup.py), "ct2" = the Qwen model
+# in GRAMMAR_MODEL_DIR.
+GRAMMAR_BACKEND = "s1"
 # Public Hugging Face repo holding the CTranslate2 int8 conversion, so the
 # engine can be downloaded on demand (grammar_engine.download()) instead of
 # only ever arriving bundled in the installer. Empty string disables the

@@ -27,7 +27,7 @@ import re
 import threading
 from collections import Counter
 
-from . import config, hardware, model_manager
+from . import config, hardware, model_manager, s1_cleanup
 
 _SYSTEM = (
     "You clean up dictated text. Fix grammar, punctuation, and "
@@ -115,10 +115,14 @@ last_skip = None
 
 
 def engine_dir():
+    if config.GRAMMAR_BACKEND == "s1":
+        return s1_cleanup.model_dir()
     return model_manager.models_dir() / config.GRAMMAR_MODEL_DIR
 
 
 def is_installed():
+    if config.GRAMMAR_BACKEND == "s1":
+        return s1_cleanup.is_installed()
     d = engine_dir()
     return (d / "model.bin").is_file() and (d / "tokenizer.json").is_file()
 
@@ -129,6 +133,8 @@ def download():
     model_manager.download() for the speech model; the UI shows an
     indeterminate progress bar, not a percentage. Raises on failure (empty
     GRAMMAR_HF_REPO, network error, etc.) -- callers must catch."""
+    if config.GRAMMAR_BACKEND == "s1":
+        raise RuntimeError("Not available for download in this trial version.")
     if not config.GRAMMAR_HF_REPO:
         raise RuntimeError("No grammar engine download source is configured.")
     from huggingface_hub import snapshot_download
@@ -182,6 +188,8 @@ def load():
     Returns True when the engine is ready. Call from a background thread at
     startup -- loading takes a moment and must not delay dictation."""
     global _generator, _tokenizer, _speed, _overhead, device
+    if config.GRAMMAR_BACKEND == "s1":
+        return config.ENABLE_GRAMMAR_ENGINE and s1_cleanup.load()
     with _lock:
         if _generator is not None:
             return True
@@ -217,6 +225,7 @@ def load():
 
 def unload():
     global _generator, _tokenizer
+    s1_cleanup.unload()
     with _lock:
         _generator = None
         _tokenizer = None
@@ -714,6 +723,10 @@ def apply(text):
     config.GRAMMAR_MAX_SECONDS."""
     global _speed, last_skip
     last_skip = None
+    if config.GRAMMAR_BACKEND == "s1":
+        if config.ENABLE_GRAMMAR_ENGINE:
+            text, last_skip = s1_cleanup.apply(text)
+        return text
     # The switch is checked here too: a load that finishes just after the
     # user turned Optimize Narration off must not still be used.
     if not text or _generator is None or not config.ENABLE_GRAMMAR_ENGINE:
