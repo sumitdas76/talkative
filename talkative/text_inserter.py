@@ -137,6 +137,7 @@ def copy_only(text):
 
 _MODIFIERS = {"Shift": 0x10, "Ctrl": 0x11, "Alt": 0x12, "LWin": 0x5B, "RWin": 0x5C}
 _NOT_SEEN = "not seen"
+_KEYS_HELD = "keys held"
 
 
 class PasteResult:
@@ -144,9 +145,10 @@ class PasteResult:
     "verified", "retried+verified", "unverifiable" (the control doesn't
     show its text, so the paste couldn't be checked), "changed" (the text
     before the caret changed but not to the pasted tail: treated as
-    typed) or "not seen" (nothing changed after the retry; the text is
-    still on the clipboard). Never holds the
-    text itself."""
+    typed), "not seen" (nothing changed after the retry; the text is
+    still on the clipboard) or "keys held" (nothing was typed because a
+    modifier is down; the user's clipboard is back, call again once it is
+    up). Never holds the text itself."""
 
     def __init__(self, outcome, seconds=0.0, modifiers=(), window=""):
         self.outcome, self.seconds = outcome, seconds
@@ -156,12 +158,16 @@ class PasteResult:
     def not_seen(self):
         return self.outcome == _NOT_SEEN
 
+    @property
+    def keys_held(self):
+        return self.outcome == _KEYS_HELD
+
     def line(self):
         return (f"{self.outcome}, {self.seconds:.2f}s, modifiers down: "
                 f"{','.join(self.modifiers) or 'none'}, window: {self.window or '?'}")
 
 
-def _held_modifiers():
+def held_modifiers():
     """Names of Shift/Ctrl/Alt/Win keys physically down right now."""
     return [n for n, vk in _MODIFIERS.items()
             if paste_target.user32.GetAsyncKeyState(vk) & 0x8000]
@@ -169,17 +175,17 @@ def _held_modifiers():
 
 def _wait_modifiers_up():
     """Wait up to PASTE_MODIFIERS_WAIT for the modifiers to be let go (a
-    Ctrl+V sent with Alt still down is Ctrl+Alt+V), then go ahead anyway.
-    Returns the names that were down at any point."""
+    Ctrl+V sent with Alt still down is Ctrl+Alt+V). Returns (names that
+    were down at any point, all up now?)."""
     seen = []
     end = time.time() + config.PASTE_MODIFIERS_WAIT
     while True:
-        held = _held_modifiers()
+        held = held_modifiers()
         for n in held:
             if n not in seen:
                 seen.append(n)
         if not held or time.time() >= end:
-            return seen
+            return seen, not held
         time.sleep(0.03)
 
 
@@ -244,7 +250,17 @@ def _press_enter():
     _controller.release(Key.enter)
 
 
-def insert_text(text, take_back=0, append_space=None, press_enter=None):
+def _put_back(previous):
+    if previous is None:
+        return
+    try:
+        _restore_clipboard(previous)
+    except Exception:
+        log.warning("Could not restore the clipboard after pasting", exc_info=True)
+
+
+def insert_text(text, take_back=0, append_space=None, press_enter=None,
+                ignore_held=False):
     """Copy text to the clipboard, paste it via simulated Ctrl+V into
     whatever control currently has focus, check that it arrived, then
     restore the user's previous clipboard. Returns a PasteResult. In
@@ -258,6 +274,11 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
     the result is "not seen" (the caller says so; Enter is not pressed).
     A control that doesn't show its text can't be checked: the restore
     delay then grows with the text length.
+    Nothing is sent while a modifier is held (the user already dictating the
+    next one): Ctrl+V would be Ctrl+Alt+V, a Backspace would delete a word
+    or undo, and our Ctrl release would end the recording in progress. The
+    result is then "keys held" and the caller tries again; `ignore_held`
+    pastes regardless.
     `take_back` Backspaces go first (continuation.py: the full stop that
     ended the last dictation, when this one carries on its sentence).
     `append_space` overrides config.APPEND_SPACE (None = use it):
@@ -296,6 +317,16 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
                         "using plain copy", exc_info=True)
             pyperclip.copy(text)
 
+        started = time.time()
+        mods, up = _wait_modifiers_up()
+
+        def held():
+            _put_back(previous)
+            return PasteResult(_KEYS_HELD, time.time() - started, mods, _window_class())
+
+        if not up and not ignore_held:
+            return held()
+
         for _ in range(take_back):
             _controller.press(Key.backspace)
             _controller.release(Key.backspace)
@@ -305,9 +336,14 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
             # and the paste arrives as a plain "v".
             time.sleep(0.08)
 
-        started = time.time()
-        mods = _wait_modifiers_up()
         before = _before_caret()
+        # Reading the caret takes a moment: pressed again meanwhile? (Not
+        # after Backspaces: a second try would delete more.)
+        if (not take_back and not ignore_held and held_modifiers()):
+            more, up = _wait_modifiers_up()
+            mods += [n for n in more if n not in mods]
+            if not up:
+                return held()
         _send_paste()
 
         outcome = "unverifiable"
@@ -317,9 +353,10 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
                 outcome = "verified"
             elif state == "no" and after == before:
                 # Nothing at all arrived: the one retry.
-                for n in _wait_modifiers_up():
-                    if n not in mods:
-                        mods.append(n)
+                more, up = _wait_modifiers_up()
+                mods += [n for n in more if n not in mods]
+                if not up and not take_back and not ignore_held:
+                    return held()
                 _send_paste()
                 state, after = _poll_for(before, text)
                 if state == "seen":
@@ -347,10 +384,5 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None):
             time.sleep(_restore_delay(text))
         else:  # verified, retried+verified, changed
             time.sleep(config.PASTE_SETTLE)
-        if previous is not None:
-            try:
-                _restore_clipboard(previous)
-            except Exception:
-                log.warning("Could not restore the clipboard after pasting",
-                            exc_info=True)
+        _put_back(previous)
         return result
