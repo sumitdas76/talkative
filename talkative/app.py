@@ -1216,7 +1216,7 @@ class TalkativeApp:
                 # through the Worker (its model downloading), rules only.
                 grammar_used_local = self._grammar_uses_local()
                 if grammar_used_local:
-                    text = grammar_engine.apply(text)
+                    text = grammar_engine.apply_first(after_fillers, text)
                 grammar_secs = time.time() - t0
                 after_grammar = text
                 text = finish_sentence(text)

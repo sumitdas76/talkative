@@ -715,6 +715,16 @@ def validate(inp, out, strict=False, language="en"):
             and _hedge_ok(inp, out))
 
 
+def apply_first(spoken, ruled):
+    """What the engine makes of a dictation: S1-mini gets the words before
+    the correction rules, the Qwen model the rules' text."""
+    global last_skip
+    if config.GRAMMAR_BACKEND != "s1" or not config.ENABLE_GRAMMAR_ENGINE:
+        return apply(ruled)
+    out, last_skip = s1_cleanup.apply_first(spoken, ruled)
+    return out
+
+
 def apply(text):
     """Clean `text` through the engine; on any failure or guard rejection
     return it unchanged. Blocking (seconds on CPU) -- call from the

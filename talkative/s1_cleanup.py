@@ -152,7 +152,7 @@ _ONES["thirtieth"] = "30"
 _CUE = re.compile(r"\b(?:no|sorry|i mean|wait|instead|rather|actually|scratch that|make that)\b",
                   re.I)
 _SAME = {"mr": "mister", "mrs": "missus", "dr": "doctor", "vs": "versus", "ok": "okay"}
-_MAY_GO = set("um uh like so well you know actually basically percent rupees dollars hundred "
+_MAY_GO = set("double triple um uh like so well you know actually basically percent rupees dollars hundred "
               "thousand lakh crore million gonna wanna and the a of".split())
 _NOT = re.compile(r"\b(?:not|never|nor|none|nothing|nobody|cannot)\b|n't\b", re.I)
 
@@ -160,6 +160,10 @@ _NOT = re.compile(r"\b(?:not|never|nor|none|nothing|nobody|cannot)\b|n't\b", re.
 def _digits(text):
     """Every digit said or written, in order: "C three B two" and "C3B2"
     are both "32"; "forty two thousand five hundred" is "42500"."""
+    # "double zero" is said twice, before format_numbers sees it.
+    text = re.sub(r"\b(double|triple) (\w+)", lambda m: " ".join(
+        [m[2]] * (2 if m[1].lower() == "double" else 3)) if m[2].lower() in _ONES else m[0],
+        text, flags=re.I)
     text = format_numbers(text)
     text = re.sub(r"[A-Za-z]+", lambda m: _ONES.get(m[0].lower(), m[0]), text)
     return "".join(re.findall(r"\d", re.sub(r"(\d+)\.(\d+)", r"\1\2", text)))
@@ -187,13 +191,15 @@ def check(inp, out):
         if not (corrected and all(c in it for c in do)):
             return f"numbers {di} -> {do}"
     from .grammar_engine import (
-        _STOPWORDS, _answer_ok, _base, _hedge_ok, _no_invented_second_person, _opposites_ok)
+        _STOPWORDS, _VERB_FORMS, _answer_ok, _base, _hedge_ok, _no_invented_second_person, _opposites_ok)
 
     def known(w, others):
         heads = {o.split("'")[0] for o in others}
         stems = {o[:4] for o in others if len(o) >= 4}
         bases = {_base(o) for o in others}
-        return (w in others or w.split("'")[0] in heads or _base(w) in bases
+        return (w in others or w.replace("'", "") in {o.replace("'", "") for o in others}
+                or any(w in g and g & others for g in _VERB_FORMS)
+                or w.split("'")[0] in heads or _base(w) in bases
                 or (len(w) >= 4 and w[:4] in stems))
 
     joined = "".join(a)
@@ -208,9 +214,14 @@ def check(inp, out):
         if len(b) < 0.3 * len(a):
             return "too much removed"
         # What the speaker ended on is what they settled on.
-        tail = [w for w in a if w not in _STOPWORDS][-1:]
-        if tail and not known(tail[0], set(b)):
-            return "ending lost"
+        last = re.findall(r"[a-z']+|\d+", inp.lower())[-1]
+        if last in _ONES or last.isdigit():
+            if di[-1:] != do[-1:]:
+                return "ending lost"
+        else:
+            tail = [w for w in a if w not in _STOPWORDS and w not in _MAY_GO][-1:]
+            if tail and not known(tail[0], set(b)):
+                return "ending lost"
     elif lost or len(set(b)) < 0.6 * len(set(a) - _MAY_GO):
         return f"lost words {lost[:4]}"
     if len(_NOT.findall(out)) < len(_NOT.findall(inp)):
@@ -235,3 +246,21 @@ def apply(text):
         return text, f"failed: {type(exc).__name__}"
     why = check(text, out)
     return (text, f"rejected ({why}): {out}") if why else (out, None)
+
+
+def apply_first(spoken, ruled):
+    """The model gets the text before the correction rules (`spoken`): it
+    follows a change of mind better than they do ("Let's meet on Tuesday,
+    no wait Thursday at..." lost its start to the rules). The rules' text
+    (`ruled`) is used when its version is refused, or when it left a
+    correction standing that the rules would have carried out."""
+    if not loaded():
+        return ruled, None
+    out, why = apply(spoken)
+    if why is None and not (ruled != spoken
+                            and len(_CUE.findall(out)) >= len(_CUE.findall(spoken)) > 0):
+        return out, None
+    if ruled != spoken or why is None:
+        again, why2 = apply(ruled)
+        return again, why or why2
+    return ruled, why
