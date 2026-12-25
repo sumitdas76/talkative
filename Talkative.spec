@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = []
+datas = [('talkative\\data\\hindi', 'talkative/data/hindi')]
 binaries = []
 hiddenimports = ['win32timezone']
 tmp_ret = collect_all('ctranslate2')
