@@ -27,8 +27,8 @@ _FILLERS = {plain(w) for w in "उम्म अम्म अं अँ उह �
 _STUMBLES = {plain(w) for w in "मैं मुझे मेरा मेरी मेरे वो वह ये इस आप तुम हम हमें अगर".split()}
 _SMALL_SHORT = {"otp", "upi", "pin", "gst", "atm", "emi", "sms", "kyc"}
 # Maya writes its full stop as a lone "l".
-# and "reschedule" as "re.schedule".
-_SPLIT_RE = re.compile(r"\b([Rr]e)\.(?=[a-z]{5})")
+# and "reschedule" as "re.schedule" or "re schedule".
+_SPLIT_RE = re.compile(r"\b([Rr]e)(?:\.(?=[a-z]{5})| (?=(?:schedul|submit|start|send|open|design|write|check)))")
 _CAPITAL_DAYS = frozenset("""monday tuesday wednesday thursday friday saturday sunday january february april
 june july august september october november december""".split())
 _STRAY_L = re.compile(r"(?<=\S)\s+l\s*$")
