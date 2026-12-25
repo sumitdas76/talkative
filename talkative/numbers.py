@@ -73,6 +73,7 @@ _KEEP_DIGIT_AFTER = {
     "at", "by", "till", "until", "around", "before", "after", "from", "to",
     "and", "or", "of", "between", "sprint", "batch", "ward", "sector",
     "block", "unit", "tier", "rank", "q", "h", "p",
+    "plot", "terminal", "quantity", "flat", "house", "door",
 }
 # Prepositions that make "three thirty" a time.
 _TIME_BEFORE = {"at", "by", "till", "until", "around", "before", "after",
@@ -84,6 +85,24 @@ _TIME_AFTER = {"on", "today", "tomorrow", "tonight", "this", "sharp",
                "saturday", "sunday"}
 _YEAR_BEFORE = {"in", "since", "by", "year", "of", "until", "till", "from",
                 "before", "after"}
+
+# A small number after one of these is its name, not a count ("page 7").
+# Only when the phrase ends there or goes on as a label would (_label_ends).
+_LABELS = {"page", "plot", "terminal", "platform", "sector", "phase",
+           "chapter", "quantity", "room", "flat", "house", "door"}
+# "gate number three", but not "the number one reason".
+_NUMBERED = {"gate", "platform", "flat", "door", "room", "house", "plot",
+             "page", "question", "item", "invoice", "order", "ward", "shop",
+             "terminal", "counter", "bus"}
+_LABEL_NEXT = {"of", "in", "at", "on", "is", "for", "to", "and", "has", "was",
+               "will", "are", "from", "please", "today", "tomorrow"}
+# "there is room two more can use": room as space, not a room's number.
+_ROOM_AS_SPACE = {"is", "make", "enough", "leave", "more", "much", "some",
+                  "any", "no", "have", "has", "save"}
+# What shows that three spoken digits are one code ("status four zero four").
+_CODE_CUES = {"code", "status", "error", "pin", "otp", "extension", "number"}
+_VERSIONED = {"version", "python", "node", "java", "release", "ubuntu",
+              "android", "ios"}
 
 _TOKEN = re.compile(r"[A-Za-z]+|\d+(?:[.,:]\d+)*|\s+|.", re.UNICODE)
 
@@ -238,7 +257,7 @@ def _span(w, i):
 def format_numbers(text):
     if not text or not re.search(r"[A-Za-z0-9]", text):
         return text
-    w = _Words(_capital_months(text))
+    w = _Words(_financial_year(_capital_months(text)))
     out = []
     i = 0
     toks = w.toks
@@ -272,6 +291,24 @@ def format_numbers(text):
     return _written_forms("".join(out))
 
 
+_UNIT_ALT = "one|two|three|four|five|six|seven|eight|nine"
+_FINANCIAL_YEAR = re.compile(
+    r"\b(?P<lead>(?:financial[ ]year|FY)(?:[ ](?:is|of))?[ ])twenty[ ]twenty[ ]"
+    r"(?P<a>" + _UNIT_ALT + r")[ ]twenty[ -](?P<b>" + _UNIT_ALT + r")\b",
+    re.IGNORECASE)
+
+
+def _financial_year(text):
+    """"financial year is twenty twenty five twenty six" -> "2025-26"."""
+    def fix(m):
+        a = _UNITS[m.group("a").lower()]
+        b = _UNITS[m.group("b").lower()]
+        if b != a + 1:
+            return m.group(0)
+        return f"{m.group('lead')}202{a}-2{b}"
+    return _FINANCIAL_YEAR.sub(fix, text)
+
+
 _AMPM_AHEAD = re.compile(r"\s*([ap])\.?\s?m\b\.?", re.IGNORECASE)
 
 
@@ -283,6 +320,46 @@ def _ampm_after(w, end):
 def _word_after(w, end):
     j = w.next_word(end - 1)
     return (j, w.toks[j]) if j is not None else (None, "")
+
+
+def _is_code(w, i, last):
+    """True when the three digit words from token i to `last` follow "code",
+    "status is" and the like, with no comma between them or before."""
+    toks = w.toks
+    if "," in "".join(toks[i:last + 1]):
+        return False
+    prev = w.prev_word(i)
+    if prev is None:
+        return False
+    low = _lower(toks[prev])
+    if low == "is":
+        before = w.prev_word(prev)
+        low = _lower(toks[before]) if before is not None else ""
+    nj = w.next_word(last)
+    return low in _CODE_CUES and not (nj is not None and _lower(toks[nj]) in _SCALES)
+
+
+def _is_label(w, prev_i, end):
+    """True when the number ending before token `end` names the thing before
+    it: "gate number three", "terminal two is for..."."""
+    toks = w.toks
+    if prev_i is None:
+        return False
+    label = _lower(toks[prev_i])
+    before = w.prev_word(prev_i)
+    before = _lower(toks[before]) if before is not None else ""
+    if label == "number":
+        if before not in _NUMBERED:
+            return False
+    elif label not in _LABELS or (label == "room" and before in _ROOM_AS_SPACE):
+        return False
+    rest = "".join(toks[end:end + 8])
+    if re.match(r"\s*(?:$|[,.;:!?)])", rest):
+        return True
+    if re.match(r"[ ](?-i:[B-H])(?=\s*(?:$|[,.;:!?)]))", rest, re.IGNORECASE):
+        return True  # "flat number five B"
+    nxt = re.match(r"[ ]([A-Za-z]+)", rest)
+    return bool(nxt) and nxt.group(1).lower() in _LABEL_NEXT
 
 
 def _convert_words(w, i, out):
@@ -307,7 +384,7 @@ def _convert_words(w, i, out):
         digits.extend(_DIGIT_WORDS[_lower(toks[j])] * times)
         last = j
         j = w.next_word(j, gap_ok=(" ", "-", ","))
-    if len(digits) >= 4:
+    if len(digits) >= 4 or (len(digits) == 3 and _is_code(w, i, last)):
         out.append("".join(digits))
         return last + 1
     if _lower(toks[i]) in ("oh", "double", "triple"):
@@ -328,6 +405,12 @@ def _convert_words(w, i, out):
     words, ends = _span(w, i)
     if not words:
         return None
+
+    # "three point twelve" left as words: not "three point 12".
+    if prev_low == "point":
+        before = w.prev_word(prev_i)
+        if before is not None and _lower(toks[before]) in _UNITS:
+            return None
 
     # Ordinals: "twenty fifth" -> "25th"; "fifth" alone stays a word unless
     # it's a date ("October fifth", "fifth of October", "the 5th").
@@ -397,6 +480,9 @@ def _convert_words(w, i, out):
             is_ampm = _ampm_after(w, end2)
             if (1 <= value <= 12 and (oh and v2 < 10 or 10 <= v2 <= 59) and not sc2
                     and (prev_low in _TIME_BEFORE or is_ampm
+                         or (prev_low == "for" and re.search(
+                             r"\balarm\b", "".join(toks[max(0, i - 8):i]),
+                             re.IGNORECASE))
                          or _lower(after) in ("o'clock", "oclock")
                          or _lower(after) in _TIME_AFTER)):
                 out.append(f"{value}:{v2:02d}")
@@ -432,6 +518,16 @@ def _convert_words(w, i, out):
         if len(parts) >= 3:
             out.append(".".join(parts))
             return last
+
+    # "python three point twelve": a version, whose second part is a number.
+    if (nxt_low == "point" and nj is not None and not scale_word
+            and prev_low in _VERSIONED):
+        dj = w.next_word(nj)
+        words3, ends3 = _span(w, dj) if dj is not None else ([], [])
+        p3 = _parse_cardinal(words3) if words3 else None
+        if p3 and not p3[2] and 10 <= p3[0] <= 999:
+            out.append(f"{value}.{p3[0]}")
+            return ends3[p3[1] - 1]
 
     # Decimals: "three point five".
     if nxt_low == "point" and nj is not None:
@@ -472,6 +568,9 @@ def _convert_words(w, i, out):
         return end
     if at_start:
         return None
+    if value < 10 and _is_label(w, prev_i, end):
+        out.append(shown)
+        return end
     if value >= 10:
         out.append(shown)
         return end
@@ -604,6 +703,9 @@ _MONTH_RULES = [re.compile(p, re.IGNORECASE) for p in (
     r"\b(?P<m>" + _SAFE_MONTHS + r")\b" + _YEAR_AHEAD,
     r"\b(?:in|for|by|till|until|since|from|of)[ ](?P<m>" + _WORD_MONTHS
     + r"|may)\b" + _YEAR_AHEAD,
+    # "twenty third, march twenty twenty five"
+    r"\b(?:" + _DIGIT_ORDINAL + "|" + _HIGH_ORDINAL + r"),[ ](?P<m>"
+    + _WORD_MONTHS + r")\b" + _YEAR_AHEAD,
 )]
 
 
@@ -749,6 +851,58 @@ def _minus(m):
     return "-" + (str(_SMALL.index(n)) if n in _SMALL else n)
 
 
+# A time the voice model wrote as one number: "at 415 tomorrow".
+_BLOB = r"(?P<h>1[0-2]|[1-9])(?P<m>[0-5][05])"
+_BLOB_AMPM = re.compile(
+    r"\b(?P<lead>(?:at|by|till|until|from|around|before|after)[ ])"
+    r"(?P<h>1[0-2])(?P<m>[0-5]\d)(?=[ ]?[ap]\.?m(?![A-Za-z])"
+    r"(?!\.?[ ](?:road|street|marg|lane)\b))",
+    re.IGNORECASE)
+_BLOB_DAY = re.compile(
+    r"\b(?P<lead>(?:at|by)[ ])" + _BLOB + r"(?=[ ](?:tomorrow|today|tonight|"
+    r"sharp|on[ ](?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))\b)",
+    re.IGNORECASE)
+_BLOB_ALARM = re.compile(
+    r"\b(?P<lead>alarm[ ](?:for|at)[ ])" + _BLOB
+    + r"(?=\s*(?:$|[.!?,])|[ ](?:tomorrow|today|tonight|sharp|please)\b)",
+    re.IGNORECASE)
+_TIMED = re.compile(
+    r"\b(?:meeting|train|flight|bus|lunch|dinner|breakfast|call|alarm|leaves?|"
+    r"departs|arrives|class|interview|appointment|party|function|ceremony)\b",
+    re.IGNORECASE)
+_PRICED = re.compile(
+    r"\b(?:price[ds]?|cost[s]?|fare|rate|score|index|rupees?|dollars?)\b|[$\u20b9]",
+    re.IGNORECASE)
+_OUT_OF_HUNDRED = re.compile(
+    r"\b(?P<lead>\d+(?:\.\d+)?(?:[ ](?:marks|points))?[ ]out[ ]of[ ])hundred\b"
+    r"(?![ ](?:and|thousand|rupees?|dollars?|[a-z]+[ ]notes?)\b)",
+    re.IGNORECASE)
+# "dated the 23rd, March 2025": the comma is the voice model's pause.
+_DATE_COMMA = re.compile(
+    r"\b(?P<lead>(?:dated|on|is|from|by)[ ](?:the[ ])?\d{1,2}(?:st|nd|rd|th)),"
+    r"(?=[ ](?:January|February|March|April|May|June|July|August|September|"
+    r"October|November|December)[ ](?:19|20)\d\d\b)")
+_FLAT_LETTER = re.compile(
+    r"\b(?P<lead>(?:flat|door|house|plot)(?:[ ](?:number|no\.?))?[ ]\d{1,4})[ ]"
+    r"(?=(?-i:[B-H])(?:$|[,.;!?]))", re.IGNORECASE)
+
+
+def _times(text):
+    def clock(m):
+        return f"{m.group('lead')}{m.group('h')}:{m.group('m')}"
+
+    def timed(m):
+        sentence = (re.split(r"[.!?]\s", m.string[: m.start()])[-1]
+                    + re.split(r"[.!?](?:\s|$)", m.string[m.start():])[0])
+        if _TIMED.search(sentence) and not _PRICED.search(sentence):
+            return clock(m)
+        return m.group(0)
+
+    text = _BLOB_AMPM.sub(clock, text)
+    text = _BLOB_ALARM.sub(clock, text)
+    return _BLOB_DAY.sub(timed, text)
+
+
 def _written_forms(text):
     """The written form of what stands around a number: signs, currency
     after digits the voice model wrote, percent, decades, times. Never a
@@ -767,4 +921,7 @@ def _written_forms(text):
     text = _RUPEE_AMOUNT.sub(
         lambda m: "\u20b9" + _indian_group(int(m.group(1).replace(",", ""))), text)
     text = _GLUED.sub(" ", text)
-    return _AMPM.sub(_ampm, text)
+    text = _OUT_OF_HUNDRED.sub(r"\g<lead>100", text)
+    text = _FLAT_LETTER.sub(r"\g<lead>", text)
+    text = _DATE_COMMA.sub(r"\g<lead>", text)
+    return _AMPM.sub(_ampm, _times(text))

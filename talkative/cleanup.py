@@ -178,10 +178,57 @@ _SHORT_FORM = re.compile(
     re.IGNORECASE)
 
 
+# Letters read out one by one: "h d f c" -> "HDFC". Three to six, all in
+# one case; "a" and "I" at the edge are words.
+_LETTER_RUN = re.compile(
+    r"(?<![\w'.\-/\\@#])[A-Za-z](?: [A-Za-z]){2,}(?![\w'\-/\\@]|\.\w)")
+# Where separate letters are what was meant.
+_LETTERS_MEANT = re.compile(
+    r"\b(?:sizes?|letters?|spell(?:ed|t|ing)?|options?|grades?|points?|answers?|"
+    r"vitamins?|variables?|columns?|keys?|press|type|triangle|angle)\b",
+    re.IGNORECASE)
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+
+
+def _join_letters(m):
+    sentence = re.split(r"[.!?]\s", m.string[: m.start()])[-1]
+    if _LETTERS_MEANT.search(sentence):
+        return m.group(0)
+    letters = m.group(0).split(" ")
+    lead = []
+    rest = m.string[m.end():]
+    # "a s b i counter", "I h d f c": the first one is a word.
+    if letters[0] in ("a", "I") or (letters[0] == "A" and letters[1].islower()):
+        lead, letters = letters[:1], letters[1:]
+    if len(letters) < 3 or len(letters) > 6:
+        return m.group(0)
+    if not (all(c.islower() for c in letters) or all(c.isupper() for c in letters)):
+        return m.group(0)
+    # "b c I think", "s b i a lot": can't tell where the letters end.
+    if letters[0].islower() and (re.match(r" I\b", rest) or (
+            letters[-1] == "a" and re.match(r" [a-z]", rest))):
+        return m.group(0)
+    word = "".join(letters)
+    if word.lower() in _ALPHABET or len(set(word.lower())) == 1:
+        return m.group(0)  # "a b c", "x y z", "x x x"
+    return " ".join(lead + [word.upper()])
+
+
+# A stumble no sentence means. Lower case only ("The The" is a band).
+_THE_THE = re.compile(r"(?<![\w'\-])the the(?![\w'\-])")
+# Only where a sentence or clause opens: "part I I think" keeps both.
+_I_I = re.compile(
+    r"(?:^|(?<=[.!?,] )|(?<=and )|(?<=but )|(?<=so )|(?<=that )|(?<=then ))I I"
+    r"(?= (?:think|am|was|will|would|have|had|need|want|can|could|just|don't|"
+    r"didn't|can't)\b)")
+
+
 def fix_written_forms(text):
-    """"to morrow" -> "tomorrow", "kyc" -> "KYC"."""
+    """"to morrow" -> "tomorrow", "kyc" -> "KYC", "g s t" -> "GST"."""
     if not text:
         return text
+    text = _THE_THE.sub("the", _I_I.sub("I", text))
+    text = _LETTER_RUN.sub(_join_letters, text)
     text = _TO_MORROW.sub(r"\1omorrow", text)
 
     def join(m):
