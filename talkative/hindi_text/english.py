@@ -4,7 +4,7 @@ words with two readings (पेन: pen or pain), names, and loanwords.
 """
 # ruff: noqa: SIM905  (word lists read better as one string)
 
-from . import lexicon
+from . import forms, lexicon, sounds
 from .numbers import SMALL
 from .roman import plain
 from .tokens import merge, phrase_at
@@ -20,7 +20,7 @@ _STRONG = _table("""
 व्हाट=what वॉट=what दिस=this डोंट=don't डोन्ट=don't हैव=have हैज़=has वाज़=was वर=were यॉर=your युअर=your
 वी=we शी=she दे=they थिंक=think प्लीज़=please थैंक=thank थैंक्स=thanks सॉरी=sorry गुड=good सी=see
 टुमॉरो=tomorrow लेट्स=let's दैट्स=that's इट्स=it's आई'म=I'm आइम=I'm फ़ॉर=for विथ=with फ्रॉम=from
-नो=no यस=yes सो=so मच=much हाउ=how व्हेन=when वेयर=where व्हाई=why हू=who एक्चुअली=actually
+नो=no इफ=if इनटू=into इन्टू=into ऑल=all यस=yes सो=so मच=much हाउ=how व्हेन=when वेयर=where व्हाई=why हू=who एक्चुअली=actually
 """)
 _STRONG.pop(plain("दे"))  # "give" in Hindi
 _MAY_I = (plain("मे"), plain("आई"))
@@ -30,7 +30,7 @@ _WEAK = _table("""
 कनेक्ट=connect लंच=lunch स्टेटस=status वर्किंग=working नाइस=nice डे=day ओके=okay डन=done मॉर्निंग=morning
 सर=sir वरी=worry प्रॉब्लम=problem चेक=check कन्फ़र्म=confirm ग्रेट=great रिलैक्स=relax श्योर=sure
 पोस्टपोन्ड=postponed मंडे=Monday सिस्टर=sister हैप्पी=happy बर्थडे=birthday मैन=man मैच=match
-फ़ाइल=file टुडे=today टाइम=time लेट=late ऑफिस=office एम=am वेरी=very नाउ=now दैट=that वेल=well गो=go
+फ़ाइल=file टुडे=today टाइम=time लेट=late ऑफिस=office एम=am वेरी=very नाउ=now बट=but मोर=more डू=do दैट=that वेल=well गो=go
 """)
 _BYE, _BY = plain("बाय"), {plain(w) for w in "द".split()}
 _NUMBER_EN = _table("वन=one टू=two थ्री=three फ़ोर=four फाइव=five फ़ाइव=five सिक्स=six सेवन=seven एट=eight "
@@ -67,6 +67,11 @@ def phrases(words):
                     value = "by" if after in _BY or after in _NUMBER_EN else "bye"
                 if value in _FIGURE and k and run[k - 1].p == _BYE:
                     value = _FIGURE[value]
+                if w.p == plain("नो") and k and (run[k - 1].p == plain("यू") or (
+                        run[k - 1].p == plain("मी") and k > 1 and run[k - 2].p == plain("लेट"))):
+                    value = "know"  # "you know", "let me know"
+                elif w.p == plain("लेट") and k + 1 < len(run) and run[k + 1].p == plain("मी"):
+                    value = "let"
                 w.latin, w.kind = value, "english"
         i = max(end, i + 1)
 
@@ -77,7 +82,12 @@ def _fixed(word, latin=None, every=None, roman=None):
 
 # (spoken words, one written form per word: ("latin" | "every" | "hindi", text))
 _PHRASES = (
+    ("टू व्हीलर", (("latin", "two"), ("latin", "wheeler"))),
+    ("थ्री व्हीलर", (("latin", "three"), ("latin", "wheeler"))),
+    ("फोर व्हीलर", (("latin", "four"), ("latin", "wheeler"))),
     ("पैन कार्ड", (("every", "PAN"), ("latin", "card"))),
+    ("व्हाट इस द", (("latin", "what"), ("latin", "is"), ("latin", "the"))),
+    ("वॉट इस द", (("latin", "what"), ("latin", "is"), ("latin", "the"))),
     ("पिन कोड", (("every", "PIN"), ("latin", "code"))),
     ("वन वे", (("latin", "one"), ("latin", "way"))),
     ("गूगल मैप", (("roman", "Google"), ("roman", "Map"))),
@@ -98,10 +108,10 @@ _BEFORE_NAME = (("जे के", "टायर", "JK"), ("के के", "म�
 def fixed_phrases(words):
     i = 0
     while i < len(words):
-        for spoken, forms in _PHRASES:
+        for spoken, written in _PHRASES:
             parts = tuple(plain(x) for x in spoken.split())
             if phrase_at(words, i, len(parts)) == parts:
-                for k, (how, text) in enumerate(forms):
+                for k, (how, text) in enumerate(written):
                     if not words[i + k].done:
                         _fixed(words[i + k], **{how: text})
         for spoken, how, text in _JOINED:
@@ -119,6 +129,8 @@ def _set(text):
     return {plain(w) for w in text.split()}
 
 
+_OWNER = _set("मेरे तेरे तुम्हारे हमारे आपके उसके उनके इसके किसी के अपने")
+_CONTROL = _set("नहीं न कर करना करो करें करने करके करता करती हो होता होती रखो रखना रखें")
 _RIDE_BEFORE = _set("स्कूल")
 _RIDE_AFTER = _set("स्टॉप स्टैंड स्टेशन अड्डा कंडक्टर ड्राइवर पकड़ पकड़ी पकड़नी पकड़ो छूट मिस")
 _CELL_ABOUT = _set("रिमोट बैटरी घड़ी टॉर्च")
@@ -143,8 +155,11 @@ def two_readings(words):
         after = words[i + 1].p if i + 1 < len(words) else ""
         after2 = words[i + 2].p if i + 2 < len(words) else ""
         if p == plain("बस"):
-            ride = before in _RIDE_BEFORE or after in _RIDE_AFTER or (
-                after == plain("से") and after2[:1] in ("आ", "ज"))
+            # "मेरे बस में नहीं", "बस में करना" are about control
+            power = before in _OWNER
+            ride = before in _RIDE_BEFORE or after in _RIDE_AFTER or (not power and (
+                (after == plain("से") and after2[:1] in ("आ", "ज"))
+                or (after == plain("में") and after2 not in _CONTROL)))
             _fixed(w, latin="bus" if ride else None)
         elif p == plain("पेन"):
             pain = before == plain("में") or after in _set("किलर")
@@ -154,7 +169,8 @@ def two_readings(words):
             _fixed(w, latin="cell" if cell else "sale")
         elif p == plain("मेल"):
             harmony = after in _MEL_AFTER or (before == plain("का") and i > 1
-                                              and words[i - 2].p in _set("सब दोनों"))
+                                              and words[i - 2].p in _set("सब दोनों")) or (
+                after == plain("से") and after2 in _MEL_AFTER | _set("रहना रहो रहें"))
             _fixed(w, latin=None if harmony else "mail")
         elif p == plain("बिल"):
             _fixed(w, latin=None if all_words & _HOLE_ABOUT else "bill")
@@ -220,6 +236,96 @@ def loans(words):
     for w in words:
         if not (w.done or w.locked):
             w.latin = lexicon.loan(w.dev)
+
+
+def _sure(word, found):
+    """Sounds English whoever says it: ॉ is only written for English, and a
+    long word whose every vowel fits is no accident."""
+    return chr(0x949) in word.dev or (found[3] > 2 and found[0] == 0)
+
+
+# "टू" and "द" after these, and "इस" before them, are English.
+_TO_AFTER = _set("equal equivalent going come coming trying supposed want have has need up according due back")
+_IS_BEFORE = _set("equal equivalent")
+
+
+def _is_english(word):
+    if word.latin is not None:
+        return word.latin.isascii()
+    return word.dev.isascii() and word.dev.isalpha() or word.p in _NUMBER_EN
+
+
+def by_sound(words):
+    """Words the loan list doesn't have, found by how they sound. A short or
+    loosely fitting one needs an English word beside it."""
+    found = {}
+    for i, w in enumerate(words):
+        # letter names ("आर सी सी") are spelling, not words
+        if w.done or w.locked or lexicon.is_protected(w.dev) or w.p in sounds.hindi_words() or w.p in forms._LETTERS or w.dev in lexicon._UNSURE:
+            continue
+        match = sounds.matches(w.dev)
+        if match and w.p in _STRONG:  # "वॉट" is "what", not "watt"
+            match = (match[0], match[1], _STRONG[w.p], match[3])
+        if match:
+            found[i] = match
+    sure = {i for i, m in found.items() if _sure(words[i], m)}
+    for i in sure:
+        words[i].latin = found[i][2]
+    # English spreads from word to word
+    changed = True
+    while changed:
+        changed = False
+        for i, match in found.items():
+            if words[i].latin is None and any(
+                    0 <= k < len(words) and _is_english(words[k]) and phrase_at(words, min(i, k), abs(i - k) + 1)
+                    for k in (i - 2, i - 1, i + 1, i + 2)):
+                words[i].latin = match[2]
+                changed = True
+    for i in range(1, len(words) - 1):
+        w = words[i]
+        if (w.p in _BETWEEN and not (w.done or w.locked) and phrase_at(words, i - 1, 3)
+                and _is_english(words[i - 1]) and _is_english(words[i + 1])):
+            w.latin = _BETWEEN[w.p]
+    _numbers_in_english(words)
+    for i in range(len(words) - 1):
+        a, b = words[i], words[i + 1]
+        if a.p == plain("इस") and b.latin in _IS_BEFORE and phrase_at(words, i, 2):
+            a.latin = "is"
+        if b.p == plain("टू") and not b.done and a.latin in _TO_AFTER and phrase_at(words, i, 2):
+            b.latin = "to"
+
+
+def _numbers_in_english(words):
+    """"वन" left as a word beside English is "one" (not van, the forest)."""
+    for i, w in enumerate(words):
+        if w.done or w.locked or w.p not in _NUMBER_EN:
+            continue
+        after = words[i + 1] if i + 1 < len(words) else None
+        sides = [i - 1, i + 1]
+        if after and after.p in _ARTICLE:
+            sides.append(i + 2)
+        near = [k for k in sides if 0 <= k < len(words) and phrase_at(words, min(i, k), abs(i - k) + 1)
+                and words[k].latin is not None and words[k].latin.isascii()]
+        if not near:
+            continue
+        value = _NUMBER_EN[w.p]
+        before = words[i - 1] if i and phrase_at(words, i - 1, 2) else None
+        if value == "two" and before and before.p == plain("इन"):
+            before.latin, value = "in", "to"
+        elif value == "two" and before and before.latin in _TO_AFTER:
+            value = "to"
+        elif value == "two" and after and after.p in _ARTICLE:
+            value, after.latin = "to", "the"
+        elif value == "four" and after and after.latin in ("you", "me", "your", "the"):
+            value = "for"
+        w.latin = value
+        if value == "one" and after and after.latin == "of" and i + 2 < len(words) and words[i + 2].p in _ARTICLE:
+            words[i + 2].latin = "the"
+
+
+_ARTICLE = _set("द दी")
+# Hindi words too (मोर, a peacock): English only with English on both sides.
+_BETWEEN = _table("डू=do मोर=more बट=but")
 
 
 def number_word(p):

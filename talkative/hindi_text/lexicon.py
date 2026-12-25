@@ -49,7 +49,7 @@ _OWN = {loan_key(k): v for k, v in (item.split("=") for item in """
 गेट=gate लास्ट=last कैब=cab बुक=book हैंग=hang टिफ़िन=tiffin एग्ज़ाम=exam एग्जाम=exam फ़ीस=fees फीस=fees
 टायर=tyre हैप्पी=happy रिज़ल्ट=result रिजल्ट=result रिफ़ंड=refund रिफंड=refund पार्किंग=parking
 बुकिंग=booking फ़्लाइट=flight लीव=leave फार्म=farm क्रिएटर=creator ट्वेंटी=twenty थर्टी=thirty अपॉर्चुनिटी=opportunity ऑर्गेनिक=organic
-टेलीविज़न=television गोल्स=goals
+टेलीविज़न=television गोल्स=goals कोविन=CoWIN डे=day
 """.split())}
 
 

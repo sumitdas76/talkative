@@ -12,7 +12,7 @@ stays as spoken.
 import re
 import unicodedata
 
-from . import english, forms, numbers, punctuate, roman, tokens
+from . import english, forms, numbers, numbers_en, punctuate, roman, tokens
 from .roman import plain
 from .script import to_devanagari
 
@@ -80,13 +80,23 @@ def _written(w, style):
 
 def _capital(text):
     # "e-rickshaw", and a short form the model itself wrote small ("otp")
-    if text == "mAh":
+    # "iPhone", "mAh", "eBay" keep their own capitals
+    if text[:1].islower() and any(c.isupper() for c in text[1:]):
         return text
     if text.lower() in _SMALL_SHORT:
         return text.upper()
     if text[:1].islower() and not text.startswith("e-") and text.split("-")[0].isascii():
         return text[0].upper() + text[1:]
     return text
+
+
+def _english_only(text):
+    """A dictation with no Hindi in it: only its spoken numbers change."""
+    words = tokens.split(text)
+    numbers_en.format_english(words)
+    if not any(w.every is not None for w in words):
+        return text
+    return " ".join(w.pre + (w.dev if w.every is None else w.every) + w.post for w in words)
 
 
 def convert(text, style="devanagari"):
@@ -98,7 +108,7 @@ def convert(text, style="devanagari"):
         return "\n".join(convert(line, style) for line in text.split("\n"))
     text = to_devanagari(unicodedata.normalize("NFC", text)).strip()
     if not _DEVANAGARI.search(text):
-        return text
+        return _english_only(text)
     words = tokens.split(_STRAY_L.sub("", text))
     if not words:
         return text
@@ -107,6 +117,7 @@ def convert(text, style="devanagari"):
     _leftovers(words)
     english.fixed_phrases(words)
     forms.join_short_forms(words)
+    numbers_en.format_english(words)
     numbers.format_numbers(words)
     forms.address_letters(words)
     english.names(words)
@@ -114,6 +125,7 @@ def convert(text, style="devanagari"):
     english.two_readings(words)
     english.compounds(words)
     english.loans(words)
+    english.by_sound(words)
     punctuate.commas(words)
 
     out = []

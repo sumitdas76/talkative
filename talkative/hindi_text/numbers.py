@@ -165,8 +165,13 @@ _EN_DIGITS = _words("वन टू थ्री फोर फ़ोर फाइ
 _NUMBERISH = set(SMALL) | set(SCALES) | set(_WHOLE_FRACTION) | set(_PART_FRACTION) | set(_REPEAT)
 
 _PERCENT = _words("percent परसेंट परसेन्ट पर्सेंट प्रतिशत फ़ीसदी")
-_MONEY = _words("रुपये रुपए रुपया रूपये रूपए रुपयों")
+_MONEY = _words("रुपये रुपए रुपया रूपये रूपए रूपया रुपयों रुपैए रुपैये रुपैया रुपिए रुपिये रुपियाँ रुपईया")
 _BAJE = _words("बजे")
+# "साढ़े पाँच बचे", "शाम पाँच बचे": a model's "बजे". "पाँच बचे हैं" (five are
+# left) has neither.
+_BACHE = plain("बचे")
+_CLOCK = _words("साढ़े सवा पौने")
+_DAYPART = _words("सुबह शाम रात दोपहर")
 _BAJKAR = _words("बजकर")
 _MINUTE = _words("मिनट")
 MONTHS = _words("जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर सितम्बर अक्टूबर अक्तूबर नवंबर नवम्बर "
@@ -283,6 +288,9 @@ def _convert(words, start, end):
     value, scales, last = number
     fraction = any(p in _WHOLE_FRACTION or p in _PART_FRACTION for p in ps)
 
+    if after == _BACHE and not scales and 1 <= value < 25 and (ps[0] in _CLOCK or (
+            before in _DAYPART and joined(words[start - 1], words[start]))):
+        words[end].dev, after = "बजे", plain("बजे")
     if after in _BAJE and not scales and 1 <= value < 25:
         hour = int(value)
         minutes = int((value - hour) * 60)

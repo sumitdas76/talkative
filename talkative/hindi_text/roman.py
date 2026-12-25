@@ -36,7 +36,7 @@ COMMON = _pairs("""
 सौ=sau हज़ार=hazaar लाख=lakh करोड़=crore शून्य=shunya ढाई=dhai डेढ़=dedh सवा=sawa साढ़े=saadhe पौने=paune
 कर=kar करो=karo करना=karna दे=de ले=le जा=ja आ=aa आऊँ=aaun
 कल=kal आज=aaj घर=ghar काम=kaam बहुत=bahut अच्छा=accha अच्छी=acchi थोड़ा=thoda देर=der खाना=khana खाने=khane
-हाँ=haan बस=bas चीज़=cheez रुपये=rupaye रुपया=rupaya
+हाँ=haan बस=bas चीज़=cheez रुपये=rupaye रुपया=rupaya रुपए=rupaye रूपये=rupaye रूपए=rupaye रूपया=rupaya रुपैए=rupaye रुपैये=rupaye रुपिए=rupaye रुपिये=rupaye रुपियाँ=rupaye रुपैया=rupaya रुपईया=rupaya
 भाई=bhai आई=aayi आईं=aayin चाय=chai दोनों=dono अरे=arre माँ=maa गाँव=gaon पाँव=paon
 पापा=papa मामा=mama दादा=dada चाचा=chacha दादी=dadi दीदी=didi
 खाली=khali चालू=chalu साड़ी=saree अलमारी=almari दरवाज़ा=darwaza दरवाज़े=darwaze शायद=shayad वापस=wapas
@@ -62,7 +62,7 @@ COMMON = _pairs("""
 नफ़रत=nafrat तारीफ़=tareef मुफ़्त=muft हफ़्ता=hafta इज़्ज़त=izzat ज़िम्मेदारी=zimmedari ज़बरदस्त=zabardast
 ज़िद=zid ज़ोर=zor ज़हर=zahar ज़माना=zamana बुज़ुर्ग=buzurg गुज़ारा=guzaara मेज़=mez तेज़=tez जहाज़=jahaaz
 मंज़िल=manzil नज़दीक=nazdeek अंदाज़=andaaz मज़ेदार=mazedaar दर्ज़ी=darzi मज़ा=maza ज़रिए=zariye
-फ़ुरसत=fursat पूँछ=poonch
+फ़ुरसत=fursat पूँछ=poonch दूँ=doon
 """)
 
 _CONS = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहळ",

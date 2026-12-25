@@ -77,3 +77,13 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+3. english_sounds.json and english_sounds_hindi.txt
+english_sounds.json lists common English words by their sounds. It is built by us from the
+CMU Pronouncing Dictionary (licence above), restricted to the words most frequent in
+wordfreq's English list and found in the SCOWL based word list in talkative/wordlist.py.
+english_sounds_hindi.txt is a hand checked list of Hindi words taken from matches against
+wordfreq's Hindi list. Because both rest on wordfreq data (see above for its sources), these
+two files are licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+No warranty.
+

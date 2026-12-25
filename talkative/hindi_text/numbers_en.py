@@ -1,0 +1,320 @@
+"""
+English number words spoken inside Hindi ("थ्री पॉइंट फोर परसेंट", "two point
+045"), in either script. Digits only when the words make one clear number: a
+decimal with "point", a percent, money, a measure, or ten or more of a
+counted thing. Anything else ("two five times", "वन ऑफ़ दी", "x टू द पावर टू")
+stays as spoken; a wrong number is the worst failure.
+"""
+
+from . import numbers
+from .roman import plain
+from .tokens import joined
+
+
+def _values(names, devanagari):
+    out = {}
+    for value, spellings in zip(names.split(), devanagari.split("|")):
+        name, n = value.split("=")
+        out[name] = int(n)
+        for spelling in spellings.split():
+            out[plain(spelling)] = int(n)
+    return out
+
+
+_EN = _values(
+    "zero=0 one=1 two=2 three=3 four=4 five=5 six=6 seven=7 eight=8 nine=9 ten=10 eleven=11 twelve=12 "
+    "thirteen=13 fourteen=14 fifteen=15 sixteen=16 seventeen=17 eighteen=18 nineteen=19 twenty=20 thirty=30 "
+    "forty=40 fifty=50 sixty=60 seventy=70 eighty=80 ninety=90",
+    "ज़ीरो जीरो|वन|टू|थ्री|फोर फ़ोर|फाइव फ़ाइव|सिक्स|सेवन सेवेन|एट ऐट एइट|नाइन|टेन|इलेवन|ट्वेल्व ट्वेल्थ़|थर्टीन|"
+    "फोर्टीन फ़ोर्टीन|फिफ्टीन फ़िफ़्टीन|सिक्सटीन|सेवनटीन|एटीन|नाइनटीन|ट्वेंटी ट्वेन्टी|थर्टी|फोर्टी फ़ोर्टी|"
+    "फिफ्टी फ़िफ़्टी|सिक्सटी|सेवेंटी सेवनटी|एटी ऐटी|नाइंटी नाइनटी")
+_SCALES = {plain(k): v for k, v in (("hundred", 100), ("हंड्रेड", 100), ("thousand", 1000), ("थाउजेंड", 1000),
+                                     ("थाउजैंड", 1000))}
+
+
+def _set(text):
+    return {plain(w) for w in text.split()}
+
+
+_POINT = _set("point पॉइंट पोइंट प्वाइंट पॉईंट")
+_AND = _set("and एंड")
+# "to" and "for" sound like numbers: after these they are not.
+_BEFORE_TO = _set("equal equals equivalent इक्वल इक्विवालेंट इक्विवालेन इक्विवेलेंट अप up convert कन्वर्ट into इनटू "
+                  "इन्टू going गोइंग rounded round")
+_HOMOPHONES = _set("टू फोर")
+# Counted things: digits from ten up.
+_COUNTED = _set("month months year years day days week weeks hour hours minute minutes second seconds people "
+                "मंथ मंथ्स ईयर ईयर्स इयर इयर्स डे डेज़ वीक वीक्स आवर्स मिनट मिनट्स सेकंड सेकंड्स पीपल "
+                "महीने महीना साल दिन हफ़्ते घंटे लोग")
+# "point ... one year" may be "point ..., in one year" with the "in" lost, and
+# the same for "two years": such a number stays in words.
+_TIMED = _COUNTED | _set("times बार टाइम्स ईयर्स")
+# After a singular (or a Hindi noun, which doesn't say), "twenty one" may be
+# "twenty" and "one year".
+_SINGULAR = _set("year month day week hour minute second ईयर इयर मंथ डे वीक आवर")
+_HINDI_UNIT = _set("साल महीने महीना दिन हफ़्ते घंटे लोग बार")
+_FOR = plain("फॉर")
+_JOB = _set("job जॉब duty ड्यूटी shift शिफ्ट office ऑफिस ऑफ़िस")
+_PHONE = _set("आईफोन iphone iPhone आईपैड ipad iPad")
+_MODEL = {plain(k): v for k, v in (("प्रो", "Pro"), ("मैक्स", "Max"), ("प्लस", "Plus"), ("मिनी", "mini"))}
+_MONEY = numbers._MONEY | _set("rupees rupee रूपीज़ रुपीज़ डॉलर डॉलर्स dollars dollar")
+
+
+def _kind(word):
+    """"en", "hi", "digits" or "scale" for a word that can be part of a number."""
+    if word.every is not None:
+        return None
+    if word.dev.isascii() and word.dev.isdigit():
+        return "digits"
+    p = word.p.lower()
+    if p in _EN:
+        return "en"
+    if p in _SCALES:
+        return "scale"
+    if word.p in numbers.SMALL:
+        return "hi"
+    return None
+
+
+def _whole(ps):
+    """The number the English words `ps` make, else None. "two five" and
+    "nineteen ninety" are two numbers."""
+    total = i = 0
+    n = len(ps)
+    thousands = False
+    while i < n:
+        chunk = 0
+        if i + 1 < n and _EN.get(ps[i], 0) in range(1, 10) and _SCALES.get(ps[i + 1]) == 100:
+            chunk, i = _EN[ps[i]] * 100, i + 2
+            if i + 1 < n and ps[i] in _AND:
+                i += 1
+        if i < n and ps[i] in _EN:
+            value = _EN[ps[i]]
+            if not value and n > 1:
+                return None
+            chunk, i = chunk + value, i + 1
+            if value >= 20 and i < n and _EN.get(ps[i], 0) in range(1, 10):
+                chunk, i = chunk + _EN[ps[i]], i + 1
+        elif not chunk:
+            return None
+        if i < n and _SCALES.get(ps[i]) == 1000 and not thousands and chunk:
+            total, chunk, i, thousands = chunk * 1000, 0, i + 1, True
+        elif i != n:
+            return None
+        total += chunk
+    return total if n else None
+
+
+def _number(words):
+    """An integer from a run of number words (one language), else None."""
+    if len(words) == 1:
+        kind = _kind(words[0])
+        if kind == "digits":
+            return int(words[0].dev)
+        if kind == "hi":
+            return numbers.SMALL[words[0].p]
+    return _whole([w.p.lower() for w in words])
+
+
+def _run(words, i):
+    """End of the run of number words that starts at i."""
+    end = i
+    while end < len(words) and (end == i or joined(words[end - 1], words[end])):
+        if _kind(words[end]) or (end > i and words[end].p.lower() in _AND and _SCALES.get(words[end - 1].p.lower())):
+            end += 1
+        else:
+            break
+    return end
+
+
+def _after(words, end):
+    """The word after position end-1 if no punctuation stands between."""
+    if 0 < end < len(words) and joined(words[end - 1], words[end]):
+        return words[end].p.lower()
+    return ""
+
+
+# A decimal followed by this may have lost its last digit, a "four" the
+# model wrote as "for".
+_CUT_SHORT = _set("फॉर")
+
+
+def _digit_next(words, end):
+    """True when the word after words[end] is one more digit."""
+    if end + 1 >= len(words) or not joined(words[end], words[end + 1]):
+        return False
+    after = words[end + 1]
+    kind = _kind(after)
+    if kind == "digits":
+        return True
+    if kind == "hi":
+        return numbers.SMALL[after.p] < 10
+    return kind == "en" and _EN[after.p.lower()] < 10
+
+
+def _decimals(words, i):
+    """(digits after the point, end) read digit by digit from i, or None."""
+    end = i
+    digits, tens = "", False
+    while end < len(words) and joined(words[end - 1], words[end]):
+        word = words[end]
+        kind = _kind(word)
+        if word.p == _FOR and digits and _digit_next(words, end):
+            digits, end = digits + "4", end + 1  # "zero for nine": four
+            continue
+        if kind == "digits":
+            digits += word.dev
+        elif kind in ("en", "hi"):
+            value = numbers.SMALL[word.p] if kind == "hi" else _EN[word.p.lower()]
+            # "five टू eight percent" may be a range: "to" is the digit after a
+            # zero, or with two digits before it and one after; "for" unless
+            # the number just stops there
+            if word.p in _HOMOPHONES and digits and digits[-1] != "0":
+                four = value == 4 and (_digit_next(words, end) or _after(words, end + 1) in numbers._PERCENT)
+                if not (four or (value == 2 and len(digits) > 1 and _digit_next(words, end))):
+                    return None
+            if value < 10:
+                digits += str(value)
+            elif not digits and value < 100:  # "point twenty five"
+                tens = True
+                if value >= 20 and _EN.get(_after(words, end + 1), 0) in range(1, 10):
+                    value, end = value + _EN[_after(words, end + 1)], end + 1
+                digits = str(value)
+                end += 1
+                break
+            else:
+                return None
+        else:
+            break
+        end += 1
+    if not digits:
+        return None
+    # a second "point", or more numbers after "twenty five": not one number
+    after = _after(words, end)
+    last = words[end - 1]
+    if after in _TIMED and _kind(last) in ("en", "hi"):
+        one = (numbers.SMALL.get(last.p) or _EN.get(last.p.lower())) == 1
+        if one or len(digits) > 1:
+            return None
+    if after in _POINT or after in _CUT_SHORT or (tens and end < len(words) and joined(words[end - 1], words[end])
+                                        and _kind(words[end])):
+        return None
+    return digits, end
+
+
+def _write(words, start, end, text):
+    numbers._replace(words, start, end, text)
+    return start + 1
+
+
+def _decimal_at(words, i):
+    """words[i] is "point". Rewrites the decimal around it; returns where to
+    carry on, or None when nothing was done."""
+    found = _decimals(words, i + 1)
+    if not found:
+        return None
+    digits, end = found
+    start = i
+    while start and joined(words[start - 1], words[start]) and _kind(words[start - 1]):
+        start -= 1
+    if start < i - 1 and words[start].p in _HOMOPHONES and start and words[start - 1].p.lower() in _BEFORE_TO:
+        start += 1
+    percent = _after(words, end) in numbers._PERCENT
+    if start < i:
+        whole = _number(words[start:i])
+        if whole is None:
+            return None
+        english = any(_kind(w) in ("en", "digits") for w in words[start:end]) or words[i].p.lower() == "point"
+        if not english:
+            return None  # all Hindi: the Hindi rules do it
+    else:
+        # no whole part: only when it can't be "the point is, one ..."
+        written = _kind(words[i + 1])
+        leading = (written == "digits" and len(words[i + 1].dev) > 1 and words[i + 1].dev[0] == "0") or (
+            written == "en" and _EN[words[i + 1].p.lower()] == 0 and len(digits) > 1)
+        # not "point six percent": a lost "eight" would make it 0.6%
+        if not leading:
+            return None
+        whole = 0
+    text = f"{whole}.{digits}"
+    if percent:
+        return _write(words, start, end + 1, text + "%")
+    return _write(words, start, end, text)
+
+
+def _split_count(words, start, end, after):
+    """"twenty one year": maybe two numbers."""
+    last = words[end - 1]
+    if end - start < 2 or _kind(last) not in ("en", "hi"):
+        return False
+    value = numbers.SMALL.get(last.p) if _kind(last) == "hi" else _EN[last.p.lower()]
+    return 0 < value < 10 and (after in _SINGULAR or (value == 1 and after in _HINDI_UNIT))
+
+
+def _office_hours(words):
+    """"नाइन टू फाइव जॉब": 9 to 5."""
+    for i in range(len(words) - 3):
+        a, to, b, job = words[i:i + 4]
+        if (to.p == plain("टू") or to.dev.lower() == "to") and job.p.lower() in _JOB and all(
+                _kind(w) in ("en", "digits") for w in (a, b)) and all(joined(words[k], words[k + 1]) for k in range(i, i + 3)):
+            first, second = _number([a]), _number([b])
+            if first and second and first <= 12 and second <= 12:
+                a.every, b.every, to.latin = str(first), str(second), "to"
+                a.locked = b.locked = to.locked = True
+
+
+def _phone_models(words):
+    """"आईफोन सिक्सटीन प्रो मैक्स": iPhone 16 Pro Max."""
+    i = 0
+    while i < len(words) - 1:
+        if words[i].p in _PHONE or words[i].dev.lower() == "iphone":
+            start = i + 1
+            end = _run(words, start)
+            value = _number(words[start:end]) if end > start and joined(words[i], words[start]) else None
+            if value and value < 30:
+                _write(words, start, end, str(value))
+                k = start + 1
+                while k < len(words) and words[k].p in _MODEL and joined(words[k - 1], words[k]):
+                    words[k].latin, words[k].locked = _MODEL[words[k].p], True
+                    k += 1
+        i += 1
+
+
+def format_english(words):
+    _office_hours(words)
+    _phone_models(words)
+    i = 0
+    while i < len(words):
+        if words[i].p.lower() in _POINT and not words[i].done:
+            done = _decimal_at(words, i)
+            if done is not None:
+                i = done
+                continue
+        i += 1
+    i = 0
+    while i < len(words):
+        if _kind(words[i]) not in ("en", "scale"):
+            i += 1
+            continue
+        start, end = i, _run(words, i)
+        # "हज़ार" and other Hindi around it: leave the run alone
+        if start and joined(words[start - 1], words[start]) and (
+                _kind(words[start - 1]) or words[start - 1].p in numbers.SCALES or words[start - 1].p.lower() in _POINT):
+            i = end
+            continue
+        if words[start].p in _HOMOPHONES and start and words[start - 1].p.lower() in _BEFORE_TO:
+            start += 1
+        value = _number(words[start:end]) if start < end else None
+        after = _after(words, end)
+        if value is not None and after not in _POINT and not _split_count(words, start, end, after):
+            single = end - start == 1
+            if after in numbers._PERCENT:
+                _write(words, start, end + 1, f"{value}%")
+            elif value and end < len(words) and joined(words[end - 1], words[end]) and (
+                    words[end].every == "BHK" or after == "bhk"):
+                _write(words, start, end, str(value))
+            elif after in _MONEY and after not in _set("डॉलर डॉलर्स dollars dollar") and not (single and value == 1):
+                _write(words, start, end + 1, "₹" + numbers._indian(value))
+            elif (after in numbers._UNITS and value > 1) or (value >= 10 and (after in _COUNTED or after in _MONEY)):
+                _write(words, start, end, numbers._indian(value) if value >= 10_000 else str(value))
+        i = max(end, i + 1)

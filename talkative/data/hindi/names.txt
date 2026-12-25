@@ -69,7 +69,7 @@
 व्हाट्सएप=WhatsApp; वॉट्सऐप=WhatsApp; वाट्सएप=WhatsApp; व्हाट्सप्प=WhatsApp; फ़ेसबुक=Facebook; फेसबुक=Facebook
 इंस्टाग्राम=Instagram; यूट्यूब=YouTube; ट्विटर=Twitter; टेलीग्राम=Telegram; नेटफ़्लिक्स=Netflix; टाटा=Tata
 रिलायंस=Reliance; इन्फ़ोसिस=Infosys; विप्रो=Wipro; सैमसंग=Samsung; माइक्रोसॉफ़्ट=Microsoft; एप्पल=Apple
-आईफ़ोन=iPhone; एंड्रॉइड=Android; विंडोज़=Windows; मीशो=Meesho; मिंत्रा=Myntra; ज़ेप्टो=Zepto; ब्लिंकिट=Blinkit
+एंड्रॉइड=Android; विंडोज़=Windows; मीशो=Meesho; मिंत्रा=Myntra; ज़ेप्टो=Zepto; ब्लिंकिट=Blinkit
 फ़ोनपे=PhonePe; जीमेल=Gmail; टाटा मोटर्स=Tata Motors
 
 [festival]
@@ -83,6 +83,7 @@
 दिसंबर=December; दिसम्बर=December
 
 [english]
+आईफ़ोन=iPhone
 बॉलीवुड=Bollywood; बार्सिलोना=Barcelona; बर्लिन=Berlin; स्कॉटलैंड=Scotland; फ्रांस=France; फ़्रांस=France; टोक्यो=Tokyo
 बॉम्बे=Bombay; चाइना=China; हॉन्ग कॉन्ग=Hong Kong; यूनाइटेड किंगडम=United Kingdom; यूनाइटेड स्टेट्स=United States
 इंडियन=Indian; पेपाल=PayPal; पेपल=PayPal; पेपैल=PayPal; अलेक्सा=Alexa; एलेक्सा=Alexa; यूनिसेफ़=UNICEF
