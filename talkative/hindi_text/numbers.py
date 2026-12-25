@@ -146,6 +146,11 @@ _SMALL_TABLE = """
 97 सत्तानबे
 98 अट्ठानबे
 99 निन्यानबे
+73 तिहतर
+74 चौहतर
+75 पचहतर पिछहत्तर पिछत्तर पिचत्तर पचत्तर पछत्तर पिचहतर
+76 छियत्तर छिहतर
+78 अठत्तर अट्ठहत्तर अठहतर अट्ठतर
 """
 
 
@@ -183,6 +188,9 @@ _BHK = _words("बीएचके BHK")
 _YEAR_WORD = _words("साल सन वर्ष")
 _NUMBER_WORD = _words("नंबर")
 _IDIOM_AFTER = _words("आने आना")
+_BEFORE_LONE = _words("लगभग क़रीब करीब तकरीबन सिर्फ़ केवल बस कुल पूरे मात्र और या तो भी ही "
+                      "मुझे मुझको उसे उसको उन्हें आपको तुम्हें हमें मेरे उसके उनके आपके तुम्हारे हमारे इसके "
+                      "को के का की से में ने पर")
 _DECIMAL = re.compile(r"[0-9]+\.[0-9]+")
 _POINT = _words("पॉइंट पोइंट")
 
@@ -318,7 +326,10 @@ def _convert(words, start, end):
     after = _next(words, end)
     before = words[start - 1].p if start else ""
     money = after in _MONEY
-    number = parse(ps, lone_scale=money)
+    # "हज़ार रुपये" is ₹1,000 only when nothing before it could be its count:
+    # not "कई हज़ार रुपये", nor a number the model misspelled.
+    number = parse(ps, lone_scale=money and (
+        not start or not joined(words[start - 1], words[start]) or before in _BEFORE_LONE))
     if number is None:
         # half a phone number in digits and half in words is worse than none
         english = before in _EN_DIGITS or after in _EN_DIGITS
