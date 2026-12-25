@@ -91,7 +91,7 @@ _SMALL_TABLE = """
 76 छिहत्तर
 77 सतहत्तर सतत्तर
 78 अठहत्तर
-79 उनासी उन्नासी
+79 उनासी उन्नासी उन्यासी उनयासी
 80 अस्सी
 81 इक्यासी
 82 बयासी
@@ -270,6 +270,45 @@ def _digit_string(ps):
     return text
 
 
+def _bajkar(words, start, end, hour):
+    """"बारह बजकर पाँच मिनट" -> 12:05, the minutes in words or already in
+    digits; words[end] is "बजकर". None when it isn't a time."""
+    m = stop = end + 1
+    if _is_digits(words, m) and joined(words[end], words[m]):
+        mins, stop = int(words[m].dev), m + 1
+    else:
+        while stop < len(words) and words[stop].p in SMALL and joined(words[stop - 1], words[stop]):
+            stop += 1
+        number = parse([w.p for w in words[m:stop]]) if stop > m else None
+        mins = int(number[0]) if number else None
+    if mins is None or mins >= 60 or _next(words, stop) not in _MINUTE:
+        return None
+    return _replace(words, start, stop + 1, f"{hour}:{mins:02d}")
+
+
+def _is_digits(words, i):
+    return 0 <= i < len(words) and words[i].dev.isascii() and words[i].dev.isdigit()
+
+
+_LATIN_MONTHS = dict(zip(
+    "january february march april may june july august september october november december".split(),
+    "जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर".split(), strict=True))
+
+
+def _months(words):
+    """"पाँच may 2015": a month Maya wrote in English letters, when a day or
+    a year stands beside it ("may" and "march" are words too)."""
+    for i, w in enumerate(words):
+        month = _LATIN_MONTHS.get(w.dev.lower())
+        if not month:
+            continue
+        day = i and joined(words[i - 1], w) and (
+            words[i - 1].p in SMALL or (_is_digits(words, i - 1) and 1 <= int(words[i - 1].dev) <= 31))
+        year = _is_digits(words, i + 1) and len(words[i + 1].dev) == 4 and joined(w, words[i + 1])
+        if day or year:
+            w.dev = month
+
+
 def _convert(words, start, end):
     """Rewrite the run of number words words[start:end]; returns where to
     carry on."""
@@ -296,14 +335,7 @@ def _convert(words, start, end):
         minutes = int((value - hour) * 60)
         return _replace(words, start, end, f"{hour}:{minutes:02d}" if fraction else str(hour))
     if after in _BAJKAR and not scales and not fraction and 1 <= value <= 24:
-        m = end + 1
-        stop = m
-        while stop < len(words) and words[stop].p in SMALL and joined(words[stop - 1], words[stop]):
-            stop += 1
-        mins = parse([w.p for w in words[m:stop]]) if stop > m else None
-        if mins and mins[0] < 60 and _next(words, stop) in _MINUTE:
-            return _replace(words, start, stop + 1, f"{int(value)}:{int(mins[0]):02d}")
-        return end
+        return _bajkar(words, start, end, int(value)) or end
     # "आठ पॉइंट पाँच"
     if after in _POINT and not scales and not fraction:
         stop = end + 1
@@ -352,12 +384,16 @@ def _convert(words, start, end):
 
 
 def format_numbers(words):
+    _months(words)
     i = 0
     while i < len(words):
         w = words[i]
         # digits the model already wrote, before "rupees" or "percent"
         if w.dev.isascii() and w.dev.isdigit():
             after = _next(words, i + 1)
+            if after in _BAJKAR and 1 <= int(w.dev) <= 24:
+                i = _bajkar(words, i, i + 1, int(w.dev)) or i + 1
+                continue
             if after in _PERCENT:
                 i = _replace(words, i, i + 2, w.dev + "%")
                 continue

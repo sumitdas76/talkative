@@ -27,7 +27,7 @@ import re
 import threading
 from collections import Counter
 
-from . import config, hardware, model_manager, s1_cleanup
+from . import config, hardware, llama_engine, model_manager, s1_cleanup
 
 _SYSTEM = (
     "You clean up dictated text. Fix grammar, punctuation, and "
@@ -134,6 +134,17 @@ def engine_dir():
     if config.GRAMMAR_BACKEND == "s1":
         return s1_cleanup.model_dir()
     return model_manager.models_dir() / config.GRAMMAR_MODEL_DIR
+
+
+def downloaded_mb():
+    """MiB on disk so far, for the progress bar. "S1-mini" comes with
+    llama.cpp's server, which has its own folder (llama_engine)."""
+    done = model_manager.folder_mb(engine_dir())
+    if config.GRAMMAR_BACKEND == "s1":
+        engine = llama_engine.engine_dir()
+        if engine.parent != engine_dir():
+            done += model_manager.folder_mb(engine)
+    return done
 
 
 def is_installed():
@@ -287,7 +298,11 @@ def delete():
 
     unload()
     gc.collect()
-    shutil.rmtree(engine_dir(), ignore_errors=True)
+    if config.GRAMMAR_BACKEND == "s1":
+        # Keeps llama.cpp's server while Hindi - Accurate needs it.
+        llama_engine.remove_model(engine_dir())
+    else:
+        shutil.rmtree(engine_dir(), ignore_errors=True)
     # The user removed it on purpose: don't resume a background download.
     if config.GRAMMAR_PENDING_DOWNLOAD:
         config.GRAMMAR_PENDING_DOWNLOAD = False

@@ -155,6 +155,9 @@ class SpeechTab:
         service, size = self.var_speech_service.get(), config.MODEL_SIZE
         tier = languages.needed_tier(service, size)
         if tier is not None:
+            # One already on this PC that types it, before one to download.
+            have = model_manager.model_for_language(service, config.PREVIOUS_VOICE_MODEL)
+            tier = model_manager.tier_for_size(have) if have else tier
             info = model_manager.MODELS[tier]
             need = (f"{languages.LABELS[service]} needs the "
                     f"{info['label']} voice model.")
@@ -373,7 +376,8 @@ class SpeechTab:
         # The line above the cards already says it for the language's model.
         said = languages.needed_tier(self.var_speech_service.get(), config.MODEL_SIZE)
         hidden = [model_manager.too_big(model_manager.MODELS[t]["label"])
-                  for t in every if t not in tiers and t != said]
+                  for t in every
+                  if t not in tiers and t != said and model_manager.available(t)]
         if not self._grammar_shown:
             hidden.append(model_manager.too_big('"S1-mini" by "Superwhisper"'))
         self._hidden_label.config(text="\n".join(hidden))
@@ -800,7 +804,7 @@ class SpeechTab:
         model's own folder, so two downloads at once don't mix."""
         if tier is None:
             tile = self._grammar_tile
-            done = model_manager.folder_mb(grammar_engine.engine_dir())
+            done = grammar_engine.downloaded_mb()
             needed = model_manager.GRAMMAR_DOWNLOAD_MB
         else:
             tile = self._tiles[tier]

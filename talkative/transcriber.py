@@ -6,6 +6,7 @@ from . import config, hardware, languages, model_manager
 
 def make(size, download_root=None, language=None):
     """The voice model for a MODELS size: Canary or Parakeet (sherpa-onnx),
+    SraVaani (onnxruntime) or Maya (llama.cpp's server) for Hindi,
     or Whisper (faster-whisper), loaded and test-run. download_root is the
     models folder (default: model_manager.models_dir()). language is the
     code Canary is built for (default: the chosen language, or "en" when it
@@ -26,6 +27,11 @@ def make(size, download_root=None, language=None):
         from .sravaani import SravaaniTranscriber
 
         model = SravaaniTranscriber(model_manager.sherpa_dir(size, base=root))
+        language = None
+    elif kind == "maya":
+        from .maya import MayaTranscriber
+
+        model = MayaTranscriber(model_manager.sherpa_dir(size, base=root))
         language = None
     else:
         model = Transcriber(size, config.DEVICE, config.COMPUTE_TYPE, download_root=root)

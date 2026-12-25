@@ -521,7 +521,7 @@ class TalkativeApp:
             try:
                 model_manager.migrate_from_hf_cache()
                 self._warn_low_memory(config.MODEL_SIZE)
-                model = make_transcriber(config.MODEL_SIZE)
+                model = self._load_voice_model(config.MODEL_SIZE)
                 # Loading takes seconds (longer on slow PCs). If the user
                 # switched to Cloud meanwhile, drop the model instead of
                 # installing it over Cloud -- that left the tray saying
@@ -544,6 +544,20 @@ class TalkativeApp:
 
         threading.Thread(target=_load, daemon=True).start()
 
+    def _load_voice_model(self, size):
+        """The voice model for `size`. Should Hindi - Accurate not start,
+        Hindi - Fast is used instead, so Hindi can still be dictated."""
+        try:
+            return make_transcriber(size)
+        except Exception as exc:
+            fast = model_manager.MODELS["hindi_fast"]["size"]
+            if model_manager.engine(size) != "maya" or not model_manager.is_downloaded(fast):
+                raise
+            logging.getLogger(__name__).warning("Hindi - Accurate didn't start: %s", exc)
+            model = make_transcriber(fast)
+            self.tray.notify("Hindi - Accurate didn't start, so Hindi - Fast is being used.")
+            return model
+
     def reload_model(self, size, on_done=None):
         """Background model swap driven by the settings window. Dictation is
         blocked during the swap; on failure the previous model is restored.
@@ -564,11 +578,10 @@ class TalkativeApp:
             self.transcriber = None
             self.tray.set_loading("switching model...")
             old_size = getattr(old, "size", None)
-            to_hindi = model_manager.engine(size) == "sravaani"
-            if old_size and old_size != size and (
-                    to_hindi or model_manager.engine(old_size) == "sravaani"):
-                # Only one voice model in memory: the other language's goes
-                # before the new one loads, and is loaded again on failure.
+            hindi = model_manager.is_hindi(size)
+            if old_size and old_size != size and (hindi or model_manager.is_hindi(old_size)):
+                # Only one voice model in memory: the old one goes before the
+                # new one loads, and is loaded again on failure.
                 old = None
                 self._drop_fallback()
                 gc.collect()
@@ -578,7 +591,8 @@ class TalkativeApp:
                 self.transcriber = make_transcriber(size)
                 config.MODEL_SIZE = size
                 values = {"model_size": size}
-                if to_hindi and old_size and model_manager.engine(old_size) != "sravaani":
+                # The model of the other language, to go back to.
+                if old_size and hindi != model_manager.is_hindi(old_size):
                     config.PREVIOUS_VOICE_MODEL = old_size
                     values["previous_voice_model"] = old_size
                 settings.save(values)
@@ -625,7 +639,6 @@ class TalkativeApp:
         """The narrow surface updater.py drives a model swap through.
         Synchronous on purpose: the updater thread owns the sequencing."""
         import gc
-
         from types import SimpleNamespace
 
         # In Cloud mode the local models aren't in use: an update to them
@@ -1314,12 +1327,16 @@ class TalkativeApp:
                 )
         except Exception as exc:
             logging.warning("Transcription failed: %s", exc)
-            if self._cloud_active():
-                why = cloud_client.friendly_error(exc)
-            else:
-                why = "The speech model couldn't transcribe it."
-            self._not_typed(f"{why} Nothing was typed. Please try again.")
-            return
+            text = self._fast_hindi(audio, size)
+            if text is None:
+                if self._cloud_active():
+                    why = cloud_client.friendly_error(exc)
+                else:
+                    why = "The speech model couldn't transcribe it."
+                self._not_typed(f"{why} Nothing was typed. Please try again.")
+                return
+            info = f"{info}, Accurate failed, used Fast" if info else \
+                "Accurate failed, used Fast"
         if on_screen and screen_context.suspect(text, len(audio) / config.SAMPLE_RATE):
             text, retried = self._retry_without_context(
                 audio, text, " ".join(p for p in (base_prompt, vocabulary_prompt()) if p),
@@ -1465,6 +1482,20 @@ class TalkativeApp:
         audio, cloud, stages = pending
         stages["paste"] = outcome
         diagnostics.send(audio, cloud, stages)
+
+    def _fast_hindi(self, audio, size):
+        """Hindi - Accurate failed on this recording: what Hindi - Fast hears
+        in it, or None when it isn't there to try."""
+        if self._cloud_active() or model_manager.engine(size) != "maya":
+            return None
+        model = self._fallback_transcriber(model_manager.MODELS["hindi_fast"]["size"])
+        if model is None:
+            return None
+        try:
+            return model.transcribe(audio, config.SAMPLE_RATE)
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Hindi - Fast couldn't transcribe either: %s", exc)
+            return None
 
     def _second_model(self, audio, size):
         """Best heard nothing: try Canary, if it is on the PC and types the
@@ -1829,6 +1860,10 @@ class TalkativeApp:
             )
         )
         threading.Thread(target=self._watch_microphones, daemon=True).start()
+        # Hindi - Accurate files copied in by hand: checked once, off the UI.
+        threading.Thread(
+            target=model_manager.adopt,
+            args=(model_manager.MODELS["hindi_accurate"]["size"],), daemon=True).start()
         self._start_listener()
         self.tray.run_detached()
 

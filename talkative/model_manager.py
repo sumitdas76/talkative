@@ -19,9 +19,10 @@ here which model a language needs):
   offered or downloaded again. Their files stay until the user deletes them
   in Settings, and an upgrade keeps using one while Canary downloads.
 - SraVaani (tier "hindi_fast"): Hindi, not offered until Hindi is a
-  language. Maya and the translator are not listed yet (hosting undecided);
-  each will be one more entry with its own files, hashes, languages and
-  min_ram_gb.
+  language.
+- Maya (tier "hindi_accurate"): Hindi with better mixed Hindi and English,
+  run by llama.cpp's server (maya.py). Our own conversion, hosted by
+  us: see MAYA_BASE_URL. The translator is not listed yet.
 """
 
 import hashlib
@@ -29,7 +30,7 @@ import os
 import shutil
 from pathlib import Path
 
-from . import hardware
+from . import hardware, llama_engine
 from .settings import settings_dir
 
 # RAM figures shown in Settings > General > Local, measured 2026-11-11 with
@@ -46,6 +47,11 @@ GRAMMAR_MIN_RAM_GB = 7
 # bar's 100%. A later model update may differ a little, so the bar stops
 # at 99% until the download really ends.
 GRAMMAR_DOWNLOAD_MB = 488
+
+# Where our conversion of Maya (and its LICENSE and NOTICE) is downloaded
+# from, one file per name (uploaded 2026-12-25). Empty: the model is only
+# shown on a PC that already has it.
+MAYA_BASE_URL = "https://github.com/sumitdas76/talkative-updates/releases/download/maya-q8-1"
 
 MODELS = {
     # Canary 180M Flash (NVIDIA, CC-BY-4.0), int8 by sherpa-onnx. Files from
@@ -149,6 +155,28 @@ MODELS = {
         "points": ["Hindi and Hinglish", "Text in under a second"],
         "advice": "Works on this PC, no internet needed.",
     },
+    # Maya Transcribe (Maya Research, Apache-2.0), our 8 bit GGUF of it.
+    "hindi_accurate": {
+        "size": "maya-q8",
+        "engine": "maya",
+        "files": {
+            "maya-q8.gguf": "fa6e5aaa9756c13caa60bed02e7585e97089c2046bac67333e71727b6d5e0bab",
+            "mmproj-q8.gguf": "7e14614c35d9d53a258a2c19bbbadefe9e0ef710d902d9dc6c00f8ee5e484e4b",
+            "LICENSE": "a44a6081c73ad75f0255bb2bb5cab74ef1829565a895a24e53a4f11290ab7655",
+            "NOTICE": "24c95d88caf5edbab06bf67f89b494235ee11d6c05ec2e8fa947cd5efeb378d7",
+        },
+        "languages": ("hindi",),
+        "min_ram_gb": 11,
+        "label": "Hindi - Accurate",
+        "tagline": "",
+        "approx": "about 0.9 GB",
+        "download_gb": 0.9,
+        "download_mb": 815,
+        "ram_mb": 1400,
+        "load_note": "a few seconds",
+        "points": ["Better with mixed Hindi and English", "About 1 second for every 4 you speak"],
+        "advice": "Pick this if you mix in a lot of English.",
+    },
 }
 DEFAULT_TIER = "canary"
 
@@ -169,8 +197,8 @@ def tier_for_size(size):
 
 
 def engine(size):
-    """"canary", "sherpa" (Parakeet), "sravaani" or, for faster-whisper
-    models, "whisper"."""
+    """"canary", "sherpa" (Parakeet), "sravaani", "maya" or, for
+    faster-whisper models, "whisper"."""
     return MODELS.get(tier_for_size(size) or "", {}).get("engine", "whisper")
 
 
@@ -209,10 +237,22 @@ def fits(tier, ram=None):
     return hardware.fits(MODELS[tier]["min_ram_gb"], ram)
 
 
+def available(tier):
+    """False for a model there is nowhere to download from yet and that
+    isn't on this PC: it isn't mentioned at all."""
+    if MODELS[tier].get("engine") != "maya" or MAYA_BASE_URL:
+        return True
+    return is_downloaded(MODELS[tier]["size"])
+
+
 def offered(tier, ram=None):
     """Whether Settings shows this model: it fits the PC, or it is already
     on it (never hidden, so it can still be used and deleted)."""
-    return fits(tier, ram) or is_downloaded(MODELS[tier]["size"])
+    return available(tier) and (fits(tier, ram) or is_downloaded(MODELS[tier]["size"]))
+
+
+def is_hindi(size):
+    return "hindi" in languages_of(size)
 
 
 def grammar_offered(installed, ram=None):
@@ -257,9 +297,15 @@ def choose_voice_model(saved, current, ram=None, service="us_english"):
       or Best when the language needs it and the PC can hold it."""
     canary, best = MODELS["canary"]["size"], MODELS["best"]["size"]
     saved_size = saved.get("model_size")
-    hindi = MODELS["hindi_fast"]
-    if service in hindi["languages"] and offered("hindi_fast", ram):
-        return hindi["size"]
+    hindi, accurate = MODELS["hindi_fast"], MODELS["hindi_accurate"]
+    if service in hindi["languages"]:
+        # The Hindi model picked before; else Fast, else whichever is there.
+        if saved_size == accurate["size"] and is_downloaded(saved_size):
+            return saved_size
+        if not is_downloaded(hindi["size"]) and is_downloaded(accurate["size"]):
+            return accurate["size"]
+        if offered("hindi_fast", ram):
+            return hindi["size"]
     if saved_size == canary:
         return canary
     if service in MODELS["best"]["languages"]:
@@ -283,7 +329,7 @@ def old_model(saved_size, chosen, service="us_english"):
         return None
     sizes = [saved_size] + [MODELS[t]["size"] for t in ("best", "accurate", "fast")]
     have = [s for s in sizes
-            if tier_for_size(s) and s != chosen and engine(s) != "sravaani" and is_downloaded(s)]
+            if tier_for_size(s) and s != chosen and not is_hindi(s) and is_downloaded(s)]
     have.sort(key=lambda s: service not in languages_of(s))
     return have[0] if have else None
 
@@ -413,6 +459,8 @@ def is_downloaded(size):
         return False
     if has_own_files(size):
         info = MODELS[tier_for_size(size)]
+        if info.get("engine") == "maya" and not llama_engine.present():
+            return False
         return (repo / VERIFIED_MARKER).exists() and all(
             (repo / name).is_file() for name in info["files"])
     return any(repo.glob("snapshots/*/model.bin"))
@@ -460,6 +508,11 @@ def download(size):
     thread). Raises on failure; a partial download is not reported as
     downloaded by is_downloaded (it checks for model.bin, or a sherpa
     model's verified marker)."""
+    if engine(size) == "maya":
+        from . import maya
+
+        maya.download(sherpa_dir(size), MODELS[tier_for_size(size)]["files"], MAYA_BASE_URL)
+        return
     if has_own_files(size):
         _download_sherpa(MODELS[tier_for_size(size)])
         return
@@ -468,9 +521,31 @@ def download(size):
     download_model(size, cache_dir=str(models_dir()))
 
 
+def adopt(size):
+    """Maya files put there by hand, without the verified marker: check them
+    once and mark them. Hashing takes a few seconds, so call from a worker
+    thread."""
+    repo = _repo_dir(size)
+    if engine(size) != "maya" or repo is None or (repo / VERIFIED_MARKER).exists():
+        return
+    from . import maya
+
+    files = MODELS[tier_for_size(size)]["files"]
+    try:
+        if (all((repo / n).is_file() for n in files) and not check_files(repo, files)
+                and llama_engine.adopt()):
+            maya.mark_verified(repo)
+    except OSError:
+        pass
+
+
 def delete(size):
     repo = _repo_dir(size)
-    if repo is not None:
+    if repo is None:
+        return
+    if engine(size) == "maya":
+        llama_engine.remove_model(repo)  # the engine too, unless "S1-mini" needs it
+    else:
         shutil.rmtree(repo, ignore_errors=True)
 
 
