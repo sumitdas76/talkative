@@ -27,6 +27,10 @@ _FILLERS = {plain(w) for w in "उम्म अम्म अं अँ उह �
 _STUMBLES = {plain(w) for w in "मैं मुझे मेरा मेरी मेरे वो वह ये इस आप तुम हम हमें अगर".split()}
 _SMALL_SHORT = {"otp", "upi", "pin", "gst", "atm", "emi", "sms", "kyc"}
 # Maya writes its full stop as a lone "l".
+# and "reschedule" as "re.schedule".
+_SPLIT_RE = re.compile(r"\b([Rr]e)\.(?=[a-z]{5})")
+_CAPITAL_DAYS = frozenset("""monday tuesday wednesday thursday friday saturday sunday january february april
+june july august september october november december""".split())
 _STRAY_L = re.compile(r"(?<=\S)\s+l\s*$")
 
 
@@ -44,6 +48,12 @@ def _tidy(words):
             del words[i]
             continue
         i += 1
+
+
+def _days(words):
+    for w in words:
+        if w.dev in _CAPITAL_DAYS:
+            w.dev = w.dev.capitalize()
 
 
 def _leftovers(words):
@@ -96,7 +106,9 @@ def _english_only(text, style):
     words = tokens.split(text)
     if not words:
         return text
+    _days(words)
     numbers_en.format_english(words)
+    numbers.model_percents(words)
     out = []
     for sentence in _sentences(words):
         shown = [w.dev if w.every is None else w.every for w in sentence]
@@ -119,7 +131,7 @@ def convert(text, style="devanagari"):
         return text
     if "\n" in text:
         return "\n".join(convert(line, style) for line in text.split("\n"))
-    text = to_devanagari(unicodedata.normalize("NFC", text)).strip()
+    text = _SPLIT_RE.sub(r"\1", to_devanagari(unicodedata.normalize("NFC", text)).strip())
     if not _DEVANAGARI.search(text):
         return _english_only(text, style)
     words = tokens.split(_STRAY_L.sub("", text))
@@ -127,6 +139,7 @@ def convert(text, style="devanagari"):
         return text
 
     _tidy(words)
+    _days(words)
     _leftovers(words)
     english.fixed_phrases(words)
     forms.join_short_forms(words)

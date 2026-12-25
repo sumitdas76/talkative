@@ -6,6 +6,7 @@ side by side that don't make one number ("दो चार", "नौ दो ग�
 """
 # ruff: noqa: SIM905  (word lists read better as one string)
 
+import re
 from fractions import Fraction
 
 from .roman import plain
@@ -156,7 +157,7 @@ SMALL = {plain(w): int(line.split()[0])
          for line in _SMALL_TABLE.strip().splitlines() for w in line.split()[1:]}
 SCALES = {plain("सौ"): 100, plain("हज़ार"): 1000, plain("लाख"): 100_000, plain("करोड़"): 10_000_000}
 _WHOLE_FRACTION = {plain("डेढ़"): Fraction(3, 2), plain("ढाई"): Fraction(5, 2)}
-_PART_FRACTION = {plain("साढ़े"): Fraction(1, 2), plain("सवा"): Fraction(1, 4),
+_PART_FRACTION = {plain("साढ़े"): Fraction(1, 2), plain("साडे"): Fraction(1, 2), plain("सवा"): Fraction(1, 4),
                   plain("पौने"): Fraction(-1, 4)}
 _REPEAT = {plain("डबल"): 2, plain("ट्रिपल"): 3}
 # English number words, only before "बजे" ("टू बजे").
@@ -170,7 +171,7 @@ _BAJE = _words("बजे")
 # "साढ़े पाँच बचे", "शाम पाँच बचे": a model's "बजे". "पाँच बचे हैं" (five are
 # left) has neither.
 _BACHE = plain("बचे")
-_CLOCK = _words("साढ़े सवा पौने")
+_CLOCK = _words("साढ़े साडे सवा पौने")
 _DAYPART = _words("सुबह शाम रात दोपहर")
 _BAJKAR = _words("बजकर")
 _MINUTE = _words("मिनट")
@@ -182,6 +183,7 @@ _BHK = _words("बीएचके BHK")
 _YEAR_WORD = _words("साल सन वर्ष")
 _NUMBER_WORD = _words("नंबर")
 _IDIOM_AFTER = _words("आने आना")
+_DECIMAL = re.compile(r"[0-9]+\.[0-9]+")
 _POINT = _words("पॉइंट पोइंट")
 
 
@@ -383,19 +385,26 @@ def _convert(words, start, end):
     return _replace(words, start, end, _indian(n) if n >= 10_000 else str(n))
 
 
+def model_percents(words):
+    """"7.5 percent" in digits the model wrote itself."""
+    for i in range(len(words) - 1, -1, -1):
+        w = words[i]
+        if (w.dev.isascii() and w.dev.isdigit() or _DECIMAL.fullmatch(w.dev)) and not w.done \
+                and _next(words, i + 1) in _PERCENT:
+            _replace(words, i, i + 2, w.dev + "%")
+
+
 def format_numbers(words):
     _months(words)
+    model_percents(words)
     i = 0
     while i < len(words):
         w = words[i]
-        # digits the model already wrote, before "rupees" or "percent"
+        # digits the model already wrote, before "rupees"
         if w.dev.isascii() and w.dev.isdigit():
             after = _next(words, i + 1)
             if after in _BAJKAR and 1 <= int(w.dev) <= 24:
                 i = _bajkar(words, i, i + 1, int(w.dev)) or i + 1
-                continue
-            if after in _PERCENT:
-                i = _replace(words, i, i + 2, w.dev + "%")
                 continue
             if after in _MONEY:
                 i = _replace(words, i, i + 2, "₹" + _indian(int(w.dev)))

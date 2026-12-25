@@ -140,6 +140,7 @@ _MINE = _set("मेरा हमारा आपका तुम्हारा
 _HEAD_AFTER = _set("में पर पे दर्द के झुका झुकाओ झुकाकर चढ़ा चढ़ाया फोड़ खपाना पकड़ का आँखों")
 _DOOR_AFTER = _set("लॉक बेल बंद खोलो खोल खोलना")
 _BYE_BEFORE = _set("कहा बोला बोली बोले ओके टाटा")
+_WAIT_AFTER = _set("कर करें करो करना करने करनी करके करता करती करते किया कीजिए करूँ करूं करूँगा करूँगी करेंगे करेगा करवा")
 _CHECK_IN_BEFORE = _set("कितने कब का के की टाइम")
 
 
@@ -174,6 +175,8 @@ def two_readings(words):
             _fixed(w, latin=None if harmony else "mail")
         elif p == plain("बिल"):
             _fixed(w, latin=None if all_words & _HOLE_ABOUT else "bill")
+        elif p == plain("वेट"):  # "वेट करो", but "वेट कम करो"
+            _fixed(w, latin="wait" if after in _WAIT_AFTER else "weight")
         elif p == plain("सन"):
             _fixed(w, latin="son" if before in _MINE else None)
         elif p == plain("डोर"):
