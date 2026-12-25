@@ -1715,7 +1715,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
         ttk.Label(
             box, wraplength=_ABOUT_WRAP,
             text="Speech is turned into text on this PC. Your audio and what "
-                 "you dictate are not sent anywhere unless you turn on "
+                 "you dictate are not sent anywhere unless you use your "
+                 "own Groq key (Speech page) or turn on "
                  "diagnostic data below.",
         ).pack(anchor="w")
         link = ttk.Label(box, text="Read the privacy policy", cursor="hand2",

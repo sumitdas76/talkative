@@ -1,7 +1,7 @@
 Talkative Privacy Policy
 ========================
 
-Last updated: 2026-12-06
+Last updated: 2026-12-25
 
 Talkative is a free, open-source Windows dictation app. This page lists
 every way it talks to the internet, what is sent, and how to turn it
@@ -17,9 +17,9 @@ diagnostics are the ones you can choose to send (below).
 Speech stays on your PC
 -----------------------
 
-Since version 1.3.28, speech recognition and cleanup run only on your
-PC. Your audio and the text you dictate are not sent anywhere (unless
-you turn on diagnostic data, below).
+Since version 1.3.28, speech recognition and cleanup run on your PC.
+Your audio and the text you dictate are not sent anywhere, unless you
+add your own Groq key or turn on diagnostic data (both below).
 
 The first time Talkative starts, it downloads a voice model from
 Hugging Face (Best: NVIDIA Parakeet TDT 0.6B v3, or Fast: Whisper
@@ -56,8 +56,27 @@ Older versions keep using Talkative's server in the same way until
 31 January 2027. After that date the server no longer accepts
 dictation, so they need updating.
 
-If you had saved your own Groq key in an earlier version, 1.3.28
-deletes it from your settings the first time it starts.
+Version 1.3.28 deleted a saved own Groq key from your settings the
+first time it started. If you update to this version from 1.3.27 or
+older, a saved Groq key is kept and works as before (see below). A
+saved Sarvam key is still deleted.
+
+
+Your own Groq key (optional, off unless you add one)
+----------------------------------------------------
+
+In Settings > Speech you can add your own free Groq key, for English
+dictation only. While it is on, each English dictation sends straight
+from your PC to Groq (https://groq.com/privacy-policy/), in the US: the
+recording, the vocabulary list from your personal dictionary (only if
+one is in use) and, optionally, up to 400 characters of the text before
+the cursor. Nothing passes through any Talkative server. Groq says it
+doesn't keep customer data by default, but may log it for up to 30 days
+to check errors or abuse, and does not train on it. It has a zero data
+retention setting at
+https://console.groq.com/settings/data-controls. The key is stored
+encrypted on your PC and sent only to Groq. Remove the key in
+Settings > Speech to stop. Without a key, nothing is sent to Groq.
 
 
 Other things Talkative does

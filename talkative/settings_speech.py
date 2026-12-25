@@ -11,26 +11,41 @@ optional grammar model (English only), any other model files still on the
 PC, and the memory it all uses. A model this PC is too small for gets one
 line instead of a card (model_manager.offered).
 
-The model cards, the grammar switch and the Hindi style act at once; a
-language picked in the list is saved with Save, or with the model picked
-for it.
+At the bottom, English only and optional: the user's own Groq key
+(groq_direct.py).
+
+The model cards, the grammar switch, the Hindi style and the Groq key act
+at once; a language picked in the list is saved with Save, or with the
+model picked for it.
 """
 
+import logging
 import threading
 import tkinter as tk
+import webbrowser
 from tkinter import messagebox, ttk
 
 from . import (
     config,
     grammar_engine,
+    groq_direct,
     hindi_text,
     languages,
     model_manager,
+    secret_store,
     settings,
     updater,
 )
 
 APP_NAME = "Talkative"
+GROQ_KEYS_URL = "https://console.groq.com/keys"
+
+# The line at the top of the page.
+_OFFLINE_INTRO = ("Your voice is turned into text on this PC. It works "
+                  "without internet, and nothing you say leaves this PC.")
+_GROQ_INTRO = ("Your voice is turned into text on this PC. It works "
+               "without internet. If you turn on your own Groq key below, "
+               "English is sent to Groq instead.")
 
 # Text width on the page.
 _WRAP = 640
@@ -79,10 +94,9 @@ class SpeechTab:
             value=config.SPEECH_SERVICE if languages.valid(config.SPEECH_SERVICE)
             else "us_english")
         self._languages = languages.offered(self.var_speech_service.get())
-        ttk.Label(f, text="Your voice is turned into text on this PC. It works "
-                          "without internet, and nothing you say leaves this PC.",
-                  style="CanvasMuted.TLabel", wraplength=_WRAP).pack(
-            anchor="w", pady=(0, 10))
+        self._intro = ttk.Label(f, text=_OFFLINE_INTRO, style="CanvasMuted.TLabel",
+                                wraplength=_WRAP)
+        self._intro.pack(anchor="w", pady=(0, 10))
 
         card = ttk.Frame(f, style="Section.TFrame", padding=(16, 12, 16, 12))
         card.pack(fill="x")
@@ -95,6 +109,7 @@ class SpeechTab:
         self._local_status_shown = None
         models = ttk.Frame(card)
         models.pack(fill="x")
+        self._build_groq(f)  # first: _build_models starts the poll
         self._build_models(models)
         self._render_speech()
 
@@ -129,6 +144,7 @@ class SpeechTab:
             self._render_model_tile(tier)
         self._render_others()
         self._render_local_download()
+        self._show_groq()
         if getattr(self, "page", None) in getattr(self, "_pages", {}):
             self._fit_scroll()
 
@@ -239,6 +255,165 @@ class SpeechTab:
     def _hindi_style_picked(self):
         config.HINDI_STYLE = self.var_hindi_style.get()
         settings.save({"hindi_style": config.HINDI_STYLE})
+
+    # ---------------- own Groq key (optional, English only) ----------------
+    # Acts at once. The checking thread saves the key and writes
+    # _groq_result; the poll loop is what touches widgets.
+
+    def _build_groq(self, f):
+        self._groq_busy = False
+        self._groq_result = ""
+        self._groq_clear = False  # empty the entry after a saved key
+        self._groq_state = None
+        self._groq_open = bool(config.GROQ_KEY_DPAPI)
+        self._groq_slot = ttk.Frame(f, style="Canvas.TFrame")
+        self._groq_slot.pack(fill="x")
+        box = self._groq_box = ttk.Frame(f, style="Section.TFrame",
+                                         padding=(18, 10, 18, 12))
+        head = ttk.Frame(box)
+        head.pack(fill="x")
+        ttk.Label(head, text="Online with your own Groq key (optional)",
+                  style="Section.TLabel").pack(side="left")
+        self.groq_fold = ttk.Button(head, command=self._groq_toggle)
+        self.groq_fold.pack(side="right")
+
+        body = self._groq_body = ttk.Frame(box)
+        ttk.Label(body, wraplength=_WRAP,
+                  text="Your voice is sent from this PC straight to Groq. Without a "
+                       "key, everything stays on this PC.").pack(anchor="w", pady=(6, 0))
+        ttk.Label(body, wraplength=_WRAP, style="Muted.TLabel",
+                  text="A free key allows about 100 dictations a day. After that, "
+                       "Talkative uses the offline model.").pack(anchor="w")
+        self.groq_link = ttk.Button(
+            body, text="Get a free key",
+            command=lambda: webbrowser.open(GROQ_KEYS_URL))
+        self.groq_link.pack(anchor="w", pady=(8, 0))
+        row = ttk.Frame(body)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Groq key").pack(side="left")
+        self.var_groq_key = tk.StringVar()
+        self.groq_entry = ttk.Entry(row, textvariable=self.var_groq_key, show="•",
+                                    width=44)
+        self.groq_entry.pack(side="left", padx=(10, 10))
+        self.groq_entry.bind("<Return>", lambda e: self._groq_check())
+        self.groq_check = ttk.Button(row, text="Check and use", command=self._groq_check)
+        self.groq_check.pack(side="left")
+        self.groq_status = ttk.Label(body, text="", wraplength=_WRAP)
+        self.groq_status.pack(anchor="w", pady=(6, 0))
+
+        saved = self._groq_saved = ttk.Frame(body)
+        self.var_use_groq = tk.BooleanVar(value=config.USE_OWN_GROQ_KEY)
+        ttk.Label(saved, text="Use Groq for English").pack(side="left")
+        self.groq_switch = ttk.Checkbutton(
+            saved, variable=self.var_use_groq, style="Switch.TCheckbutton",
+            command=self._groq_switched)
+        self.groq_switch.pack(side="left", padx=(10, 0))
+        self.groq_remove = ttk.Button(saved, text="Remove key", command=self._groq_forget)
+        self.groq_remove.pack(side="right")
+        self.groq_left = ttk.Label(saved, text="", style="Muted.TLabel")
+        self.groq_left.pack(side="left", padx=(16, 0))
+        self._render_groq()
+
+    def _show_groq(self):
+        """The section, and the line at the top, follow the language."""
+        if self.var_speech_service.get() == "us_english":
+            self._groq_box.pack(in_=self._groq_slot, fill="x", pady=(10, 0))
+            self._groq_box.lift()
+            intro = _GROQ_INTRO
+        else:
+            self._groq_box.pack_forget()
+            self._groq_slot.configure(width=1, height=1)
+            intro = _OFFLINE_INTRO
+        self._intro.config(text=intro)
+
+    def _groq_toggle(self):
+        self._groq_open = not self._groq_open
+        self._groq_state = None
+        self._render_groq()
+        self._fit_scroll()
+
+    def _render_groq(self):
+        saved = groq_direct.saved()
+        state = (self._groq_open, saved, config.GROQ_KEY_DPAPI, config.USE_OWN_GROQ_KEY,
+                 groq_direct.left_today(), groq_direct.refused(), self._groq_busy,
+                 self._groq_result)
+        if state == self._groq_state:
+            return
+        self._groq_state = state
+        self.groq_fold.config(text="Hide" if self._groq_open else "Show")
+        if self._groq_open:
+            self._groq_body.pack(fill="x")
+        else:
+            self._groq_body.pack_forget()
+        if self._groq_clear:
+            self._groq_clear = False
+            self.var_groq_key.set("")
+        busy = "disabled" if self._groq_busy else "normal"
+        self.groq_check.config(state=busy)
+        self.groq_remove.config(state=busy)
+        if self._groq_busy:
+            status = "Checking the key…"
+        elif groq_direct.refused():
+            status = "Groq refused the saved key. Paste a new one."
+        elif self._groq_result:
+            status = self._groq_result
+        elif saved:
+            status = "A key is saved on this PC, encrypted."
+        elif config.GROQ_KEY_DPAPI:
+            status = "The saved key can't be read on this PC. Paste it again."
+        else:
+            status = ""
+        self.groq_status.config(text=status)
+        if config.GROQ_KEY_DPAPI:
+            self.var_use_groq.set(saved and config.USE_OWN_GROQ_KEY)
+            self.groq_switch.config(state="normal" if saved else "disabled")
+            self._groq_saved.pack(fill="x", pady=(8, 0))
+        else:
+            self._groq_saved.pack_forget()
+        left = groq_direct.left_today()
+        self.groq_left.config(
+            text="" if left is None else f"{left} requests left today")
+
+    def _groq_check(self):
+        if self._groq_busy:
+            return
+        candidate = self.var_groq_key.get().strip()
+        if not candidate:
+            self._groq_result = "Paste your Groq key first."
+            self._render_groq()
+            return
+        self._groq_busy = True
+        self._render_groq()
+
+        def work():
+            try:
+                problem = groq_direct.check_key(candidate)
+                if problem is None:
+                    stored = secret_store.protect(candidate)
+                    settings.save({"groq_key_dpapi": stored, "use_own_groq_key": True})
+                    config.GROQ_KEY_DPAPI, config.USE_OWN_GROQ_KEY = stored, True
+                    groq_direct.reset()
+                    self._groq_clear = True
+                    problem = "The key works. Talkative now uses Groq for English."
+                self._groq_result = problem
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).warning(
+                    "could not save the Groq key (%s)", type(exc).__name__)
+                self._groq_result = "Couldn't save the key on this PC."
+            finally:
+                self._groq_busy = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _groq_switched(self):
+        config.USE_OWN_GROQ_KEY = self.var_use_groq.get()
+        settings.save({"use_own_groq_key": config.USE_OWN_GROQ_KEY})
+
+    def _groq_forget(self):
+        settings.forget(("groq_key_dpapi", "use_own_groq_key"))
+        config.GROQ_KEY_DPAPI, config.USE_OWN_GROQ_KEY = "", False
+        self._groq_result = "Key removed. Everything stays on this PC."
+        self._render_groq()
 
     # Model cards. Worker threads only write _model_ops / _model_errors;
     # a ~300ms poll loop on the Tk thread reads them and is the only thing
@@ -707,6 +882,7 @@ class SpeechTab:
         self._render_others()
         self._render_local_download()
         self._render_ram()
+        self._render_groq()
         while self._model_errors:
             messagebox.showerror(APP_NAME, self._model_errors.pop(0), parent=self.root)
         self.storage_label.config(

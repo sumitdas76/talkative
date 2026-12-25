@@ -264,8 +264,15 @@ SPEECH_SERVICE = "us_english"
 # processing (its name, e.g. "Spanish"): app.run says so once.
 LANGUAGE_DROPPED = ""
 # Set by settings.load_into_config when settings.json still holds an own
-# Groq / Sarvam key: app.run deletes it and says so once.
+# Sarvam key: app.run deletes it and says so once.
 OWN_KEY_DROPPED = False
+# Optional, English only: the user's own free Groq key (groq_direct.py),
+# DPAPI-encrypted, and whether it is switched on. Without both, nothing
+# is ever sent to Groq. A request gives up after GROQ_TIMEOUT_BASE seconds
+# plus a tenth of the recording's length, and the offline model is used.
+GROQ_KEY_DPAPI = ""
+USE_OWN_GROQ_KEY = False
+GROQ_TIMEOUT_BASE = 4.0
 # Cloud busy or unreachable: app._cloud_transcribe() uses the Local voice
 # model when it's downloaded (kept loaded FALLBACK_IDLE_SECONDS after its
 # last use), otherwise retries Cloud after each of these waits (seconds).

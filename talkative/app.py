@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 from pynput import keyboard
 
-from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, hindi_text, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
+from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, groq_direct, hindi_text, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
 from .audio_recorder import AudioRecorder
 from .autostart import BLOCKED_BY_POLICY, BLOCKED_BY_USER, BLOCKED_MESSAGE, sync_autostart
 from .cleanup import (collapse_repeats, finish_sentence, fix_written_forms,
@@ -795,9 +795,11 @@ class TalkativeApp:
                             "connected and allowed in Windows' privacy settings.")
             return
 
+        groq = self._groq_on()
         self._context = (screen_context.Pending()
-                         if screen_context.enabled(self._cloud_active())
-                         and self._takes_context() else None)
+                         if (screen_context.enabled(self._cloud_active())
+                             and self._takes_context())
+                         or (groq and screen_context.enabled(True)) else None)
         self._press = continuation.press_info()
         # Moving on to the next dictation: any fix to the last one is done.
         fix_learning.check()
@@ -816,6 +818,8 @@ class TalkativeApp:
             # and if Cloud can't be reached, say so now, not after.
             threading.Thread(target=self._warm_cloud,
                              args=(self._recording_id,), daemon=True).start()
+        elif groq and not groq_direct.blocked():
+            threading.Thread(target=groq_direct.warm, daemon=True).start()
 
     def _warm_cloud(self, rec_id):
         if cloud_client.warm() or self._recording_id != rec_id or not self._recording:
@@ -1318,8 +1322,19 @@ class TalkativeApp:
         keyterms = hotwords.terms(
             config.DICTIONARY.values() if config.ENABLE_RECOGNITION_BIAS else (),
             on_screen) if takes else ()
+        # The user's own Groq key first (English only); whatever goes wrong,
+        # the offline model below types this same recording.
+        groq_text, groq_screen, groq_why = None, "", ""
+        if self._groq_on():
+            groq_text, groq_screen, groq_why = self._groq_transcribe(audio, context)
+        groq_used = groq_text is not None
+        if groq_used or groq_why:
+            note = "own Groq key" if groq_used else f"Groq key not used: {groq_why}"
+            info = f"{info}, {note}" if info else note
         try:
-            if self._cloud_active():
+            if groq_used:
+                text, on_screen = groq_text, groq_screen
+            elif self._cloud_active():
                 text = self._cloud_transcribe(audio, prompt, keyterms)
             else:
                 text = transcriber.transcribe(
@@ -1342,6 +1357,7 @@ class TalkativeApp:
                 audio, text, " ".join(p for p in (base_prompt, vocabulary_prompt()) if p),
                 transcriber)
             if retried:
+                groq_used = False  # the offline model's text was kept
                 info = f"{info}, retried without screen context" if info else \
                     "retried without screen context"
         transcribe_secs = time.time() - t0
@@ -1450,8 +1466,65 @@ class TalkativeApp:
             + (f" [{config.GRAMMAR_MODEL_DIR}]" if grammar_secs else "")
             + (f" [grammar skipped: {grammar_engine.last_skip}]"
                if grammar_used_local and grammar_engine.last_skip else ""),
+            **({"engine": "groq-own-key"} if groq_used else {}),
         )
         self._insert_final(text, press=press)
+
+    # Which key was last said to be refused, and the day the limit was
+    # last mentioned.
+    _groq_refused_told = None
+    _groq_limit_told = None
+
+    def _groq_on(self):
+        """Whether dictation goes to the user's own Groq key first: on this
+        PC, in English, with a key saved and switched on."""
+        return (config.USE_OWN_GROQ_KEY and config.SPEECH_SERVICE == "us_english"
+                and not self._cloud_active() and groq_direct.active())
+
+    def _groq_transcribe(self, audio, context):
+        """(text, screen text sent, why not). text is None when the offline
+        model should take this dictation."""
+        why = groq_direct.blocked()
+        if why:
+            return None, "", why
+        try:
+            # Silence is never sent: Whisper makes words up for it.
+            end = cloud_client._speech_end(audio, config.SAMPLE_RATE)
+            if end == 0:
+                return None, "", "no speech found"
+            screen = (context.get()
+                      if context is not None and screen_context.enabled(True) else "")
+            prompt = " ".join(
+                p for p in (config.PUNCTUATION_PROMPT, vocabulary_prompt(), screen) if p)
+            trimmed = cloud_client._trim_trailing_silence(
+                audio, config.SAMPLE_RATE, speech_end=end)
+            timeout = min(cloud_client._timeout(audio, config.SAMPLE_RATE),
+                          config.GROQ_TIMEOUT_BASE + 0.1 * len(audio) / config.SAMPLE_RATE)
+            text = groq_direct.transcribe(
+                cloud_client._wav_bytes(trimmed, config.SAMPLE_RATE), prompt, timeout)
+        except groq_direct.KeyRefused:
+            if self._groq_refused_told != config.GROQ_KEY_DPAPI:
+                self._groq_refused_told = config.GROQ_KEY_DPAPI
+                self.tray.notify("Groq refused your key, so Talkative used the offline "
+                                 "model. Check the key in Settings, Speech.")
+            return None, "", "key refused"
+        except groq_direct.KeyLimited:
+            today = datetime.date.today()
+            if self._groq_limit_told != today:
+                self._groq_limit_told = today
+                self.tray.notify("Your Groq limit is used up for now, so Talkative "
+                                 "is using the offline model.")
+            return None, "", "limit reached"
+        except Exception as exc:  # noqa: BLE001
+            # Only our own messages are logged: never anything that could
+            # hold the request.
+            why = (str(exc) if isinstance(exc, groq_direct.GroqError)
+                   else type(exc).__name__)
+            logging.getLogger(__name__).info("own Groq key not used: %s", why)
+            return None, "", why
+        if not text:
+            return None, "", "empty answer"
+        return text, screen, ""
 
     def _other_language(self, text, language):
         """Cleanup for a dictation in another language (languages.py):
@@ -1766,7 +1839,7 @@ class TalkativeApp:
 
     def _drop_online_leftovers(self):
         """Online processing was removed in 1.3.28: delete a saved own
-        Groq / Sarvam key and switch a dropped language to English. Returns
+        Sarvam key and switch a dropped language to English. Returns
         what to tell the user, once (run puts it in the setup window, or
         the tray)."""
         notes = []
@@ -1774,8 +1847,8 @@ class TalkativeApp:
             try:
                 settings.forget(settings.OWN_KEY_FIELDS)
                 config.OWN_KEY_DROPPED = False
-                notes.append("Your Groq key was removed: Talkative now works "
-                             "only on this PC.")
+                notes.append("Your Sarvam key was removed: Talkative no longer "
+                             "uses Sarvam.")
             except Exception:
                 logging.warning("could not remove the saved own key", exc_info=True)
         if config.LANGUAGE_DROPPED:

@@ -89,6 +89,9 @@ _KEYS = {
     "preroll_seconds": "PREROLL_SECONDS",
     "fit_to_cursor": "FIT_TO_CURSOR",
     "slow_mic_notified": "SLOW_MIC_NOTIFIED",
+    # The user's own Groq key, encrypted, and its switch (groq_direct.py).
+    "groq_key_dpapi": "GROQ_KEY_DPAPI",
+    "use_own_groq_key": "USE_OWN_GROQ_KEY",
 }
 
 # Keys handled outside the type-checked table.
@@ -100,11 +103,9 @@ _KEYS = {
 # and "cloud_notice_done" (a Cloud notice, gone with Cloud).
 _SPECIAL_KEYS = ("hotkey", "input_device")
 
-# The user's own online keys (DPAPI-encrypted), removed 2026-12-06 with
-# all online processing: deleted from the file at the next start
-# (forget_own_keys).
-OWN_KEY_FIELDS = ("groq_key_dpapi", "use_own_groq_key", "sarvam_key_dpapi",
-                  "use_sarvam_key")
+# The user's own Sarvam key, removed 2026-12-06 and not brought back:
+# deleted from the file at the next start (app._drop_online_leftovers).
+OWN_KEY_FIELDS = ("sarvam_key_dpapi", "use_sarvam_key")
 
 
 def settings_dir():
@@ -219,7 +220,7 @@ def load_into_config(path=None):
         config.HOTKEY = hotkey
         applied["hotkey"] = data["hotkey"]
 
-    config.OWN_KEY_DROPPED = bool(data.get("groq_key_dpapi") or data.get("sarvam_key_dpapi"))
+    config.OWN_KEY_DROPPED = bool(data.get("sarvam_key_dpapi"))
 
     # input_device: None (default) or a sounddevice input index / name.
     if "input_device" in data and isinstance(data["input_device"], (type(None), int, str)):
