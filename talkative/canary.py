@@ -67,4 +67,5 @@ class CanaryTranscriber:
             return ""
         texts = [self._decode(np.ascontiguousarray(p), sample_rate)
                  for p in _pieces(audio, sample_rate, MAX_PIECE_SECONDS)]
-        return " ".join(t for t in texts if t)
+        # A silent piece comes back as a lone "."
+        return " ".join(t for t in texts if any(c.isalnum() for c in t))

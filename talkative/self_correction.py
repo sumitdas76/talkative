@@ -69,9 +69,9 @@ def _build_trigger_patterns(triggers):
     phrases = sorted(triggers, key=len, reverse=True)
     strict = [re.escape(p).replace(r"\ ", r"\s+") for p in phrases]
     loose = [re.escape(p).replace(r"\ ", r"(?:,\s*|\s+)") for p in phrases]
-    # The models write "Sorry? I mean Tuesday." (checked further in
-    # apply_self_corrections before anything is taken back).
-    loose = [re.sub(r"^sorry\(\?:", r"sorry(?:\\?\\s*|", p) for p in loose]
+    # The models write "Sorry? I mean Tuesday." and "Sorry. I mean Tuesday."
+    # (checked further in apply_self_corrections before anything is taken back).
+    loose = [re.sub(r"^sorry\(\?:", r"sorry(?:[?.]\\s*|", p) for p in loose]
     tail = r"\b[,.:;!]?\s*"
     return (
         re.compile(r"\b(?:" + "|".join(strict) + r")" + tail, re.IGNORECASE),
@@ -238,6 +238,13 @@ def _kept_head(span, correction):
             and _kind(words[-1].group()) == "side"):
         return span[: span.find(core) + words[-1].start()].rstrip().rstrip(
             ",;:") + " "
+    # "Let's meet on Monday, sorry, I mean Tuesday at 11 in the morning":
+    # the same for a day, month or number, unless the start is said again.
+    if (len(words) > 1 and _kind(fixed[0]) in ("day", "month", "number")
+            and _kind(words[-1].group()) == _kind(fixed[0])
+            and _word_similarity(core, correction) < 0.3):
+        return span[: span.find(core) + words[-1].start()].rstrip().rstrip(
+            ",;:") + " "
     if len(fixed) >= len(words):
         return ""
     if _bare(words[0].group()) == fixed[0]:
@@ -301,10 +308,10 @@ def apply_self_corrections(text, triggers=None):
         boundaries = list(_SENTENCE_BOUNDARY.finditer(preceding))
         cut = boundaries[-1].end() if boundaries else 0
         correction = _SENTENCE_BOUNDARY.split(result[match.end() :].lstrip())[0]
-        # "Sorry? I mean ..." is only a correction when the new word is the
-        # same kind as one just said (a day for a day): otherwise it may be
-        # a real question.
-        if "?" in match.group():
+        # "Sorry? I mean ..." and "Sorry. I mean ..." are only a correction
+        # when the new word is the same kind as one just said (a day for a day): otherwise it may be
+        # a real question or a real apology.
+        if re.match(r"sorry[?.]", match.group(), re.IGNORECASE):
             first = correction.split()[:1]
             kind = _kind(first[0]) if first else None
             if not kind or kind not in {
