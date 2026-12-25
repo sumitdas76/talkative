@@ -51,7 +51,12 @@ _CAPITAL_DAYS = frozenset("""monday tuesday wednesday thursday friday saturday s
 june july august september october november december
 indian chinese american japanese english hindi""".split())
 # Maya writes these small.
-_CAPITAL_FORMS = {"usa": "USA", "uk": "UK", "uae": "UAE"}
+_CAPITAL_FORMS = {"usa": "USA", "uk": "UK", "uae": "UAE", "india": "India", "covid": "Covid",
+                  **{w: w.upper() for w in "emi sip gst upi otp lic ppf nps itr tds kyc atm".split()}}
+_TENS = {lexicon.loan_key(w): 10 * n for n, names in enumerate((
+    "ट्वेंटी twenty", "थर्टी thirty", "फोर्टी फॉर्टी forty", "फिफ्टी फ़िफ़्टी fifty", "सिक्सटी sixty",
+    "सेवंटी सेवेंटी seventy", "एटी एट्टी eighty", "नाइंटी नाइन्टी ninety"), 2) for w in names.split()}
+_EN_KNOW = re.compile(r"(?i:(?<=\bdon't )|(?<=\bdidn't )|(?<=\byou )|(?<=\bdoesn't ))नो(?!\S)")
 _STRAY_L = re.compile(r"(?<=\S)\s+l\s*$")
 
 
@@ -80,6 +85,17 @@ def _days(words):
         if w.dev in _CAPITAL_DAYS:
             w.dev = w.dev.capitalize()
         w.dev = _CAPITAL_FORMS.get(w.dev, w.dev)
+
+
+def _forty_five(words):
+    """"फोर्टी 5": Maya's half-written 45."""
+    i = 0
+    while i + 1 < len(words):
+        tens = _TENS.get(lexicon.loan_key(words[i].dev)) or _TENS.get(words[i].dev.lower())
+        one = words[i + 1].dev
+        if tens and len(one) == 1 and one in "123456789" and tokens.joined(words[i], words[i + 1]):
+            tokens.merge(words, i, 2, str(tens + int(one)))
+        i += 1
 
 
 def _day_month(words):
@@ -172,7 +188,7 @@ def convert(text, style="devanagari"):
     if isinstance(text, breaks.Paused):
         pauses = breaks.keys(unicodedata.normalize("NFC", text), text.pauses)
     text = _SPLIT_RE.sub(r"\1", to_devanagari(unicodedata.normalize("NFC", text)).strip())
-    text = _EN_YOU.sub("you", _EN_I.sub("I", text))
+    text = _EN_KNOW.sub("know", _EN_YOU.sub("you", _EN_I.sub("I", text)))
     if not _DEVANAGARI.search(text):
         return _english_only(text, style)
     words = tokens.split(_STRAY_L.sub("", text))
@@ -182,6 +198,7 @@ def convert(text, style="devanagari"):
     _tidy(words)
     _days(words)
     _leftovers(words)
+    _forty_five(words)
     english.fixed_phrases(words)
     forms.join_short_forms(words)
     numbers_en.format_english(words)

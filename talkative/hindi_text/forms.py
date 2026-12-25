@@ -18,7 +18,7 @@ _NAMES = sorted(_LETTERS, key=len, reverse=True)
 _KNOWN = set("IT AI HR UI UX ID TV PC AC PM CM GST UPI PDF ATM OTP URL PPT CEO CTO CFO SMS KYC EMI API USB "
              "HTML HTTP CSS SQL XML IFSC SBI IPL BP ICU CV MBA DM QR NEFT RTGS OP CA BHK PG VIP GPS UP PHD "
              "HDFC ICICI MLA MRI ECG SIM PIN MP BA MA IP MCA BCA MBBS BSC BCOM LLB NCR NGO PNB "
-             "EPFO ESIC UAN PF AICTE IRCTC PRAN IIT NIT US UK WHO BMW WWE WTO WFH MAH".split())
+             "EPFO ESIC UAN PF AICTE IRCTC PRAN IIT NIT US UK WHO BMW WWE WTO WFH MAH SIP LIC PPF NPS ELSS ITR TDS".split())
 _SHOWN = {"PHD": "PhD", "MAH": "mAh"}
 # Two letters written as one word.
 _GLUED_TWO = {plain(w) for w in "टीवी सीडी आईडी एसी पीसी पीएम सीएम एमपी यूके यूएस आईटी एआई ओटी एचआर पीआर "

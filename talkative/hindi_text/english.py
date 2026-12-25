@@ -148,6 +148,7 @@ _HEAD_AFTER = _set("में पर पे दर्द के झुका झ
 _DOOR_AFTER = _set("लॉक बेल बंद खोलो खोल खोलना")
 _BYE_BEFORE = _set("कहा बोला बोली बोले ओके टाटा")
 _WAIT_AFTER = _set("कर करें करो करना करने करनी करके करता करती करते किया कीजिए करूँ करूं करूँगा करूँगी करेंगे करेगा करवा")
+_SHARED_AFTER = _set("गया गई गयी गए गये जा जाता जाती जाते जाएगा जाएगी जाना जाए चुका चुकी चुके रहा रही रहे कर के")
 _VEHICLE = _set("गाड़ी कार बाइक स्कूटर स्कूटी ऑटो ट्रक")
 _CROSSED = _set("सड़क रोड नदी पुल रास्ता सिग्नल चौराहा बॉर्डर सीमा लाइन हद गेट")
 _PARK_BEFORE = _set("पास ही यहाँ वहाँ बाहर सामने नीचे किनारे")
@@ -193,6 +194,8 @@ def two_readings(words):
                       and not all_words & _CROSSED)
             if parked:
                 _fixed(w, latin="park")
+        elif p == plain("बट"):  # "काम बट गया": was shared out
+            _fixed(w, latin=None if after in _SHARED_AFTER or not after else "but")
         elif p == plain("सन"):
             _fixed(w, latin="son" if before in _MINE else None)
         elif p == plain("डोर"):
@@ -344,7 +347,7 @@ def _numbers_in_english(words):
 
 _ARTICLE = _set("द दी")
 # Hindi words too (मोर, a peacock): English only with English on both sides.
-_BETWEEN = _table("डू=do मोर=more बट=but")
+_BETWEEN = _table("इज़=is डू=do मोर=more बट=but")
 
 
 def number_word(p):

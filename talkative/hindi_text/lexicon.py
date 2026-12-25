@@ -50,7 +50,11 @@ _OWN = {loan_key(k): v for k, v in (item.split("=") for item in """
 टायर=tyre हैप्पी=happy रिज़ल्ट=result रिजल्ट=result रिफ़ंड=refund रिफंड=refund पार्किंग=parking
 बुकिंग=booking फ़्लाइट=flight लीव=leave फार्म=farm क्रिएटर=creator ट्वेंटी=twenty थर्टी=thirty अपॉर्चुनिटी=opportunity ऑर्गेनिक=organic
 टेलीविज़न=television वेटेड=weighted वेइटेड=weighted प्रोपोज़ल=proposal प्रोपोजल=proposal रीशेड्यूल=reschedule रिशेड्यूल=reschedule
-रिस्केड्यूल=reschedule रिस्केट्यूल=reschedule ट्यूस्डे=Tuesday वेडनस्डे=Wednesday वेडनेस्डे=Wednesday वेन्सडे=Wednesday वेंसडे=Wednesday सैटर्डे=Saturday गोल्स=goals कोविन=CoWIN डे=day
+रिस्केड्यूल=reschedule रिस्केट्यूल=reschedule ट्यूस्डे=Tuesday वेडनस्डे=Wednesday वेडनेस्डे=Wednesday वेन्सडे=Wednesday वेंसडे=Wednesday सैटर्डे=Saturday गोल्स=goals
+इंश्योरेंस=insurance इन्श्योरेंस=insurance इंडिया=India सिक्योरिटी=security कोविड=Covid फाइनेंशियल=financial फ़ाइनेंशियल=financial
+एडुकेशन=education मैंडेटरी=mandatory मैन्डेट्री=mandatory अप्रोक्सिमेटली=approximately एक्ज़ैक्टली=exactly एग्ज़ैक्टली=exactly
+परमानेंट=permanent एग्जाम्पल=example एग्ज़ाम्पल=example रिकमेंड=recommend सजेशन=suggestion टॉपअप=top-up गारंटी=guarantee
+डिसेबिलिटी=disability एक्सटिंग्विशर=extinguisher लक्कीली=luckily लकीली=luckily कोविन=CoWIN डे=day
 """.split())}
 
 

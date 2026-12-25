@@ -134,7 +134,7 @@ class MayaTranscriber:
                                  f"<|im_start|>user\n{self._marker}<|im_end|>\n"
                                  "<|im_start|>assistant\nlanguage Hindi<asr_text>",
                 "multimodal_data": [base64.b64encode(_wav(audio)).decode()]},
-            "n_predict": min(512, int(32 + 15 * seconds)), "temperature": 0, "seed": 1,
+            "n_predict": min(800, int(32 + 28 * seconds)), "temperature": 0, "seed": 1,
             "cache_prompt": False, "stop": ["<|im_end|>"],
         }, timeout or 20 + 2 * seconds)
 
