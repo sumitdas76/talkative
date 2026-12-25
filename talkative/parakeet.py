@@ -50,6 +50,17 @@ def write_bpe_vocab(model_dir):
     tmp.replace(d / BPE_VOCAB)
 
 
+# What the model writes when it can't make out a very short recording, or
+# hears nothing at all (user report 2026-12-25: a quick word or two came out
+# as "Yeah."). Checked again with silence around it, see _second_look.
+_GUESSES = {"yeah", "okay", "ok", "oh", "mm", "mm-hmm", "mhm", "uh-huh", "um", "uh"}
+GUESS_PADS = (0.25, 0.5, 1.0)
+
+
+def _is_guess(text):
+    return text.strip().strip(".,!?").lower() in _GUESSES
+
+
 class ParakeetTranscriber:
     """One recognizer for the life of the model; a stream per dictation."""
 
@@ -98,4 +109,23 @@ class ParakeetTranscriber:
             text = self._decode(np.concatenate([pad, audio, pad]), sample_rate, hot)
             if text.strip():
                 logging.info("Parakeet: empty result, padded retry used")
+        if _is_guess(text):
+            text = self._second_look(audio, sample_rate, hot, text)
         return text.strip()
+
+    def _second_look(self, audio, sample_rate, hot, text):
+        """`text` is a lone "Yeah." or similar: said, or guessed? A real one
+        comes back the same however much silence is put around it."""
+        from faster_whisper.vad import get_speech_timestamps
+
+        if sample_rate == 16000 and not get_speech_timestamps(audio):
+            logging.info("Parakeet: guess on a recording without speech dropped")
+            return ""
+        again = []
+        for seconds in GUESS_PADS:
+            pad = np.zeros(int(sample_rate * seconds), dtype=np.float32)
+            again.append(self._decode(np.concatenate([pad, audio, pad]), sample_rate, hot).strip())
+        if sum(_is_guess(t) for t in again) >= 2:
+            return text
+        logging.info("Parakeet: guess replaced after a second look")
+        return next((t for t in again if t and not _is_guess(t)), "")
