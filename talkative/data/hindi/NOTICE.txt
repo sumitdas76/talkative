@@ -87,3 +87,8 @@ wordfreq's Hindi list. Because both rest on wordfreq data (see above for its sou
 two files are licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 No warranty.
 
+4. english_hindi.json
+english_hindi.json gives the Devanagari spelling of common English words. It is built by us
+(tools/make_english_hindi.py) from the CMU Pronouncing Dictionary (licence above), wordfreq's
+English list and the spellings in loanwords.json, and is licensed under CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). No warranty.

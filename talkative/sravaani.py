@@ -7,10 +7,15 @@ front end's numbers (mel.npz) and the token list (pieces.json) ship with
 Talkative in data/hindi. Like Canary it takes no prompt and no hotwords, so
 both arguments are accepted and ignored.
 
+Its decoder says which frame each token came from, so the pauses after words
+cost nothing to find: the transcript carries them (hindi_text.breaks.Paused)
+for the full stops.
+
 It drops whole phrases from long audio, so anything over 16 s is cut in
 pauses and transcribed piece by piece.
 """
 
+import itertools
 import json
 import re
 from pathlib import Path
@@ -18,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from . import hardware, speech_pieces
+from .hindi_text.breaks import Paused
 from .hindi_text.script import to_devanagari
 
 ENCODER = "encoder.int8.onnx"
@@ -32,6 +38,9 @@ MIN_SECONDS = 0.1
 _DURATIONS = 5          # the joint's last outputs: how many frames to move on
 _MAX_PER_FRAME = 10     # tokens without moving on, before forcing a move
 _STATE = 640
+
+# A silence this long after a word counts as a pause.
+PAUSE_SECONDS = 0.35
 
 
 class SravaaniTranscriber:
@@ -82,7 +91,9 @@ class SravaaniTranscriber:
         mel[:, length:] = p["pad_value"]
         return mel[None].astype(np.float32), np.array([length], np.int64)
 
-    def _decode(self, audio):
+    def _decode(self, audio, times=None):
+        """The text of `audio`. `times`, if given, receives (seconds, token
+        text) for every token.""" 
         features, length = self._mel(audio)
         encoded, frames = self._encoder.run(
             None, {self._enc_in[0]: features, self._enc_in[1]: length})[:2]
@@ -99,6 +110,8 @@ class SravaaniTranscriber:
                 skip = int(logits[-_DURATIONS:].argmax())
                 if token != self._blank:
                     tokens.append(token)
+                    if times is not None:
+                        times.append((t * len(audio) / RATE / int(frames[0]), self._pieces[token]))
                     h, c, last = h2, c2, token
                 added, t = added + 1, t + skip
             if added == _MAX_PER_FRAME:
@@ -116,6 +129,41 @@ class SravaaniTranscriber:
         # Never decode a recording with no speech in it.
         if not speech_pieces.has_speech(audio, RATE):
             return ""
-        texts = [self._decode(p) for p in speech_pieces.pieces(audio, RATE, MAX_PIECE_SECONDS)
-                 if p.size >= RATE * MIN_SECONDS]
-        return to_devanagari(" ".join(t for t in texts if t))
+        texts, times, offset = [], [], 0.0
+        for piece in speech_pieces.pieces(audio, RATE, MAX_PIECE_SECONDS):
+            if piece.size >= RATE * MIN_SECONDS:
+                heard = []
+                texts.append(self._decode(piece, heard))
+                times += [(offset + at, token) for at, token in heard]
+            offset += piece.size / RATE
+        text = to_devanagari(" ".join(t for t in texts if t))
+        words = _word_times(times)
+        if len(words) != len(text.split()):
+            return text
+        silences = [(a["end"] / RATE, b["start"] / RATE) for a, b in
+                    itertools.pairwise(speech_pieces._speech_spans(audio, RATE))]
+        return Paused(text, pause_after(words, silences))
+
+
+def _word_times(tokens):
+    """[first, last] second of each word, from (second, token text) pairs."""
+    words, fresh = [], True
+    for at, token in tokens:
+        if token.startswith(chr(0x2581)):
+            fresh = True
+        if not token.replace(chr(0x2581), "").strip():
+            continue
+        if fresh:
+            words.append([at, at])
+            fresh = False
+        else:
+            words[-1][1] = at
+    return words
+
+
+def pause_after(words, silences):
+    """Indexes of the words followed by a pause. `words` are [first, last]
+    seconds; `silences` are (start, end) seconds without speech."""
+    return {i for i, ((_, last), (first, _)) in enumerate(itertools.pairwise(words))
+            if any(end - start >= PAUSE_SECONDS and start < first + 0.15 and end > last - 0.05
+                   for start, end in silences)}

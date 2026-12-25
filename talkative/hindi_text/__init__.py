@@ -12,7 +12,18 @@ stays as spoken.
 import re
 import unicodedata
 
-from . import english, forms, numbers, numbers_en, punctuate, roman, tokens
+from . import (
+    breaks,
+    english,
+    forms,
+    letters,
+    lexicon,
+    numbers,
+    numbers_en,
+    punctuate,
+    roman,
+    tokens,
+)
 from .roman import plain
 from .script import to_devanagari
 
@@ -37,7 +48,10 @@ _EN_YOU = re.compile(
     r"(?i:(?<=\bdo )|(?<=\bcan )|(?<=\bare )|(?<=\bdid )|(?<=\bwill )|(?<=\bthank )|(?<=\bcould )|(?<=\bwould ))यू(?!\S)"
     rf"|(?<!\S)यू(?= (?:are|{_I_VERBS})\b)")
 _CAPITAL_DAYS = frozenset("""monday tuesday wednesday thursday friday saturday sunday january february april
-june july august september october november december""".split())
+june july august september october november december
+indian chinese american japanese english hindi""".split())
+# Maya writes these small.
+_CAPITAL_FORMS = {"usa": "USA", "uk": "UK", "uae": "UAE"}
 _STRAY_L = re.compile(r"(?<=\S)\s+l\s*$")
 
 
@@ -61,6 +75,18 @@ def _days(words):
     for w in words:
         if w.dev in _CAPITAL_DAYS:
             w.dev = w.dev.capitalize()
+        w.dev = _CAPITAL_FORMS.get(w.dev, w.dev)
+
+
+def _day_month(words):
+    """"पंद्रह व जनवरी": a lone व heard between a day and its month."""
+    months = {key[0] for key, (section, _) in lexicon.names().items() if section == "month" and len(key) == 1}
+    for i in range(len(words) - 2, 0, -1):
+        day = words[i - 1].every or words[i - 1].dev
+        if (words[i].p == plain("व") and words[i + 1].p in months and day.isascii() and day.isdigit()
+                and 1 <= int(day) <= 31 and tokens.joined(words[i - 1], words[i])
+                and tokens.joined(words[i], words[i + 1])):
+            del words[i]
 
 
 def _leftovers(words):
@@ -84,10 +110,10 @@ def _sentences(words):
 
 
 def _written(w, style):
+    if style == "devanagari":
+        return letters.devanagari(w.dev if w.every is None else w.every)
     if w.every is not None:
         return w.every
-    if style == "devanagari":
-        return w.dev
     if w.latin is not None:
         return w.latin
     if style == "mixed":
@@ -138,6 +164,9 @@ def convert(text, style="devanagari"):
         return text
     if "\n" in text:
         return "\n".join(convert(line, style) for line in text.split("\n"))
+    pauses = frozenset()
+    if isinstance(text, breaks.Paused):
+        pauses = breaks.keys(unicodedata.normalize("NFC", text), text.pauses)
     text = _SPLIT_RE.sub(r"\1", to_devanagari(unicodedata.normalize("NFC", text)).strip())
     text = _EN_YOU.sub("you", _EN_I.sub("I", text))
     if not _DEVANAGARI.search(text):
@@ -153,6 +182,7 @@ def convert(text, style="devanagari"):
     forms.join_short_forms(words)
     numbers_en.format_english(words)
     numbers.format_numbers(words)
+    _day_month(words)
     forms.address_letters(words)
     english.names(words)
     english.phrases(words)
@@ -161,6 +191,7 @@ def convert(text, style="devanagari"):
     english.loans(words)
     english.by_sound(words)
     punctuate.commas(words)
+    breaks.apply(words, punctuate.is_question, pauses)
 
     out = []
     for sentence in _sentences(words):
