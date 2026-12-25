@@ -90,13 +90,26 @@ def _capital(text):
     return text
 
 
-def _english_only(text):
-    """A dictation with no Hindi in it: only its spoken numbers change."""
+def _english_only(text, style):
+    """A dictation with no Hindi in it: its spoken numbers, the first
+    capital and the end mark."""
     words = tokens.split(text)
-    numbers_en.format_english(words)
-    if not any(w.every is not None for w in words):
+    if not words:
         return text
-    return " ".join(w.pre + (w.dev if w.every is None else w.every) + w.post for w in words)
+    numbers_en.format_english(words)
+    out = []
+    for sentence in _sentences(words):
+        shown = [w.dev if w.every is None else w.every for w in sentence]
+        if len(words) > 1:  # one word may be a search term
+            shown[0] = _capital(shown[0])
+        line = " ".join(w.pre + s + w.post for w, s in zip(sentence, shown))
+        if len(sentence) > 1 and sentence[0].p.lower() in _ASKING \
+                and sentence[-1].post[-1:] not in tuple(_END + ",;:"):
+            line += "?"
+            out.append(line)
+        else:
+            out.append(_end_mark(line, sentence, style))
+    return " ".join(out)
 
 
 def convert(text, style="devanagari"):
@@ -108,7 +121,7 @@ def convert(text, style="devanagari"):
         return "\n".join(convert(line, style) for line in text.split("\n"))
     text = to_devanagari(unicodedata.normalize("NFC", text)).strip()
     if not _DEVANAGARI.search(text):
-        return _english_only(text)
+        return _english_only(text, style)
     words = tokens.split(_STRAY_L.sub("", text))
     if not words:
         return text

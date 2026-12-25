@@ -29,7 +29,10 @@ _EN = _values(
     "फोर्टीन फ़ोर्टीन|फिफ्टीन फ़िफ़्टीन|सिक्सटीन|सेवनटीन|एटीन|नाइनटीन|ट्वेंटी ट्वेन्टी|थर्टी|फोर्टी फ़ोर्टी|"
     "फिफ्टी फ़िफ़्टी|सिक्सटी|सेवेंटी सेवनटी|एटी ऐटी|नाइंटी नाइनटी")
 _SCALES = {plain(k): v for k, v in (("hundred", 100), ("हंड्रेड", 100), ("thousand", 1000), ("थाउजेंड", 1000),
-                                     ("थाउजैंड", 1000))}
+                                     ("थाउजैंड", 1000),
+                                     ("थाउज़न्ड", 1000), ("थाउज़ेन्ड", 1000), ("थाउजंड", 1000),
+                                     ("थाउज़ैन्ड", 1000), ("थाउसेंड", 1000), ("थाउसैंड", 1000),
+                                     ("हन्ड्रेड", 100), ("हंड्रड", 100), ("हन्ड्रड", 100))}
 
 
 def _set(text):
@@ -419,6 +422,7 @@ def format_english(words):
                 _write(words, start, end, str(value))
             elif after in _MONEY and after not in _set("डॉलर डॉलर्स dollars dollar") and not (single and value == 1):
                 _write(words, start, end + 1, "₹" + numbers._indian(value))
-            elif (after in numbers._UNITS and value > 1) or (value >= 10 and (after in _COUNTED or after in _MONEY)):
+            elif ((after in numbers._UNITS and value > 1) or (value >= 10 and (after in _COUNTED or after in _MONEY))
+                  or (value >= 2000 and end - start > 1)):  # "thirty five thousand"
                 _write(words, start, end, numbers._indian(value) if value >= 10_000 else str(value))
         i = max(end, i + 1)
