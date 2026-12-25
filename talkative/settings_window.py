@@ -434,9 +434,20 @@ def _apply_nav_glyphs(style, sidebar, hover, chosen, edge, bar):
     ])
 
 
+# Pictures beside the choices in Settings > Appearance: one width, so their
+# labels line up, and a gap before the label.
+_CHOICE_W, _CHOICE_GAP = 32, 7
+
+
+def _with_gap(img):
+    out = Image.new("RGBA", (img.width + _CHOICE_GAP, img.height), (0, 0, 0, 0))
+    out.paste(img, (0, 0))
+    return out
+
+
 def _swatch(pal):
     """A small rounded chip: the accent, then the listening line's color."""
-    scale, w, h = 4, 44, 14
+    scale, w, h = 4, _CHOICE_W, 14
     colors = [pal["accent"], pal["line"]]
     img = Image.new("RGBA", (w * scale, h * scale), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -447,13 +458,13 @@ def _swatch(pal):
     ImageDraw.Draw(mask).rounded_rectangle(
         (0, 0, w * scale - 1, h * scale - 1), radius=4 * scale, fill=255)
     img.putalpha(mask)
-    return img.resize((w, h), Image.LANCZOS)
+    return _with_gap(img.resize((w, h), Image.LANCZOS))
 
 
 def _anim_glyph(style, color):
     """A small still drawing of a listening style, for its radio in
     Settings > Appearance: a wave, seven bars, or a dot in a ring."""
-    scale, w, h = 4, 34, 14
+    scale, w, h = 4, _CHOICE_W, 14
     img = Image.new("RGBA", (w * scale, h * scale), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     mid = h * scale / 2
@@ -485,7 +496,7 @@ def _anim_glyph(style, color):
             env = math.sin(math.pi * x) ** 1.5
             pts.append((x * (w - 2) * scale + scale, mid - math.sin(x * 4 * math.tau) * env * (mid - scale)))
         d.line(pts, fill=color, width=round(1.5 * scale), joint="curve")
-    return img.resize((w, h), Image.LANCZOS)
+    return _with_gap(img.resize((w, h), Image.LANCZOS))
 
 
 # The open window, for test scripts.
@@ -1184,52 +1195,53 @@ class _SettingsWindow(settings_speech.SpeechTab):
         look_col.grid(row=0, column=1, sticky="nsew")
         start = self._section(start_col, "Startup", first=True, grow=True)
         row = self._setting_row(start, "Start with Windows",
-                                f"Open {APP_NAME} when you sign in to Windows.")
+                                f"Open {APP_NAME} when you sign in to Windows.", wrap=190)
         ttk.Checkbutton(row, variable=self.var_autostart,
                         style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e",
                                                           padx=(24, 0))
 
         self._wide_columns.append((look_col, 10))
         look = self._section(look_col, "Appearance", first=True, grow=True)
-        row = self._setting_row(look, "Theme")
-        modes = ttk.Frame(row)
-        modes.grid(row=0, column=1, sticky="e")
-        for label, value in [("Light", "light"), ("Dark", "dark"),
-                             ("Follow Windows setting", "system")]:
-            ttk.Radiobutton(
-                modes, text=label, variable=self.var_theme, value=value,
-                command=self._theme_changed,
-            ).pack(side="left", padx=(16, 0))
+        # One grid, so the choices line up under each other in all three
+        # rows (user, 2026-12-25: right-aligned rows of different widths
+        # "look pretty odd").
+        grid = ttk.Frame(look)
+        grid.pack(fill="x")
+        grid.columnconfigure(0, weight=1)
+        for column in range(1, 5):
+            grid.columnconfigure(column, weight=2, uniform="choices")
+
+        def add_row(row, title, choices, variable, command):
+            ttk.Label(grid, text=title).grid(row=row, column=0, sticky="w", pady=5, padx=(0, 14))
+            for column, (label, value, image) in enumerate(choices, 1):
+                extra = {"image": image, "compound": "left"} if image else {}
+                last = column == len(choices)
+                ttk.Radiobutton(
+                    grid, text=label, variable=variable, value=value, command=command, **extra,
+                ).grid(row=row, column=column, columnspan=5 - column if last else 1, sticky="w")
+
+        add_row(0, "Theme", [("Light", "light", None), ("Dark", "dark", None),
+                             ("Same as Windows", "system", None)],
+                self.var_theme, self._theme_changed)
         # Color schemes (2026-10-26: the user chose to let people pick),
         # each shown with a swatch of its accent and pill colors.
         self.var_scheme = tk.StringVar(value=config.COLOR_SCHEME)
-        row = self._setting_row(look, "Color scheme")
-        schemes = ttk.Frame(row)
-        schemes.grid(row=0, column=1, sticky="e")
-        self._swatches = []
-        for name, pal in palette.PALETTES.items():
-            swatch = ImageTk.PhotoImage(_swatch(pal))
-            self._swatches.append(swatch)
-            ttk.Radiobutton(
-                schemes, text=pal["label"], image=swatch, compound="left",
-                variable=self.var_scheme, value=name, command=self._theme_changed,
-            ).pack(side="left", padx=(16, 0))
+        self._swatches = {name: ImageTk.PhotoImage(_swatch(pal))
+                          for name, pal in palette.PALETTES.items()}
+        add_row(1, "Color scheme", [(pal["label"], name, self._swatches[name])
+                                    for name, pal in palette.PALETTES.items()],
+                self.var_scheme, self._theme_changed)
         # Listening animation (2026-11-23, user request): each choice with a
         # small drawing of it in the scheme's line color; picking one plays
         # it at the bottom of the screen for a few seconds.
         self.var_listen = tk.StringVar(
             value=config.LISTEN_STYLE if config.LISTEN_STYLE in pill.STYLES else "line")
-        row = self._setting_row(look, "Listening animation")
-        anims = ttk.Frame(row)
-        anims.grid(row=0, column=1, sticky="e")
-        self._anim_imgs = {}
-        for style, label in (("line", "Line"), ("bars", "Bars"), ("pulse", "Pulse")):
-            img = ImageTk.PhotoImage(_anim_glyph(style, palette.get()["line"]))
-            self._anim_imgs[style] = img
-            ttk.Radiobutton(
-                anims, text=label, image=img, compound="left",
-                variable=self.var_listen, value=style, command=self._listen_style_changed,
-            ).pack(side="left", padx=(16, 0))
+        self._anim_imgs = {style: ImageTk.PhotoImage(_anim_glyph(style, palette.get()["line"]))
+                           for style in ("line", "bars", "pulse")}
+        add_row(2, "Listening animation",
+                [(label, style, self._anim_imgs[style])
+                 for style, label in (("line", "Line"), ("bars", "Bars"), ("pulse", "Pulse"))],
+                self.var_listen, self._listen_style_changed)
 
     def _listen_style_changed(self):
         """Applies at once (like the color scheme) and plays a preview;
