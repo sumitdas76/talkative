@@ -8,10 +8,20 @@ shared Hugging Face cache), so deleting them from the UI can't surprise other to
 download helper pointed at this folder; the same folder is passed to
 WhisperModel as download_root at load time.
 
-Voice model (MODELS): Canary 180M Flash only, since 2026-12-24 (9.9% word
-errors on 59 real clips in about half a second; canary.py). Fast (small.en),
-Best (Parakeet v3) and Accurate (distil-large-v3.5) are gone; files of
-theirs already on a PC are left alone.
+Voice models (MODELS), each with the languages it types (languages.py asks
+here which model a language needs):
+
+- Canary 180M Flash, the default: English, Spanish, French, German (9.9%
+  word errors on 59 real English clips in about half a second; canary.py).
+- Best (Parakeet TDT 0.6B v3), an optional download: English, Italian,
+  Portuguese, Dutch; it listens for the dictionary and names on screen.
+- Fast (small.en) and Accurate (distil-large-v3.5) are retired: never
+  offered or downloaded again. Their files stay until the user deletes them
+  in Settings, and an upgrade keeps using one while Canary downloads.
+- SraVaani (tier "hindi_fast"): Hindi, not offered until Hindi is a
+  language. Maya and the translator are not listed yet (hosting undecided);
+  each will be one more entry with its own files, hashes, languages and
+  min_ram_gb.
 """
 
 import hashlib
@@ -19,6 +29,7 @@ import os
 import shutil
 from pathlib import Path
 
+from . import hardware
 from .settings import settings_dir
 
 # RAM figures shown in Settings > General > Local, measured 2026-11-11 with
@@ -26,11 +37,15 @@ from .settings import settings_dir
 # dictation; loading briefly peaks higher). APP_RAM_MB is Talkative
 # itself with no model (UI, hotkey hook, audio).
 APP_RAM_MB = 200
-GRAMMAR_RAM_MB = 1700
+# "S1-mini" by "Superwhisper" in llama.cpp's server: 1.25 GB working set
+# (tools/hindi_study/p1_memory.py, 2026-12-25).
+GRAMMAR_RAM_MB = 1300
+# Below this much installed memory it isn't offered (hardware.fits).
+GRAMMAR_MIN_RAM_GB = 7
 # Bytes on disk once downloaded (MiB, measured 2026-11-11): the progress
 # bar's 100%. A later model update may differ a little, so the bar stops
 # at 99% until the download really ends.
-GRAMMAR_DOWNLOAD_MB = 1486
+GRAMMAR_DOWNLOAD_MB = 488
 
 MODELS = {
     # Canary 180M Flash (NVIDIA, CC-BY-4.0), int8 by sherpa-onnx. Files from
@@ -46,7 +61,8 @@ MODELS = {
             "decoder.int8.onnx": "e41a2ab9c0c2fe81a1e8ade5a45fb02a74bc4db7d1f91b89a54a25e2cf79cba2",
             "tokens.txt": "2dae6fc7815f9640645e0c765522b278ee0cef49b482d91f6913e334628d3e77",
         },
-        "english_only": True,
+        "languages": ("us_english", "spanish", "french", "german"),
+        "min_ram_gb": 0,  # the default: always offered
         "label": "Canary",
         "tagline": "Fast and light",
         "approx": "about 0.2 GB",
@@ -56,6 +72,81 @@ MODELS = {
         "ram_mb": 900,
         "load_note": "a few seconds",
         "points": ["Text in about a second", "Good with accents"],
+        "advice": "Works on this PC, no internet needed.",
+    },
+    # Parakeet TDT 0.6B v3 (NVIDIA, CC-BY-4.0), int8 by sherpa-onnx; the
+    # same pinned files as 1.3.30. Not in updater.MANAGED (pinned).
+    "best": {
+        "size": "parakeet-tdt-0.6b-v3-int8",
+        "engine": "sherpa",
+        "repo": "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+        "revision": "ed5d745623472f97cfc2e6c2916ee248798fc5a8",
+        "files": {
+            "encoder.int8.onnx": "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479",
+            "decoder.int8.onnx": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+            "joiner.int8.onnx": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+            "tokens.txt": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+        },
+        "languages": ("us_english", "italian", "portuguese", "dutch"),
+        "min_ram_gb": 7,
+        "label": "Best",
+        "tagline": "Fast and accurate",
+        "approx": "about 0.7 GB",
+        "download_gb": 0.7,
+        "download_mb": 640,
+        # Peak on the benchmark clips, 1564 MB (tools/light_models).
+        "ram_mb": 1600,
+        "load_note": "a few seconds",
+        "points": ["Text in about a second", "Listens for your own words and names"],
+        "advice": "Pick this if names matter to you.",
+    },
+    # Retired (see the module docstring): no "repo", never downloaded.
+    "fast": {
+        "size": "small.en",
+        "retired": True,
+        "english_only": True,
+        "languages": ("us_english",),
+        "min_ram_gb": 0,
+        "label": "Fast",
+        "download_gb": 0.5,
+        "download_mb": 464,
+        "ram_mb": 400,
+        "load_note": "a few seconds",
+    },
+    "accurate": {
+        "size": "distil-whisper/distil-large-v3.5-ct2",
+        "retired": True,
+        "english_only": True,
+        "languages": ("us_english",),
+        "min_ram_gb": 0,
+        "label": "Accurate",
+        "download_gb": 1.5,
+        "download_mb": 1446,
+        "ram_mb": 900,
+        "load_note": "about 10 to 20 seconds",
+    },
+    # SraVaani 1.0 (SPIRE Lab and ARTPARK, IISc; MIT), int8 ONNX by
+    # chrissmartin. Hindi only: no card until "hindi" is in languages.py.
+    "hindi_fast": {
+        "size": "sravaani-1.0-int8",
+        "engine": "sravaani",
+        "repo": "chrissmartin/sravaani-1.0-int8-onnx",
+        "revision": "f860704c4fc3fc6435cc975d2ccf306a6830691c",
+        "files": {
+            "encoder.int8.onnx": "c9093ff79ea6608a4caff06b2097ad24996b9a77f590efaa0fc05f7965177bb3",
+            "decoder_joint.onnx": "f59a9ddf8a8f23fac860043eadebe32724078c6d3b48f0ca9e37cf138096ab63",
+            "LICENSE": "e210d035b71bd2c1a1c9f76e1f65a35191b474862495dccdb3734293dcb6feeb",
+        },
+        "languages": ("hindi",),
+        "min_ram_gb": 5.5,
+        "label": "SraVaani",
+        "tagline": "Hindi",
+        "approx": "about 0.7 GB",
+        "download_gb": 0.7,
+        "download_mb": 650,
+        "ram_mb": 1000,
+        "load_note": "a few seconds",
+        "points": ["Hindi and Hinglish"],
         "advice": "Works on this PC, no internet needed.",
     },
 }
@@ -78,7 +169,8 @@ def tier_for_size(size):
 
 
 def engine(size):
-    """"canary" for Canary, "whisper" for faster-whisper models."""
+    """"canary", "sherpa" (Parakeet), "sravaani" or, for faster-whisper
+    models, "whisper"."""
     return MODELS.get(tier_for_size(size) or "", {}).get("engine", "whisper")
 
 
@@ -96,20 +188,92 @@ def sherpa_dir(size, base=None):
 
 
 def voice_tiers():
-    """Tiers to show as cards, in order: every current one, plus a retired
-    one while its files are still on the PC."""
+    """Tiers to show, in order: every current one, plus a retired one
+    while its files are still on the PC."""
     return [t for t, i in MODELS.items() if not i.get("retired") or is_downloaded(i["size"])]
 
 
-def default_size(ram=None):
+def languages_of(size):
+    """The language ids (languages.py) this model types."""
+    return MODELS.get(tier_for_size(size) or "", {}).get("languages", ("us_english",))
+
+
+def tiers_for(service):
+    """Current tiers that type language `service`, the default first."""
+    return [t for t, i in MODELS.items()
+            if not i.get("retired") and service in i["languages"]]
+
+
+def fits(tier, ram=None):
+    """Whether this PC has the installed memory for `tier`."""
+    return hardware.fits(MODELS[tier]["min_ram_gb"], ram)
+
+
+def offered(tier, ram=None):
+    """Whether Settings shows this model: it fits the PC, or it is already
+    on it (never hidden, so it can still be used and deleted)."""
+    return fits(tier, ram) or is_downloaded(MODELS[tier]["size"])
+
+
+def grammar_offered(installed, ram=None):
+    return installed or hardware.fits(GRAMMAR_MIN_RAM_GB, ram)
+
+
+def too_big(label):
+    """The one line shown instead of a model this PC can't hold."""
+    return f"{label} needs more memory than this PC has."
+
+
+def low_free_memory(size):
+    """True when there is less free memory right now than the model needs
+    at its peak: only worth a warning, free memory changes by the minute."""
+    free = hardware.free_ram_mb()
+    info = MODELS.get(tier_for_size(size) or "")
+    return bool(free and info and free < info["ram_mb"])
+
+
+def default_size():
     """The voice model for a new Local setup."""
     return MODELS[DEFAULT_TIER]["size"]
 
 
-def choose_voice_model(saved, current, ram=None):
-    """The voice model to run with at startup: the saved one while it is
-    still offered, else the default (a saved Fast, Best or Accurate)."""
-    return current if tier_for_size(current) else default_size()
+def choose_voice_model(saved, current, ram=None, service="us_english"):
+    """The voice model to run with at startup. `saved` is what
+    settings.load_into_config applied, `current` is config.MODEL_SIZE after
+    it, `service` the dictation language.
+    - A saved Canary stays.
+    - A saved Best that is downloaded stays (when it types the language).
+    - Never saved, only Best on the PC: Best.
+    - Anything else (a saved Fast or Accurate, a Best that is gone): Canary,
+      or Best when the language needs it and the PC can hold it."""
+    canary, best = MODELS["canary"]["size"], MODELS["best"]["size"]
+    saved_size = saved.get("model_size")
+    if saved_size == canary:
+        return canary
+    if service in MODELS["best"]["languages"]:
+        if is_downloaded(best) and (saved_size == best or service != "us_english"):
+            return best
+        if service not in MODELS["canary"]["languages"] and fits("best", ram):
+            return best
+    if not saved_size and not is_downloaded(canary) and is_downloaded(best):
+        return best
+    return canary
+
+
+def old_model(saved_size, chosen, service="us_english"):
+    """For an upgrade: a model already on the PC to keep dictating with
+    while `chosen` downloads, or None. Only when the saved choice is not a
+    current one (a model the user deleted isn't quietly replaced). The one
+    used before comes first; one that types the language before one that
+    doesn't."""
+    current = {i["size"] for i in MODELS.values() if not i.get("retired")}
+    if saved_size in current or is_downloaded(chosen):
+        return None
+    sizes = [saved_size] + [MODELS[t]["size"] for t in ("best", "accurate", "fast")]
+    have = [s for s in sizes
+            if tier_for_size(s) and s != chosen and engine(s) != "sravaani" and is_downloaded(s)]
+    have.sort(key=lambda s: service not in languages_of(s))
+    return have[0] if have else None
 
 
 def english_only(size):
@@ -272,6 +436,10 @@ def _download_sherpa(info, base=None):
         raise DownloadCheckFailed(
             "The downloaded voice model didn't pass its safety check "
             f"({', '.join(bad)}), so it was removed. Please try again.")
+    if info.get("engine") == "sherpa":
+        from . import parakeet
+
+        parakeet.write_bpe_vocab(d)  # hotwords need it (Best)
     (d / VERIFIED_MARKER).write_text(info["revision"] + "\n", encoding="utf-8")
 
 
@@ -348,7 +516,7 @@ def migrate_from_hf_cache():
         return
     for info in MODELS.values():
         size = info["size"]
-        if info.get("files") or is_downloaded(size):
+        if info.get("files") or info.get("retired") or is_downloaded(size):
             continue
         source = _repo_dir(size, base=old_hub)
         if source is not None and any(source.glob("snapshots/*/model.bin")):

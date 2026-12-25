@@ -4,13 +4,17 @@ PC. Mixed into settings_window._SettingsWindow, so `self` is the Settings
 window.
 
 Local-only since 1.3.28 (PROJECT_CHECKS "Feature 2026-12-05"): the Online
-card, the own Groq / Sarvam keys with their guides, Hindi and the Easy /
-Expert switch went with online processing. What's left: the voice model
-cards (pick one), the language (English, or Italian, Portuguese and Dutch
-with Best), the optional grammar model, and the memory it all uses.
+card, the own Groq / Sarvam keys with their guides and the Easy / Expert
+switch went with online processing. What's here: the language, the voice
+model cards for that language (pick one), the optional grammar model, any
+other model files still on the PC, and the memory it all uses. A model this
+PC is too small for gets one line instead of a card (model_manager.offered).
 
-The model cards and the grammar switch act at once, as they always did;
-the language is saved with Save.
+The model cards, the grammar switch and the "Use"/"Download" button for a
+language act at once; a language picked in the list is saved with Save.
+
+Hindi (with its output choices) will be one more language in languages.py;
+its cards come from model_manager.tiers_for("hindi") with no change here.
 """
 
 import threading
@@ -56,6 +60,7 @@ class SpeechTab:
     def _tab_speech(self, f):
         self._local_error = []
         self._use_after_download = None
+        self._language_after = None  # (tier, language) its button asked for
         self.var_speech_service = tk.StringVar(
             value=config.SPEECH_SERVICE if languages.valid(config.SPEECH_SERVICE)
             else "us_english")
@@ -72,50 +77,30 @@ class SpeechTab:
         slot = ttk.Frame(card)
         slot.pack(fill="x")
         self.local_status = ttk.Label(slot, text="", wraplength=_WRAP, justify="left")
-        self._local_status_shown = False
+        self.local_action = ttk.Button(slot)
+        self._local_status_shown = None
         models = ttk.Frame(card)
         models.pack(fill="x")
         self._build_models(models)
         self._render_speech()
 
     def _build_local_lang(self, parent):
-        """The language, when the voice model has more than English (languages.LOCAL_OTHER). Saved with Save."""
+        """The language list (languages.py). Saved with Save."""
         row = ttk.Frame(parent)
-        if languages.LOCAL_OTHER:
-            row.pack(side="right")
+        row.pack(side="right")
         ttk.Label(row, text="Language", style="Muted.TLabel").pack(side="left")
-        self._local_lang_ids = ["us_english", *languages.LOCAL_OTHER]
         self.local_lang_combo = ttk.Combobox(
             row, state="readonly", width=12,
-            values=[languages.LABELS[i] for i in self._local_lang_ids])
+            values=[languages.LABELS[i] for i in languages.IDS])
+        self.local_lang_combo.set(languages.LABELS[self.var_speech_service.get()])
         self.local_lang_combo.pack(side="left", padx=(8, 0))
         self.local_lang_combo.bind("<<ComboboxSelected>>", self._local_lang_picked)
-        # Gridded under the voice cards by _build_models.
-        self.local_lang_note = ttk.Label(parent.master, text="", style="Muted.TLabel")
-        self._local_lang_state = None
-
-    def _render_local_lang(self):
-        best = not model_manager.english_only(config.MODEL_SIZE)
-        service = self.var_speech_service.get()
-        if best:
-            label = languages.LABELS.get(service, "English")
-            state = "readonly"
-        else:
-            label, state = "English", "disabled"
-        note = ""
-        key = (label, state, note)
-        if key == self._local_lang_state:
-            return
-        self._local_lang_state = key
-        self.local_lang_combo.set(label)
-        self.local_lang_combo.config(state=state)
-        self.local_lang_note.config(text=note)
 
     def _local_lang_picked(self, _event=None):
         self.local_lang_combo.selection_clear()
         i = self.local_lang_combo.current()
-        self.var_speech_service.set(self._local_lang_ids[i] if i >= 0 else "us_english")
-        self._local_lang_state = None
+        self.var_speech_service.set(languages.IDS[i] if i >= 0 else "us_english")
+        self._build_tiles()
         self._render_speech()
 
     def _speech_widest(self):
@@ -126,8 +111,10 @@ class SpeechTab:
         return self._pages["Speech"].winfo_reqwidth()
 
     def _render_speech(self):
+        for tier in self._tiles:
+            self._render_model_tile(tier)
+        self._render_others()
         self._render_local_download()
-        self._render_local_lang()
         if getattr(self, "page", None) in getattr(self, "_pages", {}):
             self._fit_scroll()
 
@@ -139,40 +126,85 @@ class SpeechTab:
 
     # ---------------- what the chosen model still needs ----------------
 
-    def _local_need_text(self):
-        """What dictation still needs, naming the model; "" when the chosen
-        voice model is downloaded (the cards then say "In use")."""
-        if model_manager.is_downloaded(config.MODEL_SIZE):
-            return ""
-        tier = model_manager.tier_for_size(config.MODEL_SIZE) or model_manager.DEFAULT_TIER
+    def _active_size(self):
+        """The voice model loaded now, or None."""
+        active = getattr(self.model_controller, "active", None)
+        if active is not None:
+            return active()
+        if self.model_controller is None or self.model_controller.has_model():
+            return config.MODEL_SIZE
+        return None
+
+    def _local_need(self):
+        """(what dictation still needs, naming the model; the tier a button
+        under it would switch to; the button's text). ("", None, "") when
+        the chosen voice model is downloaded and types the chosen language."""
+        service, size = self.var_speech_service.get(), config.MODEL_SIZE
+        tier = languages.needed_tier(service, size)
+        if tier is not None:
+            info = model_manager.MODELS[tier]
+            label, need = info["label"], (f"{languages.LABELS[service]} needs the "
+                                          f"{info['label']} voice model.")
+            state = self._model_tile_state(tier, info["size"])
+            if not model_manager.offered(tier):
+                return f"{need} {model_manager.too_big(label)}", None, ""
+            if state == "download":
+                return f"{need} It is downloading.", None, ""
+            if state == "load":
+                return f"{need} It is loading.", None, ""
+            if model_manager.is_downloaded(info["size"]):
+                return need, tier, f"Use {label}"
+            return (f"{need} It isn't downloaded yet ({info['download_gb']} GB).",
+                    tier, f"Download {label}")
+        if model_manager.is_downloaded(size):
+            return "", None, ""
+        tier = model_manager.tier_for_size(size) or model_manager.DEFAULT_TIER
         info = model_manager.MODELS[tier]
-        if self._model_tile_state(tier, info["size"]) == "download":
-            return f"Downloading the {info['label']} voice model. Dictation starts when it's ready."
         chosen = info["label"]
-        current = [model_manager.MODELS[t] for t in model_manager.voice_tiers()
-                   if not model_manager.MODELS[t].get("retired")]
-        others = [i["label"] for i in current
-                  if i["label"] != chosen and model_manager.is_downloaded(i["size"])]
+        old = model_manager.tier_for_size(self._active_size() or "")
+        until = (f" Dictation uses {model_manager.MODELS[old]['label']} until then."
+                 if old and old != tier else "")
+        if self._model_tile_state(tier, info["size"]) == "download":
+            return (f"Downloading the {chosen} voice model."
+                    + (until or " Dictation starts when it's ready."), None, "")
+        if until:
+            return f"The {chosen} voice model isn't downloaded yet.{until}", None, ""
+        current = [t for t in model_manager.tiers_for(service) if model_manager.offered(t)]
+        others = [model_manager.MODELS[t]["label"] for t in current
+                  if t != tier and model_manager.is_downloaded(model_manager.MODELS[t]["size"])]
         if others:
             return (f"The {chosen} voice model isn't downloaded. Download it below, "
-                    f"or pick {others[0]}.")
-        names = " or ".join(i["label"] for i in current)
-        return f"Dictation needs a voice model. Download {names} below."
+                    f"or pick {others[0]}."), None, ""
+        names = " or ".join(model_manager.MODELS[t]["label"] for t in current)
+        return f"Dictation needs a voice model. Download {names} below.", None, ""
 
     def _render_local_download(self):
-        text = self._local_need_text()
-        if text != self.local_status.cget("text"):
+        text, tier, button = self._local_need()
+        shown = (text, tier, button)
+        if shown != self._local_status_shown:
+            self._local_status_shown = shown
+            self.local_status.pack_forget()
+            self.local_action.pack_forget()
             self.local_status.config(text=text)
-        if bool(text) != self._local_status_shown:
-            self._local_status_shown = bool(text)
             if text:
                 self.local_status.pack(anchor="w", pady=(6, 4))
             else:
-                self.local_status.pack_forget()
                 # Tk keeps a frame at its last size when its last child goes.
                 self.local_status.master.configure(width=1, height=1)
+            if tier:
+                self.local_action.config(
+                    text=button, command=lambda t=tier: self._use_for_language(t))
+                self.local_action.pack(anchor="w", pady=(0, 6))
         while self._local_error:
             messagebox.showerror(APP_NAME, self._local_error.pop(0), parent=self.root)
+
+    def _use_for_language(self, tier):
+        """The button under "Spanish needs the Canary voice model": switch to
+        that model (downloading it first), and with it to the language."""
+        if self._model_ops:
+            return
+        self._language_after = (tier, self.var_speech_service.get())
+        self._voice_picked(tier, model_manager.MODELS[tier])
 
     # Model cards. Worker threads only write _model_ops / _model_errors;
     # a ~300ms poll loop on the Tk thread reads them and is the only thing
@@ -185,87 +217,47 @@ class SpeechTab:
 
         outer = ttk.Frame(f)
         outer.pack(fill="x", pady=(2, 6))
-        # Voice models on one panel with their language (pick one), the
-        # grammar model on its own to the right (optional; user, 2026-11-29),
-        # each card with its download size, RAM and our advice. Column
-        # count follows however many tiers exist.
-        tiers = model_manager.voice_tiers()
-        n_tiles = len(tiers)
-        # Two groups side by side (2026-11-29, Framer's look): each a
-        # heading row, then its cards, all cards starting on one line so
-        # their text lines up across the groups; space and a hairline
-        # between the groups instead of a tinted panel round the voices.
-        outer.columnconfigure(0, weight=n_tiles, uniform="side")
-        outer.columnconfigure(2, weight=1, uniform="side")
+        self._outer = outer
+        # Two groups side by side (2026-11-29, Framer's look): the voice
+        # models for the chosen language (pick one), and the grammar model
+        # (optional) on its own to the right. Each a heading row, then its
+        # cards, all starting on one line, a hairline between the groups.
         outer.rowconfigure(1, weight=1)
         head = ttk.Frame(outer)
         head.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Label(head, text="VOICE MODEL", style="Cap.TLabel").pack(side="left")
-        if n_tiles > 1:
-            ttk.Label(head, text="pick one", style="Muted.TLabel").pack(side="left", padx=(8, 0))
+        self._pick_one = ttk.Label(head, text="pick one", style="Muted.TLabel")
         self._build_local_lang(head)
-        ttk.Separator(outer, orient="vertical").grid(row=0, column=1, rowspan=2,
-                                                     sticky="ns", padx=14)
-        tiles_row = ttk.Frame(outer)
-        tiles_row.grid(row=1, column=0, sticky="nsew")
-        for col in range(n_tiles):
-            tiles_row.columnconfigure(col, weight=1, uniform="tile")
-        tiles_row.rowconfigure(1, weight=1)
-
+        self._tiles_row = ttk.Frame(outer)
+        self._tiles_row.grid(row=1, column=0, sticky="nsew")
+        self._tiles_row.rowconfigure(1, weight=1)
         # One radio per voice card: picking one switches at once (no Save),
-        # like the grammar switch; disabled until that model is downloaded.
+        # like the grammar switch.
         self.var_voice = tk.StringVar(
             value=model_manager.tier_for_size(config.MODEL_SIZE) or model_manager.DEFAULT_TIER)
-        for col, tier in enumerate(tiers):
-            info = model_manager.MODELS[tier]
-            box = ttk.Frame(tiles_row, style="Card.TFrame", padding=(14, 12))
-            box.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 10, 0))
-            title_row = _card_title_row(box)
-            radio = ttk.Radiobutton(
-                title_row, text=f"{info['label']} - {info['tagline']}",
-                variable=self.var_voice, value=tier, style="Card.TRadiobutton",
-                command=lambda t=tier, i=info: self._voice_picked(t, i),
-            )
-            radio.pack(side="left")
-            points = _card_points(box, info["points"] + [
-                f"{info['download_gb']} GB download",
-                f"Uses about {model_manager.gb(info['ram_mb'])} of RAM"])
-            points.pack(anchor="w", fill="x", pady=(2, 0))
-            ttk.Label(box, text=info["advice"], style="Card.TLabel",
-                      wraplength=200).pack(anchor="w", pady=(6, 0))
-            # Status and buttons packed from the bottom: the three cards
-            # stretch to one height, so the buttons line up.
-            btn_row = ttk.Frame(box, style="CardBody.TFrame")
-            btn_row.pack(side="bottom", anchor="w", pady=(6, 0))
-            # Status and version share a line ("In use.  Version 1").
-            state_row = ttk.Frame(box, style="CardBody.TFrame")
-            state_row.pack(side="bottom", anchor="w", pady=(8, 0))
-            status = ttk.Label(state_row, text="", style="Card.TLabel", wraplength=200)
-            status.pack(side="left")
-            version_label = ttk.Label(state_row, text="", style="CardMuted.TLabel")
-            version_label.pack(side="left", padx=(8, 0))
-            bar = ttk.Progressbar(box, mode="indeterminate", length=100)
-            latency = points
-            action = ttk.Button(btn_row, style="Card.TButton")
-            delete = ttk.Button(
-                btn_row, text="Delete", style="Card.TButton",
-                command=lambda t=tier, i=info: self._model_delete(t, i),
-            )
-            self._tiles[tier] = {
-                "info": info, "box": box, "latency": latency, "radio": radio,
-                "btn_row": btn_row,
-                "version_label": version_label,
-                "status": status, "bar": bar,
-                "action": action, "delete": delete, "state": None,
-            }
+        # A line for each model this PC is too small for.
+        self._hidden_label = ttk.Label(outer, text="", style="Muted.TLabel",
+                                       justify="left", wraplength=600)
 
+        grammar_shown = model_manager.grammar_offered(
+            grammar_engine.is_installed() or grammar_engine.is_downloading())
+        divider = ttk.Separator(outer, orient="vertical")
         ghead = ttk.Frame(outer)
-        ghead.grid(row=0, column=2, sticky="ew", pady=(0, 8))
         ttk.Label(ghead, text="GRAMMAR", style="Cap.TLabel").pack(side="left")
         ttk.Label(ghead, text="optional", style="Muted.TLabel").pack(side="left", padx=(8, 0))
-        self._build_grammar_section(outer).grid(row=1, column=2, sticky="nsew")
-        # Under the voice cards: what the language choice can do.
-        self.local_lang_note.grid(in_=outer, row=2, column=0, sticky="w", pady=(8, 0))
+        gcard = self._build_grammar_section(outer)
+        self._grammar_shown = grammar_shown
+        if grammar_shown:
+            divider.grid(row=0, column=1, rowspan=2, sticky="ns", padx=14)
+            ghead.grid(row=0, column=2, sticky="ew", pady=(0, 8))
+            gcard.grid(row=1, column=2, sticky="nsew")
+        self._build_tiles()
+
+        # Model files on the PC that have no card here.
+        self._others = ttk.Frame(f)
+        self._others_shown = None
+        self._others_slot = ttk.Frame(f)
+        self._others_slot.pack(fill="x")
 
         # Total for the chosen combination.
         self.ram_label = ttk.Label(f, text="", wraplength=640)
@@ -282,6 +274,147 @@ class SpeechTab:
         )
         self._undoing = False
         self._poll_models()
+
+    def _build_tiles(self):
+        """(Re)build the voice cards for the chosen language: one per model
+        that types it and that this PC can hold, or already has."""
+        for child in self._tiles_row.winfo_children():
+            child.destroy()
+        self._tiles = {}
+        service = self.var_speech_service.get()
+        every = model_manager.tiers_for(service)
+        tiers = [t for t in every if model_manager.offered(t)]
+        n_tiles = max(1, len(tiers))
+        for col in range(2):
+            used = col < n_tiles
+            self._tiles_row.columnconfigure(col, weight=int(used),
+                                            uniform="tile" if used else "")
+        if self._grammar_shown:
+            self._outer.columnconfigure(0, weight=n_tiles, uniform="side")
+            self._outer.columnconfigure(2, weight=1, uniform="side")
+        else:
+            self._outer.columnconfigure(0, weight=1)
+        if len(tiers) > 1:
+            self._pick_one.pack(side="left", padx=(8, 0))
+        else:
+            self._pick_one.pack_forget()
+        for col, tier in enumerate(tiers):
+            info = model_manager.MODELS[tier]
+            box = ttk.Frame(self._tiles_row, style="Card.TFrame", padding=(14, 12))
+            box.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 10, 0))
+            title_row = _card_title_row(box)
+            radio = ttk.Radiobutton(
+                title_row, text=f"{info['label']} - {info['tagline']}",
+                variable=self.var_voice, value=tier, style="Card.TRadiobutton",
+                command=lambda t=tier, i=info: self._voice_picked(t, i),
+            )
+            radio.pack(side="left")
+            points = _card_points(box, info["points"] + [
+                f"{info['download_gb']} GB download",
+                f"Uses about {model_manager.gb(info['ram_mb'])} of RAM"])
+            points.pack(anchor="w", fill="x", pady=(2, 0))
+            ttk.Label(box, text=info["advice"], style="Card.TLabel",
+                      wraplength=200).pack(anchor="w", pady=(6, 0))
+            # Status and buttons packed from the bottom: the cards stretch
+            # to one height, so the buttons line up.
+            btn_row = ttk.Frame(box, style="CardBody.TFrame")
+            btn_row.pack(side="bottom", anchor="w", pady=(6, 0))
+            # Status and version share a line ("In use.  Version 1").
+            state_row = ttk.Frame(box, style="CardBody.TFrame")
+            state_row.pack(side="bottom", anchor="w", pady=(8, 0))
+            status = ttk.Label(state_row, text="", style="Card.TLabel", wraplength=200)
+            status.pack(side="left")
+            version_label = ttk.Label(state_row, text="", style="CardMuted.TLabel")
+            version_label.pack(side="left", padx=(8, 0))
+            bar = ttk.Progressbar(box, mode="indeterminate", length=100)
+            action = ttk.Button(btn_row, style="Card.TButton")
+            delete = ttk.Button(
+                btn_row, text="Delete", style="Card.TButton",
+                command=lambda t=tier, i=info: self._model_delete(t, i),
+            )
+            self._tiles[tier] = {
+                "info": info, "box": box, "latency": points, "radio": radio,
+                "btn_row": btn_row,
+                "version_label": version_label,
+                "status": status, "bar": bar,
+                "action": action, "delete": delete, "state": None,
+            }
+        # The line above the cards already says it for the language's model.
+        said = languages.needed_tier(self.var_speech_service.get(), config.MODEL_SIZE)
+        hidden = [model_manager.too_big(model_manager.MODELS[t]["label"])
+                  for t in every if t not in tiers and t != said]
+        if not self._grammar_shown:
+            hidden.append(model_manager.too_big('"S1-mini" by "Superwhisper"'))
+        self._hidden_label.config(text="\n".join(hidden))
+        if hidden:
+            self._hidden_label.grid(row=2, column=0, sticky="w", pady=(8, 0))
+        else:
+            self._hidden_label.grid_remove()
+
+    # Model files with no card: a retired model, a model that doesn't type
+    # the chosen language, the grammar model used before "S1-mini".
+
+    def _other_items(self):
+        """(key, text, size on disk in MB) for each."""
+        items = []
+        for tier in model_manager.voice_tiers():
+            info = model_manager.MODELS[tier]
+            if tier in self._tiles or not model_manager.is_downloaded(info["size"]):
+                continue
+            why = ("retired voice model" if info.get("retired") else
+                   f"not used for {languages.LABELS[self.var_speech_service.get()]}")
+            items.append((tier, f"{info['label']} ({why})", info["download_mb"]))
+        if grammar_engine.old_model_dir() is not None:
+            name = 'Old grammar model (replaced by "S1-mini" by "Superwhisper")'
+            items.append(("old_grammar", name,
+                          model_manager.folder_mb(grammar_engine.old_model_dir())))
+        return items
+
+    def _render_others(self):
+        items = self._other_items()
+        active = model_manager.tier_for_size(self._active_size() or "")
+        state = (tuple((k, t) for k, t, _ in items), active, config.MODEL_SIZE,
+                 tuple(sorted(self._model_ops)))
+        if state == self._others_shown:
+            return
+        self._others_shown = state
+        for child in self._others.winfo_children():
+            child.destroy()
+        if not items:
+            self._others.pack_forget()
+            self._others_slot.configure(width=1, height=1)
+            return
+        self._others.pack(in_=self._others_slot, fill="x", pady=(4, 8))
+        self._others.lift()
+        ttk.Label(self._others, text="OTHER MODELS ON THIS PC", style="Cap.TLabel").pack(
+            anchor="w", pady=(0, 4))
+        for key, text, mb in items:
+            row = ttk.Frame(self._others)
+            row.pack(fill="x", pady=(2, 0))
+            ttk.Label(row, text=f"{text}, {model_manager.gb(mb)}").pack(side="left")
+            if key == "old_grammar":
+                button = ttk.Button(row, text="Delete", command=self._old_grammar_delete)
+                button.pack(side="right")
+                continue
+            info = model_manager.MODELS[key]
+            if key in self._model_ops:
+                ttk.Label(row, text="Deleting…", style="Muted.TLabel").pack(side="right")
+            elif key == active and info["size"] != config.MODEL_SIZE:
+                chosen = model_manager.tier_for_size(config.MODEL_SIZE)
+                ttk.Label(row, style="Muted.TLabel", text=(
+                    f"In use until {model_manager.MODELS[chosen]['label']} is ready"
+                )).pack(side="right")
+            else:
+                ttk.Button(row, text="Delete",
+                           command=lambda t=key, i=info: self._model_delete(t, i)
+                           ).pack(side="right")
+
+    def _old_grammar_delete(self):
+        if messagebox.askyesno(
+            APP_NAME, "Delete the old grammar model?\n\nTalkative no longer uses it.",
+            parent=self.root,
+        ):
+            grammar_engine.delete_old_model()
 
     def _build_grammar_section(self, f):
         # Opt-in since 2026-11-11 (measured: rarely helps, often more than
@@ -303,9 +436,9 @@ class SpeechTab:
                                  style="Card.Switch.TCheckbutton",
                                  command=self._grammar_switched)
         _card_points(box, [
+            'Uses "S1-mini" by "Superwhisper"',
             "Fixes small grammar slips",
-            "2 to 6 seconds slower",
-            "1.5 GB download",
+            "0.5 GB download",
             f"Uses about {model_manager.gb(model_manager.GRAMMAR_RAM_MB)} of RAM",
         ]).grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
         ttk.Label(
@@ -357,9 +490,7 @@ class SpeechTab:
             return "download"
         if not model_manager.is_downloaded(size):
             return "none"
-        if size == config.MODEL_SIZE and (
-            self.model_controller is None or self.model_controller.has_model()
-        ):
+        if size == self._active_size():
             return "in_use"
         return "not_in_use"
 
@@ -406,9 +537,7 @@ class SpeechTab:
         bar.stop()
         bar.pack_forget()
 
-        if state == "none" and info.get("retired"):
-            status.config(text="Deleted.")  # retired: never offered again
-        elif state == "none":
+        if state == "none":
             status.config(text="Not downloaded.")
             action.config(
                 text="Download",
@@ -483,7 +612,7 @@ class SpeechTab:
                 grammar_engine.load_if_used()
             except Exception as exc:
                 self._model_errors.append(
-                    f"Could not download Optimize Narration:\n{exc}"
+                    f'Could not download "S1-mini" by "Superwhisper":\n{exc}'
                 )
             finally:
                 self._grammar_op = None
@@ -493,8 +622,8 @@ class SpeechTab:
     def _grammar_delete(self):
         if not messagebox.askyesno(
             APP_NAME,
-            "Remove the Optimize Narration files?\n\n"
-            "This frees about 1.5 GB. “Cleaned up” dictations will keep "
+            'Remove "S1-mini" by "Superwhisper"?\n\n'
+            "This frees about 0.5 GB. “Cleaned up” dictations will keep "
             "working with basic rules only. You can download it again "
             "any time from here.",
             icon="warning", parent=self.root,
@@ -526,6 +655,7 @@ class SpeechTab:
         self._render_grammar_tile()
         if self._grammar_tile["state"] == "download":
             self._show_download_progress(None)
+        self._render_others()
         self._render_local_download()
         self._render_ram()
         while self._model_errors:
@@ -648,13 +778,11 @@ class SpeechTab:
             in_use = model_manager.tier_for_size(config.MODEL_SIZE)
             if in_use and self.var_voice.get() != in_use:
                 self.var_voice.set(in_use)
-        for tier, tile in self._tiles.items():
-            size = tile["info"]["size"]
+        for tile in self._tiles.values():
             # A model that isn't downloaded can be picked too: picking it
             # downloads it, then switches (2026-11-29, user: a radio you
             # can't click, in a grey you can't see, looked broken).
-            ok = not busy and (
-                not tile["info"].get("retired") or size == config.MODEL_SIZE)
+            ok = not busy
             want = "normal" if ok else "disabled"
             if str(tile["radio"].cget("state")) != want:
                 tile["radio"].config(state=want)
@@ -672,9 +800,22 @@ class SpeechTab:
         if self.model_controller is None:
             return
         self._model_ops[tier] = "load"
-        self.model_controller.reload(
-            info["size"], on_done=lambda ok: self._model_ops.pop(tier, None)
-        )
+        # Picked through a language's button: the model is built for that
+        # language, which is saved once the switch works.
+        pending, self._language_after = self._language_after, None
+        before = config.SPEECH_SERVICE
+        if pending and pending[0] == tier:
+            config.SPEECH_SERVICE = pending[1]
+
+        def done(ok):
+            if pending and pending[0] == tier:
+                if ok:
+                    settings.save({"speech_service": pending[1]})
+                else:
+                    config.SPEECH_SERVICE = before
+            self._model_ops.pop(tier, None)
+
+        self.model_controller.reload(info["size"], on_done=done)
 
     def _model_delete_worker(self, tier, size):
         self._model_ops[tier] = "delete"
@@ -689,11 +830,11 @@ class SpeechTab:
 
     def _model_delete(self, tier, info):
         size = info["size"]
-        # The model to switch to first: a downloaded current one, Best first.
-        other_tiers = sorted(
-            (t for t, i in model_manager.MODELS.items()
-             if t != tier and not i.get("retired") and model_manager.is_downloaded(i["size"])),
-            key=lambda t: t != model_manager.DEFAULT_TIER)
+        # The model to switch to first: a downloaded one that types the same
+        # language, the default first.
+        other_tiers = [t for t in model_manager.tiers_for(config.SPEECH_SERVICE)
+                       if t != tier
+                       and model_manager.is_downloaded(model_manager.MODELS[t]["size"])]
         other_tier = other_tiers[0] if other_tiers else None
         other = model_manager.MODELS[other_tier] if other_tier else None
 

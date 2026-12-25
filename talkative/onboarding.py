@@ -18,6 +18,9 @@ window (Hide or the X) leaves it running, and it's tried again every
 app.MOVE_RETRY_SECONDS after a failure. This window only polls
 `status()` and draws it.
 
+- "upgrade": the model used before is retired (model_manager). It keeps
+  working until the new one is ready (app._start_upgrade).
+
 Built as a tk.Toplevel on the shared overlay thread (overlay_thread.py:
 several tk.Tk() roots across threads crashed the app).
 """
@@ -56,7 +59,17 @@ def show(kind, status, on_retry, notes=(), on_hide=None):
 
 def _texts(kind, info, notes):
     memory = model_manager.gb(model_manager.APP_RAM_MB + info["ram_mb"])
-    if kind == "move":
+    if kind == "upgrade":
+        title = "Talkative has a new voice model"
+        lines = [
+            (f"Talkative is downloading the {info['label']} voice model "
+             f"({info['download_gb']} GB, one time). Until it's ready, dictation "
+             "works as before."),
+            ("Your old model's files stay on this PC. You can delete them in "
+             "Settings, then Speech."),
+            f"Talkative will use about {memory} of memory.",
+        ]
+    elif kind == "move":
         title = "Talkative now works on your PC"
         lines = [
             "From this version, your voice is turned into text on this PC, not "
@@ -156,6 +169,8 @@ def _build(overlay, kind, status, on_retry, notes, on_hide):
                     bar.config(value=100)
                     state_label.config(foreground="", text=(
                         "Ready. Dictation now runs on this PC." if kind == "move"
+                        else f"Ready. Talkative now uses the {info['label']} model."
+                        if kind == "upgrade"
                         else "Ready. Talkative is starting the voice model."))
                     retry_btn.pack_forget()
                     hide_btn.config(text="Close")
@@ -164,7 +179,7 @@ def _build(overlay, kind, status, on_retry, notes, on_hide):
             elif shown == "failed":
                 if state["shown"] != "failed":
                     then = ("Dictation keeps working as before meanwhile."
-                            if kind == "move" else "Talkative tries again in a few minutes.")
+                            if kind != "first" else "Talkative tries again in a few minutes.")
                     state_label.config(foreground=error_fg, text=(
                         f"The download stopped: {now.get('error') or 'no connection'}. "
                         f"{then}"))

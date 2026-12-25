@@ -5,12 +5,16 @@ as the Optimize Narration engine, in place of the CTranslate2 Qwen model.
 
 It runs in llama.cpp's llama-server, a hidden child process that listens on
 127.0.0.1 only, behind a random key, and dies with Talkative (job object).
-Files: <models>/s1-mini/model.gguf and <models>/s1-mini/engine/.
+Files: <models>/s1-mini/model.gguf, its LICENSE and NOTICE, and
+<models>/s1-mini/engine/ (llama.cpp's server, with its licences). download()
+takes them from the publisher's own repository and llama.cpp's own release,
+both pinned and checked against their SHA-256; only then is the folder
+marked verified, and only a verified folder counts as installed.
 
 check() is the leash: the model may punctuate, capitalise, write numbers as
 digits and carry out a spoken correction, and nothing else. Any lost or new
-number, any new word, or words gone with no correction spoken: the text is
-used as it was.
+number, any new word, a currency sign nobody said, a changed -ing or -ed
+ending, or words gone with no correction spoken: the text is used as it was.
 """
 
 import ctypes
@@ -23,6 +27,8 @@ import subprocess
 import threading
 import time
 import urllib.request
+import zipfile
+from pathlib import Path
 
 from . import config, hardware, model_manager
 from .numbers import format_numbers
@@ -36,6 +42,41 @@ MAX_WORDS = 600  # the model is made for up to ~1,000 tokens
 
 _lock = threading.Lock()
 _proc = _job = _port = _key = None
+_epoch = 0  # bumped by unload(), so a start that is under way gives up
+
+# "S1-mini" by "Superwhisper": the publisher's own GGUF.
+_REPO = "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve"
+REVISION = "34add00a48a2e5d24e5a4ee5405a99620a3a240c"
+# name in the repository -> (name here, SHA-256)
+MODEL_FILES = {
+    "s1-mini-q4_k_m.gguf": (
+        "model.gguf", "3b41ebe2502cbd03e811d5d16b022f5ab551eda58d62597d152f89535003c634"),
+    "LICENSE": ("LICENSE", "f715982df6ce767ae64864d74b95644e5d658aab54717dbceeb252eb3cbcb421"),
+    "NOTICE": ("NOTICE", "6eb1e98a0d0046dd1b71da19d3b64ebccc12622e7d62e5efcad10298b4d66292"),
+}
+# llama.cpp (MIT), its CPU build for Windows x64.
+ENGINE_TAG = "b13683"
+ENGINE_URL = ("https://github.com/ggml-org/llama.cpp/releases/download/"
+              f"{ENGINE_TAG}/llama-{ENGINE_TAG}-bin-win-cpu-x64.zip")
+ENGINE_SHA256 = "ccda6033fdd95d62093ff3239e4ffc5edaf4eb08691e7457c2bc840f85c8e545"
+ENGINE_LICENSE_URL = f"https://raw.githubusercontent.com/ggml-org/llama.cpp/{ENGINE_TAG}/LICENSE"
+ENGINE_LICENSE_SHA256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+# The only files taken out of the zip: the server, the libraries it loads
+# (its import tables, plus the per-processor ones picked at run time) and
+# the licence shipped inside.
+ENGINE_FILES = (
+    "llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll",
+    "mtmd.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "LICENSE-LLVM-OpenMP",
+    *(f"ggml-cpu-{cpu}.dll" for cpu in (
+        "alderlake", "cannonlake", "cascadelake", "cooperlake", "haswell", "icelake",
+        "ivybridge", "piledriver", "sandybridge", "sapphirerapids", "skylakex", "sse42",
+        "x64", "zen4")),
+)
+
+
+class DownloadCancelled(RuntimeError):
+    pass
+
 
 
 def model_dir():
@@ -44,7 +85,65 @@ def model_dir():
 
 def is_installed():
     d = model_dir()
-    return (d / "model.gguf").is_file() and (d / "engine" / "llama-server.exe").is_file()
+    return ((d / model_manager.VERIFIED_MARKER).is_file() and (d / "model.gguf").is_file()
+            and (d / "engine" / "llama-server.exe").is_file())
+
+
+def _fetch(url, path, sha256, cancel=None):
+    """Download url to path, keeping it only if it matches sha256. A file
+    already there with that hash is kept and not fetched again."""
+    if path.is_file() and model_manager._sha256(path) == sha256:
+        return
+    part = path.with_name(path.name + ".part")
+    request = urllib.request.Request(url, headers={"User-Agent": "Talkative"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply, open(part, "wb") as f:
+            for chunk in iter(lambda: reply.read(1 << 20), b""):
+                if cancel is not None and cancel.is_set():
+                    raise DownloadCancelled("The download was cancelled.")
+                f.write(chunk)
+        if model_manager._sha256(part) != sha256:
+            raise model_manager.DownloadCheckFailed(
+                f'A downloaded "S1-mini" file didn\'t pass its safety check ({path.name}), '
+                "so it was removed. Please try again.")
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def unpack_engine(archive, folder):
+    """Take ENGINE_FILES, and nothing else, out of the zip. The names
+    written are ours, never the archive's, so nothing can land outside
+    `folder`."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as z:
+        missing = [n for n in ENGINE_FILES if n not in z.namelist()]
+        if missing:
+            raise model_manager.DownloadCheckFailed(
+                f"The cleanup engine's archive is missing {', '.join(missing[:3])}.")
+        for name in ENGINE_FILES:
+            (folder / name).write_bytes(z.read(name))
+
+
+def download(cancel=None):
+    """Blocking (call from a worker thread). Raises on failure or when
+    `cancel` (a threading.Event) is set; until everything is in place and
+    checked, is_installed() stays False."""
+    unload()
+    d = model_dir()
+    engine = d / "engine"
+    engine.mkdir(parents=True, exist_ok=True)
+    (d / model_manager.VERIFIED_MARKER).unlink(missing_ok=True)
+    archive = d / "engine.zip"
+    _fetch(ENGINE_URL, archive, ENGINE_SHA256, cancel)
+    unpack_engine(archive, engine)
+    archive.unlink(missing_ok=True)
+    _fetch(ENGINE_LICENSE_URL, engine / "LICENSE-llama.cpp", ENGINE_LICENSE_SHA256, cancel)
+    for remote, (name, sha256) in MODEL_FILES.items():
+        _fetch(f"{_REPO}/{REVISION}/{remote}", d / name, sha256, cancel)
+    (d / model_manager.VERIFIED_MARKER).write_text(f"{REVISION}\n{ENGINE_TAG}\n",
+                                                   encoding="utf-8")
 
 
 def _kill_with_us(proc):
@@ -89,7 +188,10 @@ def loaded():
 def load():
     """Start the engine; True when it answers. Never raises."""
     global _proc, _job, _port, _key
+    epoch = _epoch
     with _lock:
+        if epoch != _epoch:
+            return False
         if loaded():
             return True
         if not is_installed():
@@ -109,7 +211,7 @@ def load():
                 stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             _job = _kill_with_us(_proc)
             end = time.time() + 60
-            while time.time() < end and loaded():
+            while time.time() < end and loaded() and epoch == _epoch:
                 try:
                     _call("/health", timeout=1)
                     _generate("so the meeting is on friday", 30)
@@ -133,6 +235,13 @@ def _stop():
 
 
 def unload():
+    """Stop the engine. Doesn't wait for a start that is under way: the
+    process is killed first, which ends load()'s wait at once."""
+    global _epoch
+    _epoch += 1
+    proc = _proc
+    if proc is not None:
+        proc.kill()
     with _lock:
         _stop()
 
@@ -179,12 +288,51 @@ def _words(text):
     return out
 
 
+# A currency sign may only appear if it was in the text or the money was said.
+_CURRENCY = {"$": r"\bdollars?\b|\bbucks?\b", "\u20ac": r"\beuros?\b",
+             "\u00a3": r"\bpounds?\b", "\u20b9": r"\brupees?\b|\brs\b",
+             "\u00a5": r"\byen\b|\byuan\b"}
+
+
+def _root(word):
+    """(word without -ing/-ed/-es/-s, a silent e and a doubled consonant;
+    the -ing or -ed it had)."""
+    ending = next((e for e in ("ing", "ed") if word.endswith(e) and len(word) - len(e) >= 2), "")
+    if ending:
+        root = word[:-len(ending)]
+    else:
+        root = word[:-2] if word.endswith("es") else word.removesuffix("s")
+    if len(root) > 2 and root[-1] == root[-2]:
+        root = root[:-1]
+    return root.rstrip("e") or root, ending
+
+
+def _ending_changed(inp_words, out_words):
+    """A word that came back with -ing or -ed added or taken off ("finish"
+    -> "finishing"): that changes what was meant. Plain -s agreement
+    fixes pass."""
+    had = set(inp_words)
+    for new in set(out_words) - had:
+        root, ending = _root(new)
+        for old in had - set(out_words):
+            other_root, other = _root(old)
+            if other_root == root and other != ending:
+                return f"{old} -> {new}"
+    return None
+
+
 def check(inp, out):
     """None when `out` may replace `inp`, else why not."""
     if not out:
         return "empty"
+    for sign, spoken in _CURRENCY.items():
+        if sign in out and sign not in inp and not re.search(spoken, inp, re.IGNORECASE):
+            return f"currency sign {sign} added"
     corrected = bool(_CUE.search(inp))
     a, b = _words(inp), _words(out)
+    changed = _ending_changed(a, b)
+    if changed:
+        return f"ending changed ({changed})"
     di, do = _digits(inp), _digits(out)
     if di != do:
         it = iter(di)

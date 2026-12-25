@@ -32,7 +32,7 @@ class CanaryTranscriber:
 
     device = "cpu"
 
-    def __init__(self, model_dir):
+    def __init__(self, model_dir, language="en"):
         import sherpa_onnx
 
         d = Path(model_dir)
@@ -40,8 +40,8 @@ class CanaryTranscriber:
             encoder=str(d / ENCODER),
             decoder=str(d / DECODER),
             tokens=str(d / TOKENS),
-            src_lang="en",
-            tgt_lang="en",
+            src_lang=language,
+            tgt_lang=language,
             num_threads=hardware.cpu_threads(),
         )
         # Half a second of silence: runs the whole model once, so a broken

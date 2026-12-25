@@ -10,6 +10,9 @@ HOTKEY = (keyboard.Key.ctrl_r,)
 
 # The voice model: a "size" in model_manager.MODELS.
 MODEL_SIZE = "canary-180m-flash-int8"
+# Tests only (hardware.fits): pretend this PC has this much memory, in GB.
+# Not a setting; None = ask Windows.
+SIMULATED_RAM_GB = None
 DEVICE = "cpu"
 COMPUTE_TYPE = "int8"
 

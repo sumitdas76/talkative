@@ -15,6 +15,8 @@ import functools
 import os
 from ctypes import wintypes
 
+from . import config
+
 
 @functools.lru_cache(maxsize=None)
 def physical_cores():
@@ -46,23 +48,74 @@ def cpu_threads():
     return max(2, min(8, physical_cores()))
 
 
-@functools.lru_cache(maxsize=None)
-def ram_gb():
-    try:
-        class _Mem(ctypes.Structure):
-            _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD),
-                        ("total", ctypes.c_ulonglong), ("avail", ctypes.c_ulonglong),
-                        ("total_page", ctypes.c_ulonglong), ("avail_page", ctypes.c_ulonglong),
-                        ("total_virtual", ctypes.c_ulonglong), ("avail_virtual", ctypes.c_ulonglong),
-                        ("avail_ext", ctypes.c_ulonglong)]
+def _memory_status():
+    """(installed, free) physical memory in bytes, as Windows reports it."""
 
-        m = _Mem()
-        m.length = ctypes.sizeof(_Mem)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
-            return round(m.total / 2**30, 1)
+    class _Mem(ctypes.Structure):
+        _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD),
+                    ("total", ctypes.c_ulonglong), ("avail", ctypes.c_ulonglong),
+                    ("total_page", ctypes.c_ulonglong), ("avail_page", ctypes.c_ulonglong),
+                    ("total_virtual", ctypes.c_ulonglong), ("avail_virtual", ctypes.c_ulonglong),
+                    ("avail_ext", ctypes.c_ulonglong)]
+
+    m = _Mem()
+    m.length = ctypes.sizeof(_Mem)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+        raise OSError("GlobalMemoryStatusEx failed")
+    return m.total, m.avail
+
+
+def _simulated_ram_gb():
+    """For tests only, never shown to users: config.SIMULATED_RAM_GB or the
+    TALKATIVE_SIMULATE_RAM_GB environment variable."""
+    value = config.SIMULATED_RAM_GB
+    if value is None:
+        value = os.environ.get("TALKATIVE_SIMULATE_RAM_GB")
+    try:
+        return None if value in (None, "") else float(value)
+    except ValueError:
+        return None
+
+
+@functools.lru_cache(maxsize=None)
+def _installed_ram_gb():
+    try:
+        return round(_memory_status()[0] / 2**30, 1)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def ram_gb():
+    """Installed memory in GB (what Windows can use: a little under the
+    size on the box), 0.0 when it can't be read."""
+    simulated = _simulated_ram_gb()
+    return _installed_ram_gb() if simulated is None else simulated
+
+
+def free_ram_mb():
+    """Memory free right now in MB, 0 when it can't be read."""
+    try:
+        return int(_memory_status()[1] / 2**20)
     except Exception:
-        pass
-    return 0.0
+        return 0
+
+
+def fits(min_ram_gb, ram=None):
+    """Whether a model needing `min_ram_gb` installed memory is offered.
+    Unknown memory offers everything.
+
+    Where the minimums come from (model_manager): measured peak of the
+    model, plus about 0.2 GB for Talkative, plus about 4.5 GB that Windows
+    11 and a browser with a few tabs want. Windows reports less than the box
+    says (graphics take some: an "8 GB" PC shows 7.0 to 7.9, this 32 GB one
+    28.7), so each minimum sits below the nominal size it is meant to admit.
+    - Canary 0.9 GB: no minimum. It is the default; hiding it would leave a
+      small PC with nothing.
+    - Best 1.6 GB: 1.6 + 0.2 + 4.5 = 6.3, set to 7 (8 GB PCs; as 1.3.30).
+    - "S1-mini" 1.3 GB, beside Canary's 0.9: 2.4 + 4.5 = 6.9, set to 7.
+    - SraVaani 1.0 GB: 1.0 + 0.2 + 4.5 = 5.7, set to 5.5 (6 GB PCs)."""
+    ram = ram_gb() if ram is None else ram
+    return not ram or ram >= min_ram_gb
 
 
 @functools.lru_cache(maxsize=None)

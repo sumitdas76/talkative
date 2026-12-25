@@ -133,15 +133,22 @@ def download():
     model_manager.download() for the speech model; the UI shows an
     indeterminate progress bar, not a percentage. Raises on failure (empty
     GRAMMAR_HF_REPO, network error, etc.) -- callers must catch."""
+    global _downloading
     if config.GRAMMAR_BACKEND == "s1":
-        raise RuntimeError("Not available for download in this trial version.")
+        with _download_lock:
+            if not is_installed():
+                _downloading = True
+                try:
+                    s1_cleanup.download()
+                finally:
+                    _downloading = False
+        return
     if not config.GRAMMAR_HF_REPO:
         raise RuntimeError("No grammar engine download source is configured.")
     from huggingface_hub import snapshot_download
 
     # One download at a time: Settings' Download button and the background
     # download from Local setup may overlap.
-    global _downloading
     with _download_lock:
         if not is_installed():
             _downloading = True
@@ -229,6 +236,23 @@ def unload():
     with _lock:
         _generator = None
         _tokenizer = None
+
+
+def old_model_dir():
+    """The folder of the grammar model used before "S1-mini" while its
+    files are still on this PC, else None."""
+    if config.GRAMMAR_BACKEND != "s1":
+        return None
+    d = model_manager.models_dir() / config.GRAMMAR_MODEL_DIR
+    return d if (d / "model.bin").is_file() else None
+
+
+def delete_old_model():
+    import shutil
+
+    d = old_model_dir()
+    if d is not None:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def delete():

@@ -1,19 +1,37 @@
 import numpy as np
 from faster_whisper import WhisperModel
 
-from . import config, hardware, model_manager
+from . import config, hardware, languages, model_manager
 
 
-def make(size, download_root=None):
-    """The voice model for a MODELS size: Canary (sherpa-onnx) or Whisper
-    (faster-whisper), loaded and test-run. download_root is the models
-    folder (default: model_manager.models_dir())."""
+def make(size, download_root=None, language=None):
+    """The voice model for a MODELS size: Canary or Parakeet (sherpa-onnx),
+    or Whisper (faster-whisper), loaded and test-run. download_root is the
+    models folder (default: model_manager.models_dir()). language is the
+    code Canary is built for (default: the chosen language, or "en" when it
+    can't type that). The result carries .size and .language."""
     root = download_root or str(model_manager.models_dir())
-    if model_manager.engine(size) == "canary":
+    kind = model_manager.engine(size)
+    if kind == "canary":
         from .canary import CanaryTranscriber
 
-        return CanaryTranscriber(model_manager.sherpa_dir(size, base=root))
-    return Transcriber(size, config.DEVICE, config.COMPUTE_TYPE, download_root=root)
+        language = language or languages.code(False, size)
+        model = CanaryTranscriber(model_manager.sherpa_dir(size, base=root), language)
+    elif kind == "sherpa":
+        from .parakeet import ParakeetTranscriber
+
+        model = ParakeetTranscriber(model_manager.sherpa_dir(size, base=root))
+        language = None  # detects it itself
+    elif kind == "sravaani":
+        from .sravaani import SravaaniTranscriber
+
+        model = SravaaniTranscriber(model_manager.sherpa_dir(size, base=root))
+        language = None
+    else:
+        model = Transcriber(size, config.DEVICE, config.COMPUTE_TYPE, download_root=root)
+        language = None
+    model.size, model.language = size, language
+    return model
 
 
 class Transcriber:

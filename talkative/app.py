@@ -176,7 +176,12 @@ class TalkativeApp:
         applied = settings.load_into_config()
         # A saved voice model that is no longer offered (Fast, Best) becomes
         # the default. Not saved: it is worked out the same at every start.
-        config.MODEL_SIZE = model_manager.choose_voice_model(applied, config.MODEL_SIZE)
+        config.MODEL_SIZE = model_manager.choose_voice_model(
+            applied, config.MODEL_SIZE, service=config.SPEECH_SERVICE)
+        # Upgrading from a retired model: keep using it until the new one
+        # is downloaded (run).
+        self._old_size = model_manager.old_model(
+            applied.get("model_size"), config.MODEL_SIZE, config.SPEECH_SERVICE)
         settings.remove_old_examples()
         self.recorder = AudioRecorder(
             sample_rate=config.SAMPLE_RATE, device=config.INPUT_DEVICE
@@ -250,6 +255,9 @@ class TalkativeApp:
             reload=self.reload_model,
             unload=self.unload_model,
             has_model=lambda: self.transcriber is not None,
+            # The model that is loaded now (not the chosen one while an
+            # upgrade downloads).
+            active=lambda: getattr(self.transcriber, "size", None),
             # The voice model the setup window is downloading, or None.
             setting_up=lambda: (config.MODEL_SIZE if self._moving
                                 and self._setup["state"] == "downloading" else None),
@@ -281,6 +289,7 @@ class TalkativeApp:
         self._chord_active = False
         self._refresh_hotkey_label()
         self._sync_processing_mode()
+        self._sync_language()
         if self.transcriber is not None and not self._recording:
             self.tray.set_idle()  # refresh the tooltip with the new hotkey
         self.tray.notify("Settings saved.")
@@ -322,7 +331,7 @@ class TalkativeApp:
             self._setup_retry = threading.Event()
         threading.Thread(target=self._set_up_local, daemon=True,
                          name="set-up-local").start()
-        later = ("Dictation works as before meanwhile." if kind == "move"
+        later = ("Dictation works as before meanwhile." if kind != "first"
                  else "Talkative says when dictation is ready.")
         onboarding.show(
             kind, status=lambda: dict(self._setup), on_retry=self._setup_retry.set,
@@ -380,6 +389,67 @@ class TalkativeApp:
         finally:
             self._moving = False
 
+    def _start_upgrade(self, old):
+        """The chosen voice model isn't downloaded but a retired one is on
+        this PC: dictate with that while the new one downloads
+        (_set_up_local, which then loads it in its place)."""
+        self._load_old_model(old)
+        self._start_setup("upgrade")
+
+    def _load_old_model(self, size):
+        def _load():
+            try:
+                model = make_transcriber(size)
+            except Exception:
+                logging.getLogger(__name__).warning("could not load the old voice model %s", size,
+                                exc_info=True)
+                return
+            with self._mode_lock:
+                # The new model may have finished first; never replace it.
+                if self._cloud_active() or self.transcriber is not None:
+                    return
+                self.transcriber = model
+            self.tray.set_mode_label("Local")
+            self.tray.set_idle()
+            self.tray.notify(f"Ready. {self._ready_hint()}")
+
+        threading.Thread(target=_load, daemon=True).start()
+
+    def _active_size(self):
+        """The voice model that is loaded now (it differs from
+        config.MODEL_SIZE while an upgrade downloads)."""
+        return getattr(self.transcriber, "size", None) or config.MODEL_SIZE
+
+    def _language_problem(self):
+        """Why the chosen language can't be typed right now, or None. Never
+        type English for someone who chose another language."""
+        if self._cloud_active() or self.transcriber is None:
+            return None
+        service, size = config.SPEECH_SERVICE, self._active_size()
+        tier = languages.needed_tier(service, size)
+        if tier is not None:
+            return (f"{languages.LABELS.get(service, service)} needs the "
+                    f"{model_manager.MODELS[tier]['label']} voice model. "
+                    "Open Settings, then Speech.")
+        built = getattr(self.transcriber, "language", None)
+        if built and built != languages.code(False, size):
+            return "Still getting ready for the new language. Try again in a moment."
+        return None
+
+    def _sync_language(self):
+        """Canary is built for one language: rebuild it after a change."""
+        if self._cloud_active() or self.transcriber in (None, _CLOUD_TRANSCRIBER):
+            return
+        size, built = self._active_size(), getattr(self.transcriber, "language", None)
+        if (built and languages.local_ok(config.SPEECH_SERVICE, size)
+                and built != languages.code(False, size)):
+            self.reload_model(size)
+
+    def _warn_low_memory(self, size):
+        if model_manager.low_free_memory(size):
+            self.tray.notify("This PC is short of free memory right now. Dictation "
+                             "may be slow until other programs are closed.")
+
     def _sync_processing_mode(self):
         """Switch local <-> cloud model state after Settings is saved. A
         no-op when the mode didn't actually change -- called on every save,
@@ -429,6 +499,7 @@ class TalkativeApp:
         def _load():
             try:
                 model_manager.migrate_from_hf_cache()
+                self._warn_low_memory(config.MODEL_SIZE)
                 model = make_transcriber(config.MODEL_SIZE)
                 # Loading takes seconds (longer on slow PCs). If the user
                 # switched to Cloud meanwhile, drop the model instead of
@@ -471,6 +542,7 @@ class TalkativeApp:
             self.tray.set_loading("switching model...")
             ok = False
             try:
+                self._warn_low_memory(size)
                 self.transcriber = make_transcriber(size)
                 config.MODEL_SIZE = size
                 settings.save({"model_size": size})
@@ -644,6 +716,11 @@ class TalkativeApp:
                 )
             else:
                 self.tray.notify("Still loading the speech model, please wait...")
+            return
+
+        problem = self._language_problem()
+        if problem:
+            error_toast.show(problem, seconds=config.NOT_TYPED_SECONDS)
             return
 
         if not is_focus_editable():
@@ -1151,8 +1228,14 @@ class TalkativeApp:
             self._keys_waiting = False
 
     def _process_audio_inner(self, audio, info="", context=None, press=None):
+        # Settings may have changed while this one was being recorded.
+        problem = self._language_problem()
+        if problem:
+            self._not_typed(f"{problem} Nothing was typed.")
+            return
+        size = self._active_size()
         # Another language (languages.py) has its own sentence.
-        base_prompt = (languages.stt_prompt(self._cloud_active())
+        base_prompt = (languages.stt_prompt(self._cloud_active(), size)
                        or config.PUNCTUATION_PROMPT)
         # The text before the cursor goes last: Whisper reads the prompt as
         # what was said just before, so this dictation continues it
@@ -1207,6 +1290,11 @@ class TalkativeApp:
             last_trim.secs = 0.0
         if info and trim:
             info += f", {trim:.1f}s silence trimmed"
+        if not text.strip():
+            text, borrowed = self._second_model(audio, size)
+            if borrowed:
+                info = f"{info}, Best heard nothing, used Canary" if info else \
+                    "Best heard nothing, used Canary"
 
         raw = text
         # Symbol words ("underscore", "dot") first, before anything else
@@ -1217,7 +1305,7 @@ class TalkativeApp:
         # instead of expecting "dot" to survive verbatim.
         # Another language (languages.py): the rules below read English
         # words, so only the sentence end and the personal dictionary run.
-        language = languages.text_code(self._cloud_active())
+        language = languages.text_code(self._cloud_active(), size)
         if language != "en":
             (text, after_fillers, after_corrections, after_collapse,
              grammar_secs) = self._other_language(text, language)
@@ -1323,6 +1411,25 @@ class TalkativeApp:
         stages["paste"] = outcome
         diagnostics.send(audio, cloud, stages)
 
+    def _second_model(self, audio, size):
+        """Best heard nothing: try Canary, if it is on the PC and types the
+        language (Canary itself returns nothing for audio with no speech).
+        Returns (text, whether it was used)."""
+        canary = model_manager.MODELS["canary"]["size"]
+        if (self._cloud_active() or getattr(self._job_blank, "value", False)
+                or model_manager.engine(size) != "sherpa"
+                or not languages.local_ok(config.SPEECH_SERVICE, canary)):
+            return "", False
+        model = self._fallback_transcriber(canary)
+        if model is None:
+            return "", False
+        try:
+            text = model.transcribe(audio, config.SAMPLE_RATE)
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Canary couldn't transcribe after Best: %s", exc)
+            return "", False
+        return text, bool(text.strip())
+
     def _retry_without_context(self, audio, text, prompt, transcriber):
         """A transcript made with screen context looked broken
         (screen_context.suspect): transcribe the same audio once more
@@ -1360,10 +1467,10 @@ class TalkativeApp:
         except Exception as exc:
             first_error = exc
         logging.warning("Cloud transcription failed (%s); falling back", first_error)
-        # Fast (small.en) is English only: for another language it would
-        # type an English guess, so Cloud is retried.
+        # A model that can't type this language would type an English
+        # guess, so Cloud is retried instead.
         local = (self._fallback_transcriber()
-                 if language == "en" or languages.local_ok(config.SPEECH_SERVICE) else None)
+                 if languages.local_ok(config.SPEECH_SERVICE) else None)
         if local is not None:
             text = local.transcribe(audio, config.SAMPLE_RATE, initial_prompt=prompt,
                                     hotwords=keyterms)
@@ -1384,19 +1491,24 @@ class TalkativeApp:
                 logging.warning("Cloud retry failed (%s)", exc)
         raise first_error
 
-    def _fallback_transcriber(self):
-        """The Local voice model for a Cloud-busy dictation, loaded on
-        first need and dropped again after FALLBACK_IDLE_SECONDS unused
-        (~0.5 GB of memory a Cloud user didn't ask for). None when it
-        isn't downloaded or won't load, or while an update swaps it."""
-        if self._swapping or not model_manager.is_downloaded(config.MODEL_SIZE):
+    def _fallback_transcriber(self, size=None):
+        """A second voice model, borrowed: the Local one for a Cloud-busy
+        dictation, or Canary (`size`) when Best heard nothing. Loaded on
+        first need and dropped again after FALLBACK_IDLE_SECONDS unused.
+        None when it isn't downloaded or won't load, or while an update
+        swaps it."""
+        size = size or config.MODEL_SIZE
+        if self._swapping or not model_manager.is_downloaded(size):
             return None
         with self._fallback_lock:
-            if self._fallback is None:
+            old = self._fallback
+            built = getattr(old, "language", None)
+            if (old is None or getattr(old, "size", size) != size
+                    or (built and built != languages.code(False, size))):
                 try:
-                    self._fallback = make_transcriber(config.MODEL_SIZE)
+                    self._fallback = make_transcriber(size)
                 except Exception as exc:
-                    logging.warning("Local fallback model failed to load: %s", exc)
+                    logging.getLogger(__name__).warning("Second voice model failed to load: %s", exc)
                     return None
             model = self._fallback
             if self._fallback_timer is not None:
@@ -1632,6 +1744,10 @@ class TalkativeApp:
                 # Separate thread: the grammar engine must never delay
                 # dictation readiness; until (unless) it loads, cleaned_up
                 # mode is rules-only.
+                threading.Thread(target=self._load_grammar, daemon=True).start()
+            elif self._old_size:
+                self.tray.set_loading("loading the speech model...")
+                self._start_upgrade(self._old_size)
                 threading.Thread(target=self._load_grammar, daemon=True).start()
             else:
                 # The model was deleted: Settings > Speech downloads one.

@@ -167,6 +167,8 @@ def find_update(manifest, manual=False):
             continue
         if MANAGED[key]["kind"] == "grammar" and not entry.get("hf_repo"):
             continue  # not updatable until a repo is published
+        if MANAGED[key]["kind"] == "grammar" and config.GRAMMAR_BACKEND != "ct2":
+            continue  # these are the old model's updates, not "S1-mini"'s
         if MANAGED[key]["kind"] == "grammar" and not config.ENABLE_GRAMMAR_ENGINE:
             continue  # switched off (opt-in since 2026-11-11): no 1.5 GB update
         return key, entry
