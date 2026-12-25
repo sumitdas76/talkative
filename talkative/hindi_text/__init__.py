@@ -29,6 +29,13 @@ _SMALL_SHORT = {"otp", "upi", "pin", "gst", "atm", "emi", "sms", "kyc"}
 # Maya writes its full stop as a lone "l".
 # and "reschedule" as "re.schedule" or "re schedule".
 _SPLIT_RE = re.compile(r"\b([Rr]e)(?:\.(?=[a-z]{5})| (?=(?:schedul|submit|start|send|open|design|write|check)))")
+# Maya writes "I" and "you" in Devanagari inside English. "आई" is also
+# "came", so only the English word beside them decides.
+_I_VERBS = "think|mean|am|have|had|will|would|can|could|want|was|need|know|don't|didn't|can't|should|did|do|guess|hope|feel|like|just"
+_EN_I = re.compile(rf"(?<!\S)आई(?= (?:{_I_VERBS})\b)", re.IGNORECASE)
+_EN_YOU = re.compile(
+    r"(?i:(?<=\bdo )|(?<=\bcan )|(?<=\bare )|(?<=\bdid )|(?<=\bwill )|(?<=\bthank )|(?<=\bcould )|(?<=\bwould ))यू(?!\S)"
+    rf"|(?<!\S)यू(?= (?:are|{_I_VERBS})\b)")
 _CAPITAL_DAYS = frozenset("""monday tuesday wednesday thursday friday saturday sunday january february april
 june july august september october november december""".split())
 _STRAY_L = re.compile(r"(?<=\S)\s+l\s*$")
@@ -132,6 +139,7 @@ def convert(text, style="devanagari"):
     if "\n" in text:
         return "\n".join(convert(line, style) for line in text.split("\n"))
     text = _SPLIT_RE.sub(r"\1", to_devanagari(unicodedata.normalize("NFC", text)).strip())
+    text = _EN_YOU.sub("you", _EN_I.sub("I", text))
     if not _DEVANAGARI.search(text):
         return _english_only(text, style)
     words = tokens.split(_STRAY_L.sub("", text))
@@ -185,4 +193,4 @@ def _end_mark(line, sentence, style):
 
 
 # The first word of an English question ("Can you send me the report?").
-_ASKING = ("can", "are", "what", "how", "when", "where", "why", "who", "may")
+_ASKING = ("can", "are", "do", "did", "could", "would", "will", "what", "how", "when", "where", "why", "who", "may")
