@@ -62,6 +62,10 @@ def _tidy(words):
     i = 1
     while i < len(words):
         a, b = words[i - 1], words[i]
+        if a.p == b.p and a.p in numbers.MONTHS and tokens.joined(a, b):
+            a.post = b.post
+            del words[i]
+            continue
         if (a.p == b.p and a.p in _STUMBLES and tokens.joined(a, b)
                 and not (i > 1 and words[i - 2].p == a.p)
                 and not (i > 2 and words[i - 3].p == plain("तू"))):
