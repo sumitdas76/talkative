@@ -68,6 +68,9 @@ _PARTNER = _set("तो तब")
 # "मुझे लगता है हम पहुँच जाएँगे": what follows belongs to the verb.
 _COMPLEMENT = _set("लगता लगती लगा पता मालूम सोचा सोचता सोचती कहा बोला बोली कहता कहती कहते बताया बताओ "
                    "पूछा मतलब देखो देखा सुनो सुना मानना चाहता चाहती यानी")
+_LIKED = _set("अच्छा अच्छी अच्छे बुरा बुरी बढ़िया मज़ेदार")
+_WHEN = _set("जब अगर यदि")
+_FIRST_OTHER = _set("भी से तो")  # "फिर भी", "फिर से"
 _JOINERS = _set("लेकिन मगर परंतु")
 # "... नहीं होना चाहिए यह manager ने साफ़ कहा": "this" points back.
 _POINTS_BACK = _set("यह ये वह वो ऐसा")
@@ -96,9 +99,25 @@ def _trailing_agent(ps, i):
     return ps[i] in _DID and ps[i + 1] in _SUBJECT and plain("ने") in ps[i + 2:i + 4]
 
 
+def _leads(ps, i):
+    """"जब वो आते हैं तो ...", "फिर एक दिन ...": bound to what follows, so
+    the sentence before it is over."""
+    if ps[i] in _WHEN:
+        return bool(_PARTNER & set(ps[i + 2:i + 12]))
+    return ps[i] == plain("फिर") and len(ps) - i > 3 and ps[i + 1] not in _FIRST_OTHER
+
+
+def _tells(ps, start, i):
+    """The verb at i has what follows as its object. "अच्छा लगता है" does not."""
+    return any(ps[k] in _COMPLEMENT and not (k and ps[k - 1] in _LIKED)
+               for k in range(max(start, i - 3), i + 1))
+
+
 def _opens(ps, i):
     """True when ps[i] clearly starts a new clause."""
     p, rest = ps[i], len(ps) - i
+    if _leads(ps, i):
+        return True
     if p in _SUBJECT:
         return rest > 2 and not (p in _POINTS_BACK and _COMPLEMENT & set(ps[i + 1:i + 6]))
     if p in _OPEN:
@@ -122,12 +141,12 @@ def positions(ps, paused=()):
             if i - start >= 2 and len(ps) - i > 3:
                 commas.append(i)
             continue
-        if after in _NEVER_NEXT or i - start < 2 or len(ps) - i < 3:
+        if (after in _NEVER_NEXT and not _leads(ps, i + 1)) or i - start < 2 or len(ps) - i < 3:
             continue
         if not (i in paused or _opens(ps, i + 1)):
             continue
         if _open_clause(ps[start:i + 1]) or _trailing_agent(ps, i) \
-                or _COMPLEMENT & set(ps[max(start, i - 3):i + 1]):
+                or _tells(ps, start, i):
             continue
         stops.append(i)
         start = i + 1

@@ -115,7 +115,7 @@ def _written(w, style):
     if w.every is not None:
         return w.every
     if w.latin is not None:
-        return w.latin
+        return w.latin.capitalize() if w.latin in _CAPITAL_DAYS else w.latin
     if style == "mixed":
         return w.dev
     return w.roman if w.roman is not None else roman.text(w.dev)
