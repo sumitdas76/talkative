@@ -69,6 +69,9 @@ def _build_trigger_patterns(triggers):
     phrases = sorted(triggers, key=len, reverse=True)
     strict = [re.escape(p).replace(r"\ ", r"\s+") for p in phrases]
     loose = [re.escape(p).replace(r"\ ", r"(?:,\s*|\s+)") for p in phrases]
+    # The models write "Sorry? I mean Tuesday." (checked further in
+    # apply_self_corrections before anything is taken back).
+    loose = [re.sub(r"^sorry\(\?:", r"sorry(?:\\?\\s*|", p) for p in loose]
     tail = r"\b[,.:;!]?\s*"
     return (
         re.compile(r"\b(?:" + "|".join(strict) + r")" + tail, re.IGNORECASE),
@@ -121,6 +124,7 @@ _MONTHS = {
     "january", "february", "march", "april", "may", "june", "july",
     "august", "september", "october", "november", "december",
 }
+_SIDES = {"left", "right", "north", "south", "east", "west"}
 _NUMBER_WORDS = {
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
     "ten", "eleven", "twelve", "fifteen", "twenty", "thirty", "forty",
@@ -132,8 +136,11 @@ _NUMBER_WORDS = {
 
 def _kind(raw):
     """A word's kind, for matching a correction to the word it replaces:
-    "day", "month", "number", "name" (capitalised mid-sentence), or None."""
+    "day", "month", "number", "side", "name" (capitalised mid-sentence),
+    or None."""
     b = _bare(raw)
+    if b in _SIDES:
+        return "side"
     if b in _DAYS:
         return "day"
     if b in _MONTHS:
@@ -144,6 +151,68 @@ def _kind(raw):
     if word[:1].isupper() and b != "i":
         return "name"
     return None
+
+
+# A correction like this is a sentence of its own ("sorry, I mean I agree"),
+# not a replacement for a few words.
+_SUBJECT_PRONOUNS = {"i", "we", "you", "he", "she", "they", "it", "there"}
+_CONTRACTION = re.compile(
+    r"^(i|we|you|he|she|they|it|there)['\u2019](m|ll|ve|d|re|s)$")
+_AUXILIARIES = {
+    "am", "is", "are", "was", "were", "will", "would", "shall", "should",
+    "can", "could", "may", "might", "must", "has", "have", "had",
+    "isn't", "aren't", "wasn't", "won't", "can't", "don't", "doesn't",
+}
+
+
+def _new_clause(correction):
+    words = [_bare(w) for w in correction.split() if _bare(w)]
+    if not words:
+        return False
+    if _CONTRACTION.match(words[0]):
+        return True
+    if (words[0] in _SUBJECT_PRONOUNS and len(words) > 1
+            and words[1] not in _LEADING_WORDS | {"and", "or"}):
+        return True
+    return any(w in _AUXILIARIES for w in words[1:3])
+
+
+def _same_subject(word):
+    m = _CONTRACTION.match(word)
+    return m.group(1) if m else word
+
+
+def _glues(span, correction, trigger):
+    """True when a correction that is its own sentence would be joined onto,
+    or swallow, one it doesn't restate. Then the text is left as spoken."""
+    if not _new_clause(correction):
+        return False
+    words = [_bare(w) for w in span.split() if _bare(w)]
+    fixed = [_bare(w) for w in correction.split() if _bare(w)]
+    if not words or _same_subject(words[0]) == _same_subject(fixed[0]):
+        return False
+    if _word_similarity(span, correction) >= 0.4:
+        return False
+    # "Scratch that" and "no wait" plainly take the whole sentence back; they
+    # still never leave its opening words in front of the new one.
+    explicit = "sorry" not in trigger.lower()
+    return not (explicit and len(fixed) >= len(words))
+
+
+# "I am sorry, I mean it.": here "sorry" describes someone, nothing is taken
+# back. Also "..., sorry, I mean it" on its own.
+_BEFORE_ADJECTIVE = re.compile(
+    r"\b(?:am|i['\u2019]?m|is|are|was|were|be|so|very|really|feel|feels|felt)\s+$",
+    re.IGNORECASE)
+_NOT_A_CORRECTION = {"it", "that", "this"}
+
+
+def _apology(preceding, trigger, correction):
+    if "sorry" not in trigger.lower() or not trigger.lower().startswith("sorry"):
+        return False
+    words = [_bare(w) for w in correction.split() if _bare(w)]
+    return bool(_BEFORE_ADJECTIVE.search(preceding)) or (
+        len(words) == 1 and words[0] in _NOT_A_CORRECTION)
 
 
 def _kept_head(span, correction):
@@ -161,7 +230,15 @@ def _kept_head(span, correction):
     core = span.strip().rstrip(",.;:!? ")
     words = list(_SPAN_WORD.finditer(core))
     fixed = [_bare(w) for w in correction.split() if _bare(w)]
-    if not words or not fixed or len(fixed) >= len(words):
+    if not words or not fixed:
+        return ""
+    # "Turn right, sorry, I mean left at the signal": the new direction
+    # replaces the one just said, however much follows it.
+    if (len(words) > 1 and _kind(fixed[0]) == "side"
+            and _kind(words[-1].group()) == "side"):
+        return span[: span.find(core) + words[-1].start()].rstrip().rstrip(
+            ",;:") + " "
+    if len(fixed) >= len(words):
         return ""
     if _bare(words[0].group()) == fixed[0]:
         return ""
@@ -224,6 +301,17 @@ def apply_self_corrections(text, triggers=None):
         boundaries = list(_SENTENCE_BOUNDARY.finditer(preceding))
         cut = boundaries[-1].end() if boundaries else 0
         correction = _SENTENCE_BOUNDARY.split(result[match.end() :].lstrip())[0]
+        # "Sorry? I mean ..." is only a correction when the new word is the
+        # same kind as one just said (a day for a day): otherwise it may be
+        # a real question.
+        if "?" in match.group():
+            first = correction.split()[:1]
+            kind = _kind(first[0]) if first else None
+            if not kind or kind not in {
+                    _kind(w) for w in _SENTENCE_BOUNDARY.split(preceding.rstrip(
+                        " .!?"))[-1].split()[1:]}:
+                search_from = match.end()
+                continue
 
         # A trigger that *starts* a sentence retracts into the previous
         # sentence instead -- Whisper often puts a period right before the
@@ -257,6 +345,11 @@ def apply_self_corrections(text, triggers=None):
         # missed this -- what matters is how much text is about to vanish,
         # not whether a comma happened to be nearby.
         if len(preceding[cut:].split()) > _MAX_RETRACTION_SPAN_WORDS:
+            search_from = match.end()
+            continue
+
+        if (_apology(preceding, match.group(), correction)
+                or _glues(preceding[cut:], correction, match.group())):
             search_from = match.end()
             continue
 

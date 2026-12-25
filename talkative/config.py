@@ -136,6 +136,12 @@ ENABLE_SELF_CORRECTION = True
 # choice.
 ENABLE_SPOKEN_SYMBOLS = True
 
+# "comma", "full stop", "question mark", "exclamation mark", "new line" and
+# "new paragraph" spoken as marks (spoken_symbols.py). Off by default: the
+# voice models already punctuate, and these are ordinary words. No Settings
+# switch yet.
+SPOKEN_PUNCTUATION = False
+
 # The "developer English" code key (DEV_HOTKEY, dev_mode.py) was removed
 # 2026-12-06: nobody used it, and Local's Best model can't take its
 # prompt. A saved "dev_hotkey" is ignored.

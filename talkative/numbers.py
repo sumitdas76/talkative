@@ -238,7 +238,7 @@ def _span(w, i):
 def format_numbers(text):
     if not text or not re.search(r"[A-Za-z0-9]", text):
         return text
-    w = _Words(text)
+    w = _Words(_capital_months(text))
     out = []
     i = 0
     toks = w.toks
@@ -246,7 +246,7 @@ def format_numbers(text):
         tok = toks[i]
         low = _lower(tok)
         if _is_word(tok) and (low in _UNITS or low in _TENS or low in _ORDINALS
-                              or low == "oh"):
+                              or low in ("oh", "double", "triple")):
             done = _convert_words(w, i, out)
             if done is not None:
                 i = done
@@ -269,7 +269,7 @@ def format_numbers(text):
                 continue
         out.append(tok)
         i += 1
-    return "".join(out)
+    return _written_forms("".join(out))
 
 
 _AMPM_AHEAD = re.compile(r"\s*([ap])\.?\s?m\b\.?", re.IGNORECASE)
@@ -297,16 +297,33 @@ def _convert_words(w, i, out):
     # Spoken digit strings: phone numbers, OTPs, PINs ("nine eight one
     # oh ..."): four or more single digits in a row.
     digits, j, last = [], i, i
-    while j is not None and j < len(toks) and _lower(toks[j]) in _DIGIT_WORDS \
-            and _DIGIT_WORDS[_lower(toks[j])] is not None:
-        digits.append(_DIGIT_WORDS[_lower(toks[j])])
+    while j is not None and j < len(toks) and _lower(toks[j]) in _DIGIT_WORDS:
+        times = 1
+        if _DIGIT_WORDS[_lower(toks[j])] is None:  # "double nine"
+            times = 2 if _lower(toks[j]) == "double" else 3
+            j = w.next_word(j, gap_ok=(" ", "-"))
+            if j is None or _DIGIT_WORDS.get(_lower(toks[j])) is None:
+                break
+        digits.extend(_DIGIT_WORDS[_lower(toks[j])] * times)
         last = j
         j = w.next_word(j, gap_ok=(" ", "-", ","))
     if len(digits) >= 4:
         out.append("".join(digits))
         return last + 1
-    if _lower(toks[i]) == "oh":
+    if _lower(toks[i]) in ("oh", "double", "triple"):
         return None
+    # "half past ten", "quarter to five" are said, and written, in words.
+    if prev_low in ("past", "to"):
+        before = w.prev_word(prev_i)
+        if before is not None and _lower(toks[before]) in ("half", "quarter"):
+            return None
+    # "fifteenth of August, nineteen forty seven": the comma before a year.
+    if not prev:
+        j = i - 1
+        while j >= 0 and (toks[j].isspace() or toks[j] == ","):
+            j -= 1
+        if j >= 0 and toks[j] in _MONTHS:
+            prev = toks[j]
 
     words, ends = _span(w, i)
     if not words:
@@ -345,6 +362,22 @@ def _convert_words(w, i, out):
     nj, nxt = _word_after(w, end)
     nxt_low = _lower(nxt)
 
+    # "nineteen twenties": a decade (below) or a count of notes, never "19".
+    if value in (19, 20) and nxt_low in _DECADES:
+        return None
+
+    # "seven hundred zero nine one" (a PIN code): half digits, half words
+    # would be worse than the words as spoken.
+    if scale_word and _DIGIT_WORDS.get(nxt_low) is not None:
+        last, j = end, nj
+        while j is not None and (_lower(toks[j]) in _DIGIT_WORDS
+                                 or _lower(toks[j]) in _TENS
+                                 or _lower(toks[j]) in _SCALES):
+            last = j + 1
+            j = w.next_word(j, gap_ok=(" ", "-"))
+        out.extend(toks[i:last])
+        return last
+
     # A second number right after: a time ("at three thirty") or a year
     # ("in twenty twenty six").
     if nxt and (nxt_low in _UNITS or nxt_low in _TENS or nxt_low == "oh"):
@@ -382,6 +415,24 @@ def _convert_words(w, i, out):
         if not scale_word and value < 10:
             return None  # "one two three", "two three people": leave it
 
+    # Version numbers with two points: "one point four point zero".
+    if nxt_low == "point" and nj is not None and not scale_word:
+        parts, last, pj = [str(value)], None, nj
+        while pj is not None and _lower(toks[pj]) == "point":
+            dj = w.next_word(pj)
+            if dj is None:
+                break
+            words3, ends3 = _span(w, dj)
+            p3 = _parse_cardinal(words3) if words3 else None
+            if p3 is None or p3[2] or p3[0] > 99:
+                break
+            parts.append(str(p3[0]))
+            last = ends3[p3[1] - 1]
+            pj = w.next_word(last - 1)
+        if len(parts) >= 3:
+            out.append(".".join(parts))
+            return last
+
     # Decimals: "three point five".
     if nxt_low == "point" and nj is not None:
         dj = w.next_word(nj)
@@ -391,6 +442,11 @@ def _convert_words(w, i, out):
             frac.append(_DIGIT_WORDS[_lower(toks[dj])])
             last = dj
             dj = w.next_word(dj)
+        if (frac and not scale_word
+                and re.match(r"\s+of\s+(?:you|us|them)\b",
+                             "".join(toks[last + 1:last + 6]), re.IGNORECASE)):
+            out.extend(toks[i:last + 1])  # "one point two of you raised"
+            return last + 1
         if frac and not scale_word:
             out.append(f"{value}.{''.join(frac)}")
             end = last + 1
@@ -399,14 +455,16 @@ def _convert_words(w, i, out):
 
     shown = _digits_for(value, scale_word)
 
-    if _lower(nxt) in _CURRENCY and nj is not None:
+    if (_lower(nxt) in _CURRENCY and nj is not None
+            and (nxt_low != "pounds" or _money_pounds("".join(toks)))):
         out.append(_CURRENCY[_lower(nxt)] + shown)
         return nj + 1
     if nxt_low == "percent" or (nxt_low == "per" and nj is not None
                                 and _lower(w.toks[w.next_word(nj) or nj]) == "cent"):
         out.append(shown + "%")
         return (nj + 1) if nxt_low == "percent" else w.next_word(nj) + 1
-    if nxt_low in _UNIT_WORDS or prev in _MONTHS or nxt in _MONTHS:
+    if (nxt_low in _UNIT_WORDS or prev in _MONTHS or nxt in _MONTHS
+            or (nxt_low == "pounds" and value >= 10)):
         out.append(shown)
         return end
     if _ampm_after(w, end) and 1 <= value <= 12:
@@ -455,6 +513,11 @@ def _digits_for(value, scale_word):
     return _group(value)
 
 
+_MONTH_NAMES = {
+    "january", "february", "march", "april", "may", "june", "july",
+    "august", "september", "october", "november", "december",
+}
+
 _SMALL = ["zero", "one", "two", "three", "four", "five", "six", "seven",
           "eight", "nine"]
 
@@ -465,6 +528,9 @@ def _small_digit_to_word(w, i, out):
     sentence (then digits stay, for consistency: "2 of the 15")."""
     toks = w.toks
     value = int(toks[i])
+    nj = w.next_word(i)
+    if nj is not None and toks[nj].lower() in _MONTH_NAMES:
+        return None  # "on 5 May": a date
     if not 1 <= value <= 9:
         return None
     if w.sentence_start(i):
@@ -479,6 +545,8 @@ def _small_digit_to_word(w, i, out):
         return None
     nxt = toks[nj]
     if (_lower(nxt) in _UNIT_WORDS or _lower(nxt) in _CURRENCY
+            or _lower(nxt) in _WORD_SCALES
+            or _lower(nxt) in ("paise", "paisa", "cents", "cent", "per")
             or _lower(nxt) in ("percent", "o'clock", "oclock", "and", "or", "to")
             or _ampm_after(w, i + 1) or nxt in _MONTHS or nxt.isupper()):
         return None
@@ -499,3 +567,204 @@ def _small_digit_to_word(w, i, out):
         return None
     out.append(_SMALL[value])
     return i + 1
+
+
+# --------------------------------------------- month capitals in a date
+
+_SAFE_MONTHS = ("january|february|april|june|july|september|october|november|"
+                "december")
+_WORD_MONTHS = "march|august"  # also ordinary words
+_ALL_MONTHS = _SAFE_MONTHS + "|" + _WORD_MONTHS + "|may"
+_LOW_ORDINAL = "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth"
+_HIGH_ORDINAL = (
+    "tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|"
+    "seventeenth|eighteenth|nineteenth|twentieth|thirtieth|"
+    "(?:twenty|thirty)[ -](?:" + _LOW_ORDINAL + ")")
+_DIGIT_ORDINAL = r"\d{1,2}(?:st|nd|rd|th)"
+_ANY_ORDINAL = f"{_DIGIT_ORDINAL}|{_HIGH_ORDINAL}|{_LOW_ORDINAL}"
+_YEAR_AHEAD = (r"(?=,?[ ]+(?:(?:19|20)\d\d\b|twenty[ ]twenty\b|"
+               r"nineteen[ ](?:twenty|thirty|forty|fifty|sixty|seventy|eighty|"
+               r"ninety)\b|two[ ]thousand\b))")
+_MONTH_RULES = [re.compile(p, re.IGNORECASE) for p in (
+    # Not "march past", the parade.
+    r"\b(?:" + _ANY_ORDINAL + r")[ ]of[ ](?P<m>" + _ALL_MONTHS
+    + r")\b(?![ -]past\b)",
+    r"\b" + _DIGIT_ORDINAL + r"[ ](?P<m>" + _SAFE_MONTHS + "|"
+    + _WORD_MONTHS + r")\b",
+    r"\b(?:" + _HIGH_ORDINAL + r")[ ](?P<m>" + _SAFE_MONTHS + "|"
+    + _WORD_MONTHS + r")\b",
+    r"\b(?P<m>" + _SAFE_MONTHS + r")[ ](?:" + _ANY_ORDINAL + r")\b",
+    r"\b(?P<m>" + _WORD_MONTHS + r")[ ](?:" + _DIGIT_ORDINAL + "|"
+    + _HIGH_ORDINAL + r")\b",
+    # "on 5 may", "due on 1 june"; not "by 5 may be late".
+    r"\b(?:on|by|till|until|since|from)[ ](?:[12]?\d|3[01])[ ](?P<m>"
+    + _ALL_MONTHS + r")\b(?![ -](?:past|be|have|not|also)\b)",
+    r"\b(?:on|by|from|till|until|before|after)[ ](?P<m>may)[ ](?:"
+    + _DIGIT_ORDINAL + "|" + _HIGH_ORDINAL + r")\b",
+    r"\b(?P<m>" + _SAFE_MONTHS + r")\b" + _YEAR_AHEAD,
+    r"\b(?:in|for|by|till|until|since|from|of)[ ](?P<m>" + _WORD_MONTHS
+    + r"|may)\b" + _YEAR_AHEAD,
+)]
+
+
+def _capital_months(text):
+    """"march 31st", "the first of may" -> "March", "May": only where a
+    day or a year shows it is the month."""
+    def fix(m):
+        at = m.start("m") - m.start()
+        whole = m.group(0)
+        month = m.group("m")
+        return whole[:at] + month.capitalize() + whole[at + len(month):]
+    for rule in _MONTH_RULES:
+        text = rule.sub(fix, text)
+    return text
+
+
+# --------------------------------- money, signs, times around digits
+
+_NUM = r"\d+(?:,\d+)*(?:\.\d+)?"
+_SMALL_WORDS = "|".join(_SMALL[1:])
+_SIGN_NAMES = {"dollar": "$", "rupee": "\u20b9", "euro": "\u20ac",
+               "pound": "\u00a3", "hash": "#"}
+_SIGN_BEFORE = re.compile(
+    r"\b(?P<name>dollar|rupee|euro|pound|hash)[ ]?(?:sign|symbol)[ ]+"
+    r"(?P<n>" + _NUM + "|" + _SMALL_WORDS + r")\b", re.IGNORECASE)
+_PERCENT_SIGN = re.compile(
+    r"\b(" + _NUM + r")[ ]?(?:%|per[ ]?cent)[ ]+(?:sign|symbol)\b",
+    re.IGNORECASE)
+_PERCENT_AFTER = re.compile(r"\b(" + _NUM + r")[ ]?per[ ]?cent\b", re.IGNORECASE)
+_MINUS = re.compile(
+    r"\bminus[ ]+(" + _NUM + "|" + _SMALL_WORDS
+    + r")(?=[ ](?:degrees?\b|\u00b0))", re.IGNORECASE)
+_DECADE = re.compile(
+    r"\b(?P<lead>the|in|early|late|mid|of|from|since)(?P<gap>[ -])"
+    r"(?P<c>nineteen|twenty|19|20)[ ](?P<d>twenties|thirties|forties|fifties|"
+    r"sixties|seventies|eighties|nineties)\b", re.IGNORECASE)
+_DECADES = {"twenties": "20", "thirties": "30", "forties": "40",
+            "fifties": "50", "sixties": "60", "seventies": "70",
+            "eighties": "80", "nineties": "90"}
+
+_AMPM = re.compile(
+    r"(?<![\d.,:])\b(?P<h>1[0-2]|0?[1-9])(?:(?P<sep>[:. ])(?P<m>[0-5]\d))?"
+    r"[ ]?(?P<ap>[AaPp])(?P<dot>\.?)[ ]?[Mm](?![A-Za-z0-9])(?P<end>\.?)")
+
+
+# A word that shows the "." of "p.m." also ended the sentence. Not any
+# capital: "5 p.m. IST", "5 p.m. Monday".
+_NEW_SENTENCE = re.compile(
+    r"\s*\n|\s+(?:The|Then|We|I|It|He|She|They|You|This|That|There|Please|So|"
+    r"But|And|If|After|Before|Let|Can|Could|Will|Do|Is|Are)\b")
+
+
+def _ampm(m):
+    out = m.group("h")
+    if m.group("m"):
+        out += ":" + m.group("m")
+    out += " " + m.group("ap").lower() + "m"
+    end = m.group("end")
+    if end and m.group("dot"):  # the "." of "p.m.", unless it ends here too
+        rest = m.string[m.end():]
+        if rest.strip() and not _NEW_SENTENCE.match(rest):
+            end = ""
+    return out + end
+
+
+def _money_pounds(text):
+    """"15 pounds" is money only when the sentence says so."""
+    return bool(re.search(
+        r"\b(cost|costs|price|priced|paid|pay|fee|fees|ticket|tickets|charge|"
+        r"charged|charges|worth|spent|salary|fine|rent|bill|refund|sterling|"
+        r"loan|deposit)\b", text, re.IGNORECASE)) and not re.search(
+        r"\b(weigh|weighs|weighed|weight|heavy|lost|lose|gain|gained|kilos?)\b",
+        text, re.IGNORECASE)
+
+
+_SCALE = r"(?:lakhs?|crores?|million|billion|thousand)"
+_MONEY_AFTER = re.compile(
+    r"(?<![\w.,$\u20b9\u20ac\u00a3])(?P<amount>" + _NUM + r"(?:[ ]" + _SCALE
+    + r"(?:[ ]" + _NUM + r"(?:[ ](?:lakhs?|thousand))?)?)?)"
+    r"[ ](?P<cur>rupees?|dollars?|euros?|pounds)\b"
+    r"(?![ ](?:in|to|into)[ ](?:rupees?|dollars?|euros?|pounds)\b)",
+    re.IGNORECASE)
+_RS = re.compile(r"\bRs\.?[ ]?(?=\d)", re.IGNORECASE)
+_RUPEES_FIRST = re.compile(
+    r"(?<!\d )\brupees[ ](?=" + _NUM + r"\b(?![ ](?:paise|paisa)\b))",
+    re.IGNORECASE)
+_PAISE = re.compile(
+    r"(?P<sym>[$\u20b9])(?P<n>\d+(?:,\d+)*)[ ](?:and[ ])?(?P<p>\d{1,2}|"
+    + _SMALL_WORDS + r")[ ](?P<unit>paise|paisa|cents?)\b", re.IGNORECASE)
+_RUPEE_AMOUNT = re.compile(r"\u20b9(\d{4,}|\d{1,3}(?:,\d{3})+)(?![\d,])")
+_GLUED = re.compile(r"(?<=[a-z]{2})(?=[$\u20b9\u20ac\u00a3]\d)")
+
+
+def _money_after(m):
+    amount = m.group("amount")
+    before = m.string[:m.start()]
+    cur = m.group("cur").lower()
+    # A range ("20 to 30 rupees") can't take one sign.
+    if re.search(r"\d[ ]?(?:to|and|or|-)[ ]?$", before):
+        return m.group(0)
+    if cur == "pounds" and not _money_pounds(m.string):
+        return m.group(0)
+    symbol = _CURRENCY[cur]
+    pieces = re.findall(r"(" + _NUM + r")(?:[ ](" + _SCALE + r"))?", amount)
+    if len(pieces) > 1:  # "1 crore 20 lakh", "1 lakh 10,000"
+        total = 0.0
+        for number, scale in pieces:
+            key = scale.lower() if scale else ""
+            total += float(number.replace(",", "")) * (
+                1000 if key == "thousand" else _SCALES.get(key, 1))
+        top = pieces[0][1].lower()
+        base = total / _SCALES.get(top, 1000)
+        if top.startswith("crore") and round(base, 2) == base:
+            amount = f"{base:g} {top}"
+        else:
+            amount = _indian_group(round(total))
+    return symbol + amount
+
+
+def _paise(m):
+    rupee = m.group("sym") == "\u20b9"
+    if rupee == m.group("unit").lower().startswith("cent"):
+        return m.group(0)
+    p = m.group("p").lower()
+    value = _SMALL.index(p) if p in _SMALL else int(p)
+    return f"{m.group('sym')}{m.group('n')}.{value:02d}"
+
+
+def _sign_before(m):
+    n = m.group("n").lower()
+    if n in _SMALL:
+        n = str(_SMALL.index(n))
+    return _SIGN_NAMES[m.group("name").lower()] + n
+
+
+def _minus(m):
+    # "ten minus three degrees" is a subtraction, not a temperature.
+    before = m.string[: m.start()].split()
+    last = before[-1].lower() if before else ""
+    if last[-1:].isdigit() or last in _UNITS or last in _TENS:
+        return m.group(0)
+    n = m.group(1).lower()
+    return "-" + (str(_SMALL.index(n)) if n in _SMALL else n)
+
+
+def _written_forms(text):
+    """The written form of what stands around a number: signs, currency
+    after digits the voice model wrote, percent, decades, times. Never a
+    different amount, never a currency that wasn't said."""
+    text = _SIGN_BEFORE.sub(_sign_before, text)
+    text = _PERCENT_SIGN.sub(r"\1%", text)
+    text = _PERCENT_AFTER.sub(r"\1%", text)
+    text = _MINUS.sub(_minus, text)
+    text = _DECADE.sub(lambda m: m.group("lead") + m.group("gap") + {
+        "nineteen": "19", "twenty": "20"}.get(m.group("c").lower(), m.group("c"))
+        + _DECADES[m.group("d").lower()] + "s", text)
+    text = _MONEY_AFTER.sub(_money_after, text)
+    text = _RS.sub("\u20b9", text)
+    text = _RUPEES_FIRST.sub("\u20b9", text)
+    text = _PAISE.sub(_paise, text)
+    text = _RUPEE_AMOUNT.sub(
+        lambda m: "\u20b9" + _indian_group(int(m.group(1).replace(",", ""))), text)
+    text = _GLUED.sub(" ", text)
+    return _AMPM.sub(_ampm, text)

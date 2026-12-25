@@ -159,7 +159,48 @@ def collapse_repeats(text):
     return " ".join(kept)
 
 
-def finish_sentence(text):
+# "to morrow" is only ever "tomorrow" split; "to day" and "to night" also
+# come in "day to day" and "switch to night", so those need to end the
+# clause and have no day, night or "from" before them.
+_TO_MORROW = re.compile(r"\b([Tt])o morrow\b")
+_TO_DAY = re.compile(r"\b(?P<t>[Tt])o (?P<w>day|night)\b(?=\s*(?:[.!?,]|$))")
+_NOT_TODAY = re.compile(
+    r"\b(day|night|morning|evening|noon|dawn|dusk|from|shift|mode|compare|"
+    r"compared|change|changed|switch|switched|set|prefer|back)\b", re.IGNORECASE)
+
+# Names the voice models miss that can't be an ordinary word. Not inside an
+# address or an identifier ("github.com", "kyc_status").
+_SHORT_FORMS = {w.lower(): w for w in (
+    "KYC", "GST", "OTP", "UPI", "TypeScript", "GitHub", "WhatsApp", "YouTube",
+    "iPhone", "eBay", "MacBook")}
+_SHORT_FORM = re.compile(
+    r"(?<![\w./\\@#-])(?:" + "|".join(_SHORT_FORMS) + r")(?![\w/\\@-]|\.\w)",
+    re.IGNORECASE)
+
+
+def fix_written_forms(text):
+    """"to morrow" -> "tomorrow", "kyc" -> "KYC"."""
+    if not text:
+        return text
+    text = _TO_MORROW.sub(r"\1omorrow", text)
+
+    def join(m):
+        sentence = re.split(r"[.!?]\s", m.string[: m.start()])[-1]
+        if _NOT_TODAY.search(sentence):
+            return m.group(0)
+        return f"{m.group('t')}o{m.group('w')}"
+
+    text = _TO_DAY.sub(join, text)
+    return _SHORT_FORM.sub(lambda m: _SHORT_FORMS[m.group(0).lower()], text)
+
+
+# A web or email address, to be typed as it stands.
+_ADDRESS_START = re.compile(r"(?:www\.|https?://|[\w.+-]+@[\w-]+\.[a-z])")
+_BARE_ADDRESS = re.compile(
+    r"(?:https?://|www\.)\S*[\w/]|[\w.+-]+@[\w-]+(?:\.[a-z]+)+")
+
+
+def finish_sentence(text, english=True):
     """Minimal finishing touches for cleaned_up mode: capitalize the first
     letter and add a terminal period when the dictation ends mid-word style
     (Whisper omits both on long spontaneous speech). Never touches interior
@@ -167,8 +208,13 @@ def finish_sentence(text):
     if not text:
         return text
     text = text.strip()
-    if text[:1].islower():
+    if english and _BARE_ADDRESS.fullmatch(text):
+        return text  # no capital, no full stop: it goes in an address field
+    if text[:1].islower() and not (english and (
+            _ADDRESS_START.match(text) or re.match(r"[a-z][A-Z]", text))):
         text = text[0].upper() + text[1:]
+    if (config.SPOKEN_PUNCTUATION and re.search(r",\n[^\n.!?]{1,30}$", text)):
+        return text  # "Regards,\nMeera": a signature takes no full stop
     if text[-1:].isalnum() or text[-1:] == "%":
         text += "."
     elif text[-1:] in ",;:":

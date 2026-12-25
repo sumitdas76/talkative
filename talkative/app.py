@@ -10,7 +10,8 @@ from pynput import keyboard
 from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
 from .audio_recorder import AudioRecorder
 from .autostart import BLOCKED_BY_POLICY, BLOCKED_BY_USER, BLOCKED_MESSAGE, sync_autostart
-from .cleanup import collapse_repeats, finish_sentence, remove_fillers
+from .cleanup import (collapse_repeats, finish_sentence, fix_written_forms,
+                      remove_fillers)
 from .articles import fix_articles
 from .bullets import BULLET, format_bullets
 from .numbers import format_numbers, restore_spoken_point
@@ -1235,7 +1236,7 @@ class TalkativeApp:
                 if config.ENABLE_SELF_CORRECTION:
                     text = apply_self_corrections(text)
                 after_corrections = text
-                text = collapse_repeats(text)
+                text = fix_written_forms(collapse_repeats(text))
                 after_collapse = text
                 pre_grammar = text
                 t0 = time.time()
@@ -1299,7 +1300,7 @@ class TalkativeApp:
         after_collapse, grammar seconds) for the debug record."""
         before = text
         if config.CLEANUP_MODE == "cleaned_up":
-            text = finish_sentence(text)
+            text = finish_sentence(text, english=False)
         return text, before, before, before, 0.0
 
     def _record(self, audio, **stages):

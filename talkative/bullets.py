@@ -45,9 +45,13 @@ BULLET = "• "
 # with the text in front; the marker itself and its comma are dropped.
 _MARKER = re.compile(
     r"(?P<lead>^|[.!?:;,]\s*|\n\s*)(?:and\s+)?"
-    r"(?P<marker>first\s+of\s+all|(?:point|number|step)\s+(?:[a-z]+|\d+)"
+    r"(?P<marker>first\s+of\s+all"
+    r"|(?:first|second|third|fourth|fifth|sixth)\s+point(?=\s*[,.:])"
+    r"|(?:point|number|step)\s+(?:[a-z]+|\d+)"
     r"|[1-9](?:st|nd|rd|th)|[a-z]+)"
-    r"(?P<comma>\s*,)?(?=\s)",
+    # "Step 1. Open settings.": the marker's own full stop.
+    r"(?P<comma>\s*[,:]|(?:(?<=\d)|(?<=one)|(?<=two)|(?<=three)|(?<=four)"
+    r"|(?<=five)|(?<=point))\s*\.)?(?=\s)",
     re.IGNORECASE,
 )
 
@@ -73,6 +77,8 @@ def _marker_value(marker):
     m = marker.lower().split()
     if m[:3] == ["first", "of", "all"]:
         return 1
+    if len(m) == 2 and m[1] == "point" and m[0] in _ORDINAL:
+        return _ORDINAL[m[0]]
     if len(m) == 2:
         tail = m[1]
         if tail.isdigit():
@@ -86,6 +92,35 @@ def _marker_value(marker):
     if word in _CLOSERS:
         return "close"
     return _ORDINAL.get(word) or _LY.get(word)
+
+
+# After a marker with no comma, colon or full stop, these show a sentence
+# about it ("Step 1 is easy", "Point two of the plan"), not an item.
+_NOT_AN_ITEM = {
+    "is", "are", "was", "were", "am", "be", "been", "being", "will", "would",
+    "shall", "should", "can", "could", "may", "might", "must", "do", "does",
+    "did", "of", "to", "in", "on", "at", "for", "from", "with", "by", "and",
+    "or", "but", "than", "that", "which", "who", "as", "isn't", "wasn't",
+    "won't", "can't", "doesn't", "didn't", "went", "came", "got", "took",
+    "made", "ran", "gave", "felt", "became", "found", "left", "said",
+}
+
+
+def _starts_item(rest):
+    m = re.match(r"\s*([a-z']+)", rest, re.IGNORECASE)
+    if not m:
+        return True
+    w = m.group(1).lower()
+    if w in _NOT_AN_ITEM:
+        return False
+    # A lone word is an item ("Number three tickets."), not a verb.
+    if not re.match(r"[ \t]*[a-z0-9]", rest[m.end():], re.IGNORECASE):
+        return True
+    # "takes", "started": a verb about the marker. An item starts "Take".
+    if w.endswith("s") and not w.endswith("ss") and len(w) > 2:
+        return False
+    return not (w.endswith("ed") and len(w) > 4
+                and w not in ("proceed", "embed", "shred", "speed", "succeed"))
 
 
 def _find_markers(text):
@@ -104,11 +139,15 @@ def _find_markers(text):
         if bare and not m.group("comma") and not re.search(
                 r"(^|[.!?:\n])\s*$", m.group("lead")):
             continue
+        if not m.group("comma") and not _starts_item(text[m.end():]):
+            continue
         found.append((m.start() + len(m.group("lead")), m.end(), value))
     # Whisper sometimes writes spoken points as its own inline list:
     # "1. The build is green 2. The release is tomorrow".
     for m in _DIGIT_MARKER.finditer(text):
-        found.append((m.start("marker"), m.end(), int(m.group("n"))))
+        # "Step 1." is one marker ("step 1"), not a "1." after "Step".
+        if not any(a <= m.start("marker") < b for a, b, _ in found):
+            found.append((m.start("marker"), m.end(), int(m.group("n"))))
     return sorted(found)
 
 
@@ -145,7 +184,9 @@ def _ordered_run(found):
             elif item[2] == "close" and len(run) >= 2:
                 run.append(item)
                 break
-        if len(run) >= 2 and len(run) > len(best):
+        # On a tie the later "first" is where the list really starts
+        # ("Firstly, a note. First point ... Second point ...").
+        if len(run) >= 2 and len(run) >= len(best):
             best = run
     return best
 

@@ -6,11 +6,13 @@ nothing else that fixes this, and Whisper writes what it hears: a quick
 
 Conservative on purpose: wrongly changing a correct word is worse than
 leaving a slip. Only lowercase "a"/"an" followed by one space and a
-lowercase word are touched, so letters ("plan A", "option a, b") and
-sentence-start "A" (often a spoken letter bullet) are left alone. Words
-whose first letter doesn't say how they sound are only changed when
-listed below; anything unlisted that starts with "u", "h", "x" or "y"
-is left as it is.
+lowercase word are touched, so letters ("plan A", "option a, b") are
+left alone. A sentence-start "A" (often a spoken letter bullet) only
+changes before a short list of nouns ("A apple"), and "An" only before a
+consonant sound ("An unique"). Short forms read letter by letter are
+listed ("an MBA", "a UPI"). Words whose first letter doesn't say how they
+sound are only changed when listed below; anything unlisted that starts
+with "u", "h", "x" or "y" is left as it is.
 """
 import re
 
@@ -54,6 +56,36 @@ def _wants_an(word):
     return False
 
 
+# Short forms read letter by letter, by the sound of the first letter's
+# name. Only listed ones: "NASA" is read as a word, so letters prove nothing.
+_SPELLED_AN = ("ATM|EMI|FIR|HR|HTML|HTTP|LLM|MBA|MCA|MLA|MOU|MP|MRI|NDA|NGO|"
+               "NOC|RTI|SBI|SMS|SOP|SSD|SSH|IPO|OTP|ETA|IT")
+_SPELLED_A = "UPI|URL|USB|UFO"
+_SPELLED = re.compile(
+    r"(?<![\w'\-.])(?P<art>[Aa]n?) (?P<word>(?:" + _SPELLED_AN + "|"
+    + _SPELLED_A + r")s?)(?![\w'])")
+_X_RAY = re.compile(r"(?<![\w'\-.])a (?=[Xx][ -]ray\b)")
+# "A apple a day": sentence-start "A" before these can't be a letter point.
+_START_NOUNS = re.compile(
+    r"(?P<lead>^|[.!?][ \t]+)A (?P<word>apple|orange|egg|elephant|umbrella|"
+    r"email|engineer|hour|honest|idea|example|error|issue|old|interesting|"
+    r"important|easy|extra|urgent|early|app)(?=\s+[a-z])")
+_AN_START = re.compile(r"(?P<lead>^|[.!?][ \t]+)An (?P<word>[a-z][a-z'\-]*)")
+
+
+def _spelled(m):
+    word = m.group("word")
+    before = m.string[: m.start()].rstrip().rsplit(None, 1)
+    if before and before[-1].lower().strip(",:;") in _LETTER_BEFORE:
+        return m.group(0)
+    right = "a" if re.fullmatch(r"(?:" + _SPELLED_A + r")s?", word) else "an"
+    if m.group("art")[0] == "A":
+        if m.group("art") == "A" and word.startswith("IT"):
+            return m.group(0)
+        right = right.capitalize()
+    return f"{right} {word}"
+
+
 def fix_articles(text):
     """Return `text` with "a"/"an" matched to the next word's sound."""
 
@@ -70,4 +102,13 @@ def fix_articles(text):
         right = "an" if want else "a"
         return m.group(0) if right == article else f"{right} {word}"
 
-    return _ARTICLE.sub(repl, text)
+    def start_an(m):
+        if not _CONSONANT_SOUND.match(m.group("word")):
+            return m.group(0)
+        return f"{m.group('lead')}A {m.group('word')}"
+
+    text = _ARTICLE.sub(repl, text)
+    text = _SPELLED.sub(_spelled, text)
+    text = _X_RAY.sub("an ", text)
+    text = _START_NOUNS.sub(lambda m: f"{m.group('lead')}An {m.group('word')}", text)
+    return _AN_START.sub(start_an, text)
