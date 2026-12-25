@@ -105,6 +105,9 @@ _JOINED = (
 _BEFORE_NAME = (("जे के", "टायर", "JK"), ("के के", "मेनन", "KK"))
 
 
+_WORSHIP_BEFORE = {plain("घर"), plain("मंदिर")}
+
+
 def fixed_phrases(words):
     i = 0
     while i < len(words):
@@ -122,6 +125,10 @@ def fixed_phrases(words):
             parts = tuple(plain(x) for x in spoken.split()) + (plain(name),)
             if phrase_at(words, i, len(parts)) == parts:
                 _fixed(merge(words, i, len(parts) - 1), every=short)
+        # the prayer, not the name
+        if words[i].p == plain("पूजा") and not words[i].done and (
+                (i and words[i - 1].p in _WORSHIP_BEFORE) or (i + 1 < len(words) and words[i + 1].p == plain("पाठ"))):
+            _fixed(words[i], roman="pooja")
         i += 1
 
 

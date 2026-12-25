@@ -54,7 +54,7 @@ click **More info → Run anyway**. No administrator rights are needed.
   Talkative (a few minutes on a normal connection):
   - **Best** (the default on PCs with 8 GB of memory or more): 0.7 GB of
     disk, up to 1.9 GB of memory. About half Fast's mistakes, text in
-    under a second; also Italian, Portuguese and Dutch.
+    under a second.
   - **Fast**: 0.5 GB of disk, about 0.6 GB of memory. English only.
   - Optional grammar polish (Optimize Narration): 1.5 GB of disk and
     1.7 GB of memory more.

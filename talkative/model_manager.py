@@ -11,15 +11,14 @@ WhisperModel as download_root at load time.
 Voice models (MODELS), each with the languages it types (languages.py asks
 here which model a language needs):
 
-- Canary 180M Flash, the default: English, Spanish, French, German (9.9%
-  word errors on 59 real English clips in about half a second; canary.py).
+- Canary 180M Flash, the default: English (9.9% word errors on 59 real
+  English clips in about half a second; canary.py).
 - Best (Parakeet TDT 0.6B v3), an optional download: English, Italian,
   Portuguese, Dutch; it listens for the dictionary and names on screen.
 - Fast (small.en) and Accurate (distil-large-v3.5) are retired: never
   offered or downloaded again. Their files stay until the user deletes them
   in Settings, and an upgrade keeps using one while Canary downloads.
-- SraVaani (tier "hindi_fast"): Hindi, not offered until Hindi is a
-  language.
+- SraVaani (tier "hindi_fast"): Hindi, the quick one.
 - Maya (tier "hindi_accurate"): Hindi with better mixed Hindi and English,
   run by llama.cpp's server (maya.py). Our own conversion, hosted by
   us: see MAYA_BASE_URL. The translator is not listed yet.
@@ -67,7 +66,7 @@ MODELS = {
             "decoder.int8.onnx": "e41a2ab9c0c2fe81a1e8ade5a45fb02a74bc4db7d1f91b89a54a25e2cf79cba2",
             "tokens.txt": "2dae6fc7815f9640645e0c765522b278ee0cef49b482d91f6913e334628d3e77",
         },
-        "languages": ("us_english", "spanish", "french", "german"),
+        "languages": ("us_english",),
         "min_ram_gb": 0,  # the default: always offered
         "label": "Canary",
         "tagline": "Fast and light",

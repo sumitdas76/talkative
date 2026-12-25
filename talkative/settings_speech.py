@@ -78,6 +78,7 @@ class SpeechTab:
         self.var_speech_service = tk.StringVar(
             value=config.SPEECH_SERVICE if languages.valid(config.SPEECH_SERVICE)
             else "us_english")
+        self._languages = languages.offered(self.var_speech_service.get())
         ttk.Label(f, text="Your voice is turned into text on this PC. It works "
                           "without internet, and nothing you say leaves this PC.",
                   style="CanvasMuted.TLabel", wraplength=_WRAP).pack(
@@ -104,7 +105,7 @@ class SpeechTab:
         ttk.Label(row, text="Language", style="Muted.TLabel").pack(side="left")
         self.local_lang_combo = ttk.Combobox(
             row, state="readonly", width=12,
-            values=[languages.LABELS[i] for i in languages.IDS])
+            values=[languages.LABELS[i] for i in self._languages])
         self.local_lang_combo.set(languages.LABELS[self.var_speech_service.get()])
         self.local_lang_combo.pack(side="left", padx=(8, 0))
         self.local_lang_combo.bind("<<ComboboxSelected>>", self._local_lang_picked)
@@ -112,7 +113,7 @@ class SpeechTab:
     def _local_lang_picked(self, _event=None):
         self.local_lang_combo.selection_clear()
         i = self.local_lang_combo.current()
-        self.var_speech_service.set(languages.IDS[i] if i >= 0 else "us_english")
+        self.var_speech_service.set(self._languages[i] if i >= 0 else "us_english")
         self._build_tiles()
         self._render_speech()
 

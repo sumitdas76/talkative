@@ -1,14 +1,13 @@
 """
 Dictation languages, all on this PC. Which voice model types which language
 is in model_manager.MODELS ("languages"): English on Canary and Best;
-Spanish, French and German on Canary (measured, tools/light_models/
-RESULTS.md); Italian, Portuguese and Dutch on Best (within about a point of
-Cloud on 20 FLEURS clips each). A language whose model isn't the one in use
+Hindi on SraVaani and Maya. Settings offers these two (user's decision,
+2026-12-25). Italian, Portuguese and Dutch on Best were in 1.3.28, so they
+keep working for someone who already uses one (offered()). A language whose model isn't the one in use
 is never typed as English: the app says which model it needs (app.
-_language_problem) and Settings offers it. Hindi (the user's own Sarvam
-key) went with online processing; a saved "hindi" becomes English
-(settings.load_into_config) and the user is told once. It comes back here as
-a language of its own, with the Hindi models. One language at a time, never
+_language_problem) and Settings offers it. A saved Spanish, French or
+German (they went with online processing in 1.3.28) becomes English
+(settings.load_into_config) and the user is told once. One language at a time, never
 auto-detect: the Hinglish test (CLAUDE.md, 2026-10-13) showed detection
 labelling mixed speech English and dropping words. Parakeet detects the
 language itself (the choice only decides the cleanup); Canary is told it.
@@ -33,15 +32,6 @@ _LIST = [
     ("us_english", "English", "en", None),
     # SraVaani takes no prompt; the output style is config.HINDI_STYLE.
     ("hindi", "Hindi", "hi", None),
-    ("spanish", "Spanish", "es",
-     ("Bien, aquí va mi siguiente nota. Dicto frases completas, con comas "
-      "donde hacen falta, y cada frase termina con un punto.")),
-    ("french", "French", "fr",
-     ("Bon, voici ma prochaine note. Je dicte des phrases complètes, avec des "
-      "virgules quand il le faut, et chaque phrase se termine par un point.")),
-    ("german", "German", "de",
-     ("Also, hier ist meine nächste Notiz. Ich diktiere ganze Sätze, mit "
-      "Kommas, wo sie nötig sind, und jeder Satz endet mit einem Punkt.")),
     ("portuguese", "Portuguese", "pt",
      "Bom, aqui vai a minha próxima nota. Eu dito frases completas, com "
      "vírgulas onde é preciso, e cada frase termina com um ponto final."),
@@ -57,15 +47,19 @@ IDS = [row[0] for row in _LIST]
 LABELS = {row[0]: row[1] for row in _LIST}
 _CODE = {row[0]: row[2] for row in _LIST}
 _PROMPT = {row[0]: row[3] for row in _LIST}
-NAMES = {"hi": "Hindi", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese",
-         "it": "Italian", "nl": "Dutch"}
+NAMES = {"hi": "Hindi", "pt": "Portuguese", "it": "Italian", "nl": "Dutch"}
 # Saved values that are plain English now ("talkative" / "azure" are
 # 2026-10-23 branch names). DROPPED: languages that went with online
-# processing and have no model here; none any more. A saved choice of one
-# that has a model again is kept; one an earlier version already turned
-# into English stays English.
+# processing and are not offered.
 ENGLISH_ALIASES = {"indian_english", "talkative", "azure"}
-DROPPED = {}
+DROPPED = {"spanish": "Spanish", "french": "French", "german": "German"}
+_OFFERED = ("us_english", "hindi")
+
+
+def offered(current):
+    """The ids to show in Settings: English and Hindi, and the language in
+    use when an earlier version offered it."""
+    return [i for i in IDS if i in _OFFERED or i == current]
 
 
 def local_ok(service, size=None):

@@ -75,7 +75,67 @@ _GREETINGS = _set("मुबारक नमस्ते धन्यवाद �
 _TITLES = _set("भाई जी सर साहब")
 
 
+_SAID_TWICE = _set("नहीं हाँ")
+_SUBJECTS = _set("मैं हम तुम आप तू वो वह यह ये")
+_SORRY = _set("सॉरी sorry")
+_ADDRESS = _set("यार सर भाई मैम मैडम sir madam")
+_HELLO = _set("मॉर्निंग आफ़्टरनून ईवनिंग morning afternoon evening")
+_GOOD = _set("गुड good")
+_TELLS = _set("दो करो लो रखो जाओ आओ देना करना रखना लेना दीजिए कीजिए")
+_FORGIVE = _set("करना करो कीजिए कीजिएगा")
+
+
+def _breaks(ps):
+    """Places a comma surely goes after, in a sentence of plain words. Where
+    it would decide the meaning ("रुको मत जाओ") there is none."""
+    n = len(ps)
+    if n > 3 and ps[0] == ps[1] and ps[0] in _SAID_TWICE and ps[2] != plain("करते"):
+        yield 1
+    if n > 3 and ps[0] == plain("अच्छा") and ps[1] == plain("तो") and ps[2] in _SUBJECTS:
+        yield 0
+    if n > 2 and ps[0] == plain("अरे") and ps[1] in _YOU:
+        yield 0
+    if n > 2 and ps[0] in _SORRY and ps[1] in _ADDRESS:
+        yield 1
+    if n > 3 and ps[0] in _GOOD and ps[1] in _HELLO and ps[2] in _ADDRESS:
+        yield 2
+    if n > 2 and (ps[0], ps[1]) in _NO_WORRY:
+        yield 1
+    if n > 4 and tuple(ps[:3]) in _BY_THE_WAY:
+        yield 2
+    if n > 3 and ps[0] == plain("ठीक") and ps[1] == plain("है") and ps[-1] in _TELLS \
+            and ps[2] not in _NOT_AFTER_OK:
+        yield 1
+    for i in range(1, n - 2):
+        if ps[i] == plain("नहीं"):
+            if ps[i - 1] == ps[i + 2] == plain("को"):  # "शुक्रवार को नहीं, सोमवार को"
+                yield i
+            elif ps[i + 1] in _SORRY:  # "500 नहीं, sorry, 600"
+                yield i
+                yield i + 1
+        if ps[i - 1] == plain("माफ़") and ps[i] in _FORGIVE and ps[i + 1] in _SUBJECTS:
+            yield i
+
+
+_NO_WORRY = {(plain("डोंट"), plain("वरी")), (plain("don't"), plain("worry")),
+             (plain("नो"), plain("प्रॉब्लम")), ("no", "problem")}
+_BY_THE_WAY = {(plain("बाय"), plain("द"), plain("वे")), ("by", "the", "way")}
+_NOT_AFTER_OK = _set("या कि न ना तो पर लेकिन मगर")
+
+
+def _sure_commas(words):
+    start = 0
+    for end in range(1, len(words) + 1):
+        if end == len(words) or words[end - 1].post:
+            part = words[start:end]
+            for i in _breaks([w.p for w in part]):
+                if not part[i].post:
+                    part[i].post = ","
+            start = end
+
+
 def commas(words):
+    _sure_commas(words)
     n = len(words)
     # "जी हाँ, ...", "जी नहीं, ...", "ए जी, ..."
     opening = (words[0].p, words[1].p) if n > 2 else None
