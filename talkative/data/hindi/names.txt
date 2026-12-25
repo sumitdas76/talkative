@@ -1,0 +1,91 @@
+# Names Talkative writes with a capital in English letters. Written for
+# Talkative from general knowledge. Format: Devanagari=Latin; several on a
+# line. Words that are also ordinary Hindi words (आशा, आकाश, विजय, किरण,
+# दीपक, सागर, कमल, पायल, सोना, ज्योति) are left out on purpose.
+
+[person]
+राम=Ram; श्याम=Shyam; मोहन=Mohan; सोहन=Sohan; रोहन=Rohan; रोहित=Rohit; राहुल=Rahul; राजेश=Rajesh; राकेश=Rakesh
+रमेश=Ramesh; सुरेश=Suresh; महेश=Mahesh; दिनेश=Dinesh; मुकेश=Mukesh; नरेश=Naresh; गणेश=Ganesh; योगेश=Yogesh
+अमित=Amit; सुमित=Sumit; अंकित=Ankit; अंकुर=Ankur; अंकिता=Ankita; अनिल=Anil; सुनील=Sunil; सुनीता=Sunita
+अनीता=Anita; अनिता=Anita; अजय=Ajay; संजय=Sanjay; मनोज=Manoj; मनीष=Manish; मनीषा=Manisha; आशीष=Ashish
+अभिषेक=Abhishek; अभिनव=Abhinav; आदित्य=Aditya; अक्षय=Akshay; अर्जुन=Arjun; अरुण=Arun; वरुण=Varun; तरुण=Tarun
+करण=Karan; किशन=Kishan; कृष्ण=Krishna; कृष्णा=Krishna; गोपाल=Gopal; गोविंद=Govind; हरीश=Harish; जगदीश=Jagdish
+नितिन=Nitin; नीरज=Neeraj; पंकज=Pankaj; प्रकाश=Prakash; प्रदीप=Pradeep; संदीप=Sandeep; कुलदीप=Kuldeep
+गुरप्रीत=Gurpreet; हरप्रीत=Harpreet; मनप्रीत=Manpreet; जसप्रीत=Jaspreet; सिमरन=Simran; नवजोत=Navjot
+सचिन=Sachin; सौरभ=Saurabh; सौरव=Sourav; गौरव=Gaurav; विकास=Vikas; विवेक=Vivek; विक्रम=Vikram; विशाल=Vishal
+विनोद=Vinod; विपिन=Vipin; वैभव=Vaibhav; शुभम=Shubham; सिद्धार्थ=Siddharth; हर्ष=Harsh; यश=Yash; ऋषि=Rishi
+कार्तिक=Kartik; निखिल=Nikhil; प्रतीक=Prateek; रजत=Rajat; रवि=Ravi; शशि=Shashi; शिखा=Shikha; सलमान=Salman
+इमरान=Imran; आमिर=Aamir; शाहरुख़=Shahrukh; फ़ातिमा=Fatima; आयशा=Ayesha; ज़ैनब=Zainab; अली=Ali; अहमद=Ahmed
+मोहम्मद=Mohammed; इरफ़ान=Irfan; सलीम=Salim; जावेद=Javed; फ़रहान=Farhan; शबाना=Shabana; नसरीन=Nasreen
+जोसेफ़=Joseph; डेविड=David; मैरी=Mary; जॉन=John; पीटर=Peter; माइकल=Michael; मारिया=Maria; रॉबर्ट=Robert
+प्रिया=Priya; प्रियंका=Priyanka; पूनम=Poonam; पूजा=Pooja; नेहा=Neha; निशा=Nisha; नीलम=Neelam; नंदिनी=Nandini
+काव्या=Kavya; कविता=Kavita; करिश्मा=Karishma; करीना=Kareena; कोमल=Komal; दीपिका=Deepika; दिव्या=Divya
+अनन्या=Ananya; अंजलि=Anjali; अंजली=Anjali; आरती=Aarti; अदिति=Aditi; ईशा=Isha; मीरा=Meera; मीना=Meena
+मीनाक्षी=Meenakshi; रेखा=Rekha; रीता=Rita; रितु=Ritu; साक्षी=Sakshi; श्रुति=Shruti; श्रेया=Shreya; स्नेहा=Sneha
+स्वाति=Swati; सीमा=Seema; सीता=Sita; गीता=Geeta; राधा=Radha; लता=Lata; सरिता=Sarita; वंदना=Vandana
+लक्ष्मी=Lakshmi; सरस्वती=Saraswati; पार्वती=Parvati; तान्या=Tanya; रिया=Riya
+आरव=Aarav; विहान=Vihaan; ध्रुव=Dhruv; कबीर=Kabir; ईशान=Ishaan; रणवीर=Ranveer; रणबीर=Ranbir
+आलिया=Alia; अनुष्का=Anushka; कैटरीना=Katrina; अमिताभ=Amitabh; धोनी=Dhoni; कोहली=Kohli; तेंदुलकर=Tendulkar
+अंबानी=Ambani; अडानी=Adani; मोदी=Modi; गांधी=Gandhi; गाँधी=Gandhi; नेहरू=Nehru
+
+[surname]
+शर्मा=Sharma; वर्मा=Verma; गुप्ता=Gupta; अग्रवाल=Agarwal; मित्तल=Mittal; बंसल=Bansal; गोयल=Goyal; जैन=Jain
+सिंह=Singh; कुमार=Kumar; यादव=Yadav; मिश्रा=Mishra; तिवारी=Tiwari; त्रिपाठी=Tripathi; पांडे=Pandey; पांडेय=Pandey
+दुबे=Dubey; शुक्ला=Shukla; चतुर्वेदी=Chaturvedi; श्रीवास्तव=Srivastava; सक्सेना=Saxena; माथुर=Mathur
+कपूर=Kapoor; खन्ना=Khanna; मल्होत्रा=Malhotra; चोपड़ा=Chopra; अरोड़ा=Arora; भाटिया=Bhatia; सहगल=Sehgal
+चौहान=Chauhan; राठौड़=Rathore; राजपूत=Rajput; ठाकुर=Thakur; चौधरी=Chaudhary; पटेल=Patel; शाह=Shah; मेहता=Mehta
+देसाई=Desai; जोशी=Joshi; कुलकर्णी=Kulkarni; देशपांडे=Deshpande; पाटिल=Patil; पवार=Pawar; शिंदे=Shinde
+बनर्जी=Banerjee; चटर्जी=Chatterjee; मुखर्जी=Mukherjee; गांगुली=Ganguly; दास=Das; घोष=Ghosh; बोस=Bose
+सेन=Sen; सेनगुप्ता=Sengupta; भट्टाचार्य=Bhattacharya; अय्यर=Iyer; अयंगर=Iyengar; नायर=Nair; मेनन=Menon
+पिल्लै=Pillai; रेड्डी=Reddy; राव=Rao; नायडू=Naidu; शेट्टी=Shetty; हेगड़े=Hegde; गिल=Gill; ढिल्लों=Dhillon
+सिद्धू=Sidhu; अंसारी=Ansari; क़ुरैशी=Qureshi; शेख़=Sheikh; डिसूज़ा=D'Souza; फ़र्नांडिस=Fernandes
+
+[place]
+भारत=Bharat; इंडिया=India; दिल्ली=Delhi; मुंबई=Mumbai; कोलकाता=Kolkata; चेन्नई=Chennai; बेंगलुरु=Bengaluru
+बेंगलुरू=Bengaluru; बैंगलोर=Bangalore; हैदराबाद=Hyderabad; अहमदाबाद=Ahmedabad; पुणे=Pune; सूरत=Surat; जयपुर=Jaipur
+लखनऊ=Lucknow; कानपुर=Kanpur; नागपुर=Nagpur; इंदौर=Indore; ठाणे=Thane; भोपाल=Bhopal; पटना=Patna; वडोदरा=Vadodara
+ग़ाज़ियाबाद=Ghaziabad; गाज़ियाबाद=Ghaziabad; लुधियाना=Ludhiana; आगरा=Agra; नासिक=Nashik; फ़रीदाबाद=Faridabad
+मेरठ=Meerut; राजकोट=Rajkot; वाराणसी=Varanasi; बनारस=Banaras; श्रीनगर=Srinagar; औरंगाबाद=Aurangabad; धनबाद=Dhanbad
+अमृतसर=Amritsar; प्रयागराज=Prayagraj; इलाहाबाद=Allahabad; रांची=Ranchi; ग्वालियर=Gwalior; जबलपुर=Jabalpur
+कोयंबटूर=Coimbatore; विजयवाड़ा=Vijayawada; जोधपुर=Jodhpur; मदुरै=Madurai; रायपुर=Raipur; चंडीगढ़=Chandigarh
+गुवाहाटी=Guwahati; सोलापुर=Solapur; हुबली=Hubli; मैसूर=Mysuru; गुड़गाँव=Gurgaon; गुड़गांव=Gurgaon; गुरुग्राम=Gurugram
+अलीगढ़=Aligarh; जालंधर=Jalandhar; भुवनेश्वर=Bhubaneswar; सलेम=Salem; गोरखपुर=Gorakhpur; बीकानेर=Bikaner
+नोएडा=Noida; जमशेदपुर=Jamshedpur; भिलाई=Bhilai; कटक=Cuttack; कोच्चि=Kochi; देहरादून=Dehradun; अजमेर=Ajmer
+उज्जैन=Ujjain; झाँसी=Jhansi; जम्मू=Jammu; मंगलुरु=Mangaluru; बेलगाम=Belgaum; उदयपुर=Udaipur; शिमला=Shimla
+मनाली=Manali; लोनावला=Lonavala; महाबलेश्वर=Mahabaleshwar; दार्जिलिंग=Darjeeling; गंगटोक=Gangtok; ऊटी=Ooty
+नैनीताल=Nainital; मसूरी=Mussoorie; ऋषिकेश=Rishikesh; हरिद्वार=Haridwar; मथुरा=Mathura; वृंदावन=Vrindavan
+अयोध्या=Ayodhya; तिरुपति=Tirupati; शिरडी=Shirdi; लद्दाख=Ladakh; कश्मीर=Kashmir; गोवा=Goa; पुरी=Puri
+महाराष्ट्र=Maharashtra; गुजरात=Gujarat; राजस्थान=Rajasthan; पंजाब=Punjab; हरियाणा=Haryana; बिहार=Bihar
+झारखंड=Jharkhand; बंगाल=Bengal; ओडिशा=Odisha; उड़ीसा=Orissa; असम=Assam; केरल=Kerala; तमिलनाडु=Tamil Nadu
+कर्नाटक=Karnataka; आंध्र=Andhra; तेलंगाना=Telangana; उत्तराखंड=Uttarakhand; हिमाचल=Himachal; मेघालय=Meghalaya
+त्रिपुरा=Tripura; मणिपुर=Manipur; मिज़ोरम=Mizoram; नागालैंड=Nagaland; सिक्किम=Sikkim; छत्तीसगढ़=Chhattisgarh
+अमेरिका=America; इंग्लैंड=England; लंदन=London; दुबई=Dubai; सिंगापुर=Singapore; नेपाल=Nepal; पाकिस्तान=Pakistan
+चीन=China; जापान=Japan; बांग्लादेश=Bangladesh; श्रीलंका=Sri Lanka; कनाडा=Canada; ऑस्ट्रेलिया=Australia
+हिंदी=Hindi; हिन्दी=Hindi; अंग्रेज़ी=angrezi; हिंदुस्तान=Hindustan
+
+[brand]
+अमेज़न=Amazon; अमेज़ॉन=Amazon; फ़्लिपकार्ट=Flipkart; पेटीएम=Paytm; ज़ोमैटो=Zomato; ज़ोमेटो=Zomato; स्विगी=Swiggy
+ओला=Ola; उबर=Uber; जियो=Jio; एयरटेल=Airtel; वोडाफ़ोन=Vodafone; गूगल=Google; व्हाट्सऐप=WhatsApp
+व्हाट्सएप=WhatsApp; वॉट्सऐप=WhatsApp; वाट्सएप=WhatsApp; व्हाट्सप्प=WhatsApp; फ़ेसबुक=Facebook; फेसबुक=Facebook
+इंस्टाग्राम=Instagram; यूट्यूब=YouTube; ट्विटर=Twitter; टेलीग्राम=Telegram; नेटफ़्लिक्स=Netflix; टाटा=Tata
+रिलायंस=Reliance; इन्फ़ोसिस=Infosys; विप्रो=Wipro; सैमसंग=Samsung; माइक्रोसॉफ़्ट=Microsoft; एप्पल=Apple
+आईफ़ोन=iPhone; एंड्रॉइड=Android; विंडोज़=Windows; मीशो=Meesho; मिंत्रा=Myntra; ज़ेप्टो=Zepto; ब्लिंकिट=Blinkit
+फ़ोनपे=PhonePe; जीमेल=Gmail; टाटा मोटर्स=Tata Motors
+
+[festival]
+दिवाली=Diwali; दीवाली=Diwali; होली=Holi; दशहरा=Dussehra; नवरात्रि=Navratri; राखी=Rakhi; रक्षाबंधन=Rakshabandhan
+जन्माष्टमी=Janmashtami; ओणम=Onam; पोंगल=Pongal; बैसाखी=Baisakhi; लोहड़ी=Lohri; ईद=Eid; क्रिसमस=Christmas
+गुरुपर्व=Gurpurab; चतुर्थी=Chaturthi; छठ=Chhath; करवाचौथ=Karwa Chauth; मुबारक=Mubarak
+
+[month]
+जनवरी=January; फ़रवरी=February; मार्च=March; अप्रैल=April; मई=May; जून=June; जुलाई=July; अगस्त=August
+सितंबर=September; सितम्बर=September; अक्टूबर=October; अक्तूबर=October; नवंबर=November; नवम्बर=November
+दिसंबर=December; दिसम्बर=December
+
+[english]
+बॉलीवुड=Bollywood; बार्सिलोना=Barcelona; बर्लिन=Berlin; स्कॉटलैंड=Scotland; फ्रांस=France; फ़्रांस=France; टोक्यो=Tokyo
+बॉम्बे=Bombay; चाइना=China; हॉन्ग कॉन्ग=Hong Kong; यूनाइटेड किंगडम=United Kingdom; यूनाइटेड स्टेट्स=United States
+इंडियन=Indian; पेपाल=PayPal; पेपल=PayPal; पेपैल=PayPal; अलेक्सा=Alexa; एलेक्सा=Alexa; यूनिसेफ़=UNICEF
+मैकडॉनल्ड=McDonald; क्रिस्टोफर=Christopher; फ्रांसिस=Francis; एवरेस्ट=Everest; फीनिक्स=Phoenix
+मास्टरकार्ड=Mastercard; ब्लूटूथ=Bluetooth
+वाईफ़ाई=WiFi; वाईफाई=WiFi; संडे=Sunday; मंडे=Monday; ट्यूज़डे=Tuesday; वेडनेसडे=Wednesday; थर्सडे=Thursday; फ़्राइडे=Friday; सैटरडे=Saturday

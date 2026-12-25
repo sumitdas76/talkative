@@ -36,5 +36,6 @@ $layout = @(if ($OneDir) {
     --version-file "${root}build\version_info.txt" `
     --collect-all ctranslate2 --collect-all faster_whisper --collect-all av `
     --collect-all tokenizers --collect-all uiautomation --collect-all sherpa_onnx `
+    --add-data "${root}talkative\data\hindi;talkative/data/hindi" `
     --hidden-import win32timezone main.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (exit $LASTEXITCODE)" }

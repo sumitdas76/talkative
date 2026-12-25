@@ -35,10 +35,22 @@ def _normalize(phrase):
     return re.sub(r"\s+", " ", phrase.strip().lower())
 
 
+# Python's \b does not count Devanagari vowel signs as part of a word: an
+# entry "राम" matched inside "रामा", and one ending in a sign ("माँ") never
+# matched. The danda signs (0964, 0965) are punctuation.
+_DEVANAGARI = "\u0900-\u0963\u0966-\u097F"
+
+
+def _bounded(phrase):
+    body = re.escape(phrase).replace(r"\ ", r"\s+")
+    if re.search(f"[{_DEVANAGARI}]", phrase):
+        return rf"(?<![\w{_DEVANAGARI}]){body}(?![\w{_DEVANAGARI}])"
+    return rf"(?<![{_DEVANAGARI}])\b{body}\b(?![{_DEVANAGARI}])"
+
+
 def _build_pattern(spoken_forms):
     phrases = sorted(spoken_forms, key=len, reverse=True)
-    alternatives = [re.escape(p).replace(r"\ ", r"\s+") for p in phrases]
-    return re.compile(r"\b(?:" + "|".join(alternatives) + r")\b", re.IGNORECASE)
+    return re.compile("(?:" + "|".join(map(_bounded, phrases)) + ")", re.IGNORECASE)
 
 
 def apply_dictionary(text, entries=None):

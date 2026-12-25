@@ -1,0 +1,150 @@
+"""
+Text rules for Hindi dictation.
+
+convert(text, style) takes what a Hindi voice model wrote (Devanagari) and
+returns it as "devanagari", "roman" (Hindi in English letters) or "mixed"
+(Hindi in Devanagari, English words in English). Pure and local. The
+governing rule is that a wrong change is worse than none: anything ambiguous
+stays as spoken.
+"""
+# ruff: noqa: SIM905  (word lists read better as one string)
+
+import re
+import unicodedata
+
+from . import english, forms, numbers, punctuate, roman, tokens
+from .roman import plain
+from .script import to_devanagari
+
+STYLES = ("devanagari", "roman", "mixed")
+
+_DEVANAGARI = re.compile("[" + chr(0x900) + "-" + chr(0x97F) + "]")
+_DANDA = chr(0x964)
+_END = ".?!…" + _DANDA + chr(0x965)
+_FILLERS = {plain(w) for w in "उम्म अम्म अं अँ उह हम्म उम्".split()}
+# A pronoun said twice is a stumble. Words whose repeat can mean something
+# ("कौन कौन", "क्या क्या", "धीरे धीरे") are not listed.
+_STUMBLES = {plain(w) for w in "मैं मुझे मेरा मेरी मेरे वो वह ये इस आप तुम हम हमें अगर".split()}
+_SMALL_SHORT = {"otp", "upi", "pin", "gst", "atm", "emi", "sms", "kyc"}
+# Maya writes its full stop as a lone "l".
+_STRAY_L = re.compile(r"(?<=\S)\s+l\s*$")
+
+
+def _tidy(words):
+    kept = [w for w in words if w.p not in _FILLERS]
+    if kept:
+        words[:] = kept
+    i = 1
+    while i < len(words):
+        a, b = words[i - 1], words[i]
+        if (a.p == b.p and a.p in _STUMBLES and tokens.joined(a, b)
+                and not (i > 1 and words[i - 2].p == a.p)
+                and not (i > 2 and words[i - 3].p == plain("तू"))):
+            a.post = b.post
+            del words[i]
+            continue
+        i += 1
+
+
+def _leftovers(words):
+    """Maya's "one 2 का 4", and a lone Latin "to" inside Hindi."""
+    for i, w in enumerate(words):
+        if i + 3 < len(words) and w.dev.lower() in ("one", "वन") and words[i + 1].dev in ("2", "टू") \
+                and words[i + 2].p == plain("का") and words[i + 3].dev in ("4", plain("फ़ोर"), "फ़ोर"):
+            for word, text in ((w, "one"), (words[i + 1], "two"), (words[i + 3], "four")):
+                word.latin, word.locked = text, True
+        if w.dev == "to" and 0 < i < len(words) - 1 and _DEVANAGARI.search(words[i - 1].dev) \
+                and _DEVANAGARI.search(words[i + 1].dev):
+            w.dev = "तो"
+
+
+def _sentences(words):
+    start = 0
+    for i, w in enumerate(words):
+        if any(c in _END for c in w.post) or i == len(words) - 1:
+            yield words[start:i + 1]
+            start = i + 1
+
+
+def _written(w, style):
+    if w.every is not None:
+        return w.every
+    if style == "devanagari":
+        return w.dev
+    if w.latin is not None:
+        return w.latin
+    if style == "mixed":
+        return w.dev
+    return w.roman if w.roman is not None else roman.text(w.dev)
+
+
+def _capital(text):
+    # "e-rickshaw", and a short form the model itself wrote small ("otp")
+    if text == "mAh":
+        return text
+    if text.lower() in _SMALL_SHORT:
+        return text.upper()
+    if text[:1].islower() and not text.startswith("e-") and text.split("-")[0].isascii():
+        return text[0].upper() + text[1:]
+    return text
+
+
+def convert(text, style="devanagari"):
+    if style not in STYLES:
+        raise ValueError(f"unknown style: {style}")
+    if not text:
+        return text
+    if "\n" in text:
+        return "\n".join(convert(line, style) for line in text.split("\n"))
+    text = to_devanagari(unicodedata.normalize("NFC", text)).strip()
+    if not _DEVANAGARI.search(text):
+        return text
+    words = tokens.split(_STRAY_L.sub("", text))
+    if not words:
+        return text
+
+    _tidy(words)
+    _leftovers(words)
+    english.fixed_phrases(words)
+    forms.join_short_forms(words)
+    numbers.format_numbers(words)
+    forms.address_letters(words)
+    english.names(words)
+    english.phrases(words)
+    english.two_readings(words)
+    english.compounds(words)
+    english.loans(words)
+    punctuate.commas(words)
+
+    out = []
+    for sentence in _sentences(words):
+        shown = [_written(w, style) for w in sentence]
+        if style == "roman" or (style == "mixed" and shown[0][:1].isascii()):
+            shown[0] = _capital(shown[0])
+        parts = [w.pre + s + w.post for w, s in zip(sentence, shown)]
+        line = " ".join(parts)
+        if style == "roman":
+            line = line.replace(_DANDA, ".").replace(chr(0x965), ".")
+        out.append(_end_mark(line, sentence, style))
+    return " ".join(out)
+
+
+def _end_mark(line, sentence, style):
+    last = sentence[-1]
+    if last.post and last.post[-1] in _END + ",;:\"')]}”’":
+        return line
+    # one word is often a search term or a form field
+    if len(sentence) < 2:
+        return line
+    ps = [w.p for w in sentence]
+    if punctuate.exclaims(ps):
+        return line
+    if punctuate.is_question(ps) or sentence[0].latin in _ASKING:
+        return line + "?"
+    if style == "roman" or not _DEVANAGARI.search(line):
+        return line + "."
+    return line + _DANDA
+
+
+# The first word of an English question ("Can you send me the report?").
+_ASKING = ("can", "are", "what", "how", "when", "where", "why", "who", "may")

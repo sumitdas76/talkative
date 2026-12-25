@@ -1,0 +1,8 @@
+loanwords.json is licensed under CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). No warranty. It was built and modified from:
+wordfreq 3.1.1 by Robyn Speer (https://github.com/rspeer/wordfreq; doi 10.5281/zenodo.7199437),
+which includes data from Google Books Ngrams (http://books.google.com/ngrams), the Leeds
+Internet Corpus, Wikipedia, ParaCrawl, OpenSubtitles (http://www.opensubtitles.org/), the
+freely available SUBTLEX lists by Marc Brysbaert et al., and Twitter word statistics;
+Aksharantar by AI4Bharat (Madhani et al.), CC BY 4.0 / CC0, filtered by sound matching;
+the CMU Pronouncing Dictionary, Copyright (C) 1993-2015 Carnegie Mellon University.

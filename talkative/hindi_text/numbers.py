@@ -1,0 +1,368 @@
+"""
+Numbers: digits for money, times, dates, phone numbers, percent, units and
+counts from 10 up; words for one to nine as plain counts. Two number words
+side by side that don't make one number ("दो चार", "नौ दो ग्यारह",
+"उन्नीस बीस") are an expression and stay as spoken.
+"""
+# ruff: noqa: SIM905  (word lists read better as one string)
+
+from fractions import Fraction
+
+from .roman import plain
+from .tokens import joined, merge
+
+_SMALL_TABLE = """
+0 शून्य जीरो
+1 एक
+2 दो
+3 तीन
+4 चार
+5 पाँच पांच
+6 छह छः छे
+7 सात
+8 आठ
+9 नौ
+10 दस
+11 ग्यारह
+12 बारह
+13 तेरह
+14 चौदह
+15 पंद्रह पन्द्रह
+16 सोलह
+17 सत्रह
+18 अठारह
+19 उन्नीस
+20 बीस
+21 इक्कीस
+22 बाईस
+23 तेईस
+24 चौबीस
+25 पच्चीस
+26 छब्बीस
+27 सत्ताईस
+28 अट्ठाईस अठाईस
+29 उनतीस उन्तीस
+30 तीस
+31 इकतीस इकत्तीस
+32 बत्तीस
+33 तैंतीस तेंतीस
+34 चौंतीस
+35 पैंतीस
+36 छत्तीस
+37 सैंतीस
+38 अड़तीस
+39 उनतालीस उन्तालीस
+40 चालीस
+41 इकतालीस
+42 बयालीस
+43 तैंतालीस
+44 चवालीस चौवालीस
+45 पैंतालीस
+46 छियालीस
+47 सैंतालीस
+48 अड़तालीस
+49 उनचास
+50 पचास
+51 इक्यावन
+52 बावन
+53 तिरपन
+54 चौवन
+55 पचपन
+56 छप्पन
+57 सत्तावन
+58 अट्ठावन
+59 उनसठ
+60 साठ
+61 इकसठ
+62 बासठ
+63 तिरसठ
+64 चौंसठ
+65 पैंसठ
+66 छियासठ
+67 सड़सठ सरसठ
+68 अड़सठ
+69 उनहत्तर
+70 सत्तर
+71 इकहत्तर
+72 बहत्तर
+73 तिहत्तर
+74 चौहत्तर
+75 पचहत्तर पिचहत्तर
+76 छिहत्तर
+77 सतहत्तर सतत्तर
+78 अठहत्तर
+79 उनासी उन्नासी
+80 अस्सी
+81 इक्यासी
+82 बयासी
+83 तिरासी
+84 चौरासी
+85 पचासी
+86 छियासी
+87 सत्तासी
+88 अट्ठासी
+89 नवासी
+90 नब्बे
+91 इक्यानवे
+92 बानवे
+93 तिरानवे
+94 चौरानवे
+95 पचानवे पंचानवे
+96 छियानवे
+97 सत्तानवे
+98 अट्ठानवे
+99 निन्यानवे
+6 छ
+12 बाराह
+15 पंदरह
+17 सतरह सत्तरह
+18 अट्ठारह अठ्ठारह
+19 उनीस
+21 इक्किस इकीस
+22 बाइस
+23 तेइस
+26 छब्बिस
+28 अट्ठाइस अठ्ठाईस
+33 तैतीस
+37 सैतीस
+39 उनचालीस
+44 चौआलीस
+45 पैतालीस
+46 छयालीस
+49 उन्चास
+54 चउवन
+57 सतावन
+58 अठावन
+87 सतासी
+88 अठासी अट्ठासी
+89 नव्वासी
+91 इक्यानबे
+92 बानबे
+93 तिरानबे
+94 चौरानबे
+95 पंचानबे पचानबे
+96 छियानबे
+97 सत्तानबे
+98 अट्ठानबे
+99 निन्यानबे
+"""
+
+
+def _words(text):
+    return {plain(w) for w in text.split()}
+
+
+SMALL = {plain(w): int(line.split()[0])
+         for line in _SMALL_TABLE.strip().splitlines() for w in line.split()[1:]}
+SCALES = {plain("सौ"): 100, plain("हज़ार"): 1000, plain("लाख"): 100_000, plain("करोड़"): 10_000_000}
+_WHOLE_FRACTION = {plain("डेढ़"): Fraction(3, 2), plain("ढाई"): Fraction(5, 2)}
+_PART_FRACTION = {plain("साढ़े"): Fraction(1, 2), plain("सवा"): Fraction(1, 4),
+                  plain("पौने"): Fraction(-1, 4)}
+_REPEAT = {plain("डबल"): 2, plain("ट्रिपल"): 3}
+# English number words, only before "बजे" ("टू बजे").
+_EN_HOURS = {plain(w): n for n, w in enumerate("टू थ्री फ़ोर फ़ाइव सिक्स सेवन एट नाइन टेन".split(), 2)}
+_EN_DIGITS = _words("वन टू थ्री फोर फ़ोर फाइव फ़ाइव सिक्स सेवन एट ऐट नाइन")
+_NUMBERISH = set(SMALL) | set(SCALES) | set(_WHOLE_FRACTION) | set(_PART_FRACTION) | set(_REPEAT)
+
+_PERCENT = _words("percent परसेंट परसेन्ट पर्सेंट प्रतिशत फ़ीसदी")
+_MONEY = _words("रुपये रुपए रुपया रूपये रूपए रुपयों")
+_BAJE = _words("बजे")
+_BAJKAR = _words("बजकर")
+_MINUTE = _words("मिनट")
+MONTHS = _words("जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर सितम्बर अक्टूबर अक्तूबर नवंबर नवम्बर "
+                "दिसंबर दिसम्बर")
+_DATE = _words("तारीख़ तारीख")
+_UNITS = _words("किलो किलोमीटर किलोग्राम ग्राम लीटर मिलीलीटर एमएल जीबी एमबी डिग्री इंच फ़ीट फुट सेंटीमीटर")
+_BHK = _words("बीएचके BHK")
+_YEAR_WORD = _words("साल सन वर्ष")
+_NUMBER_WORD = _words("नंबर")
+_IDIOM_AFTER = _words("आने आना")
+_POINT = _words("पॉइंट पोइंट")
+
+
+def _indian(n):
+    s = str(n)
+    if len(s) <= 3:
+        return s
+    head, tail = s[:-3], s[-3:]
+    parts = []
+    while len(head) > 2:
+        parts.insert(0, head[-2:])
+        head = head[:-2]
+    return ",".join([head, *parts, tail])
+
+
+def _show(value):
+    if value.denominator == 1:
+        return str(value.numerator)
+    return f"{float(value):g}"
+
+
+def parse(ps, lone_scale=False):
+    """(value, number of scale words, scale of the last one) when the number
+    words `ps` are one number, else None."""
+    total, i, ceiling, scales, last = Fraction(0), 0, 10 ** 12, 0, None
+    while i < len(ps):
+        p = ps[i]
+        if p in _WHOLE_FRACTION:
+            m, i = _WHOLE_FRACTION[p], i + 1
+        elif p in _PART_FRACTION:
+            i += 1
+            if i < len(ps) and ps[i] in SMALL:
+                m, i = SMALL[ps[i]] + _PART_FRACTION[p], i + 1
+            elif i < len(ps) and ps[i] in SCALES:
+                m = 1 + _PART_FRACTION[p]
+            else:
+                return None
+        elif p in SMALL:
+            m, i = Fraction(SMALL[p]), i + 1
+        elif p in SCALES and lone_scale and i == 0 and SCALES[p] <= 1000:
+            m = Fraction(1)
+        else:
+            return None
+        if i < len(ps) and ps[i] in SCALES:
+            scale = SCALES[ps[i]]
+            if scale >= ceiling:
+                return None
+            total += m * scale
+            ceiling, last, scales, i = scale, scale, scales + 1, i + 1
+        else:
+            if i != len(ps) or (scales and (m >= ceiling or m.denominator != 1)):
+                return None
+            total += m
+            last = None
+    return total, scales, last
+
+
+def _next(words, end):
+    """The word after position end-1, if no punctuation stands between."""
+    if end < len(words) and joined(words[end - 1], words[end]):
+        return words[end].every if words[end].every in _BHK else words[end].p
+    return ""
+
+
+def _replace(words, start, end, text):
+    w = merge(words, start, end - start)
+    w.every = text
+    w.locked = True
+    return start + 1
+
+
+def _digit_string(ps):
+    digits, times = [], 1
+    for p in ps:
+        if p in _REPEAT:
+            times = _REPEAT[p]
+        elif p in SMALL and SMALL[p] < 10:
+            digits.extend([str(SMALL[p])] * times)
+            times = 1
+        else:
+            return None
+    # "एक दो तीन चार" is counting, not a number.
+    text = "".join(digits)
+    if len(text) < 4 or "123456789".startswith(text):
+        return None
+    return text
+
+
+def _convert(words, start, end):
+    """Rewrite the run of number words words[start:end]; returns where to
+    carry on."""
+    ps = [w.p for w in words[start:end]]
+    after = _next(words, end)
+    before = words[start - 1].p if start else ""
+    money = after in _MONEY
+    number = parse(ps, lone_scale=money)
+    if number is None:
+        # half a phone number in digits and half in words is worse than none
+        english = before in _EN_DIGITS or after in _EN_DIGITS
+        digits = None if english else _digit_string(ps)
+        if digits:
+            return _replace(words, start, end, digits)
+        return end
+    value, scales, last = number
+    fraction = any(p in _WHOLE_FRACTION or p in _PART_FRACTION for p in ps)
+
+    if after in _BAJE and not scales and 1 <= value < 25:
+        hour = int(value)
+        minutes = int((value - hour) * 60)
+        return _replace(words, start, end, f"{hour}:{minutes:02d}" if fraction else str(hour))
+    if after in _BAJKAR and not scales and not fraction and 1 <= value <= 24:
+        m = end + 1
+        stop = m
+        while stop < len(words) and words[stop].p in SMALL and joined(words[stop - 1], words[stop]):
+            stop += 1
+        mins = parse([w.p for w in words[m:stop]]) if stop > m else None
+        if mins and mins[0] < 60 and _next(words, stop) in _MINUTE:
+            return _replace(words, start, stop + 1, f"{int(value)}:{int(mins[0]):02d}")
+        return end
+    # "आठ पॉइंट पाँच"
+    if after in _POINT and not scales and not fraction:
+        stop = end + 1
+        digits = []
+        while stop < len(words) and joined(words[stop - 1], words[stop]) and SMALL.get(words[stop].p, 10) < 10:
+            digits.append(str(SMALL[words[stop].p]))
+            stop += 1
+        if digits:
+            text = f"{int(value)}.{''.join(digits)}"
+            if _next(words, stop) in _PERCENT:
+                return _replace(words, start, stop + 1, text + "%")
+            return _replace(words, start, stop, text)
+    if after in _PERCENT:
+        return _replace(words, start, end + 1, _show(value) + "%")
+
+    # "डेढ़ लाख", "2 करोड़": the scale stays a word.
+    keeps_scale = scales == 1 and last and last >= 100_000 and ps[-1] in SCALES and (value / last) < 100
+    if money:
+        if value == 1 and len(ps) == 1:
+            return end
+        if keeps_scale:
+            _replace(words, start, end - 1, "₹" + _show(value / last))
+            words[start + 1].post = words.pop(start + 2).post
+            return start + 2
+        if value.denominator != 1:
+            return end
+        return _replace(words, start, end + 1, "₹" + _indian(value.numerator))
+    if keeps_scale:
+        if ps[0] == plain("एक") and len(ps) == 2:
+            return end
+        _replace(words, start, end - 1, _show(value / last))
+        return start + 2
+
+    if value.denominator != 1:
+        return _replace(words, start, end, _show(value)) if after in _UNITS else end
+    n = value.numerator
+    if after in _BHK or (after in MONTHS or after in _DATE) and 1 <= n <= 31:
+        return _replace(words, start, end, str(n))
+    if after in _UNITS or before in _NUMBER_WORD:
+        return end if n == 1 and len(ps) == 1 else _replace(words, start, end, str(n))
+    if n < 10 or after in _IDIOM_AFTER or (scales == 0 and ps[-1] in SCALES):
+        return end
+    if n < 10_000 and (before in MONTHS or before in _YEAR_WORD or n < 1000 or ps[-1] not in SCALES):
+        return _replace(words, start, end, str(n))
+    return _replace(words, start, end, _indian(n) if n >= 10_000 else str(n))
+
+
+def format_numbers(words):
+    i = 0
+    while i < len(words):
+        w = words[i]
+        # digits the model already wrote, before "rupees" or "percent"
+        if w.dev.isascii() and w.dev.isdigit():
+            after = _next(words, i + 1)
+            if after in _PERCENT:
+                i = _replace(words, i, i + 2, w.dev + "%")
+                continue
+            if after in _MONEY:
+                i = _replace(words, i, i + 2, "₹" + _indian(int(w.dev)))
+                continue
+        if w.p in _EN_HOURS and not w.done and _next(words, i + 1) in _BAJE:
+            w.every, w.locked = str(_EN_HOURS[w.p]), True
+        if w.p not in _NUMBERISH or w.done:
+            i += 1
+            continue
+        end = i + 1
+        while end < len(words) and words[end].p in _NUMBERISH and not words[end].done \
+                and joined(words[end - 1], words[end]):
+            end += 1
+        i = _convert(words, i, end)
