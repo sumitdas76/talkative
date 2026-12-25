@@ -57,6 +57,16 @@ _FOR = plain("फॉर")
 _JOB = _set("job जॉब duty ड्यूटी shift शिफ्ट office ऑफिस ऑफ़िस")
 _PHONE = _set("आईफोन iphone iPhone आईपैड ipad iPad")
 _MODEL = {plain(k): v for k, v in (("प्रो", "Pro"), ("मैक्स", "Max"), ("प्लस", "Plus"), ("मिनी", "mini"))}
+_TIMES = {plain(k): v for k, v in (("डबल", 2), ("ट्रिपल", 3), ("double", 2), ("triple", 3))}
+_CUE = _set("number नंबर नम्बर otp ओटीपी pin पिन code कोड flat फ्लैट room रूम extension एक्सटेंशन")
+_SPOKEN = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+_YEAR_CUE = _set("में साल year सन in जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर")
+# After these, "twenty twenty" is the cricket format or a count, not a year.
+_NOT_YEAR = (_set("match matches cricket cup world series league format मैच क्रिकेट कप वर्ल्ड सीरीज़ लीग फॉर्मेट "
+                  "month months day days week weeks hour hours minute minutes second seconds years people times "
+                  "मंथ मंथ्स डे डेज़ वीक आवर्स मिनट मिनट्स सेकंड पीपल टाइम्स ईयर्स महीने महीना दिन हफ़्ते घंटे लोग बार")
+             | numbers._MONEY | numbers._PERCENT | numbers._UNITS
+             | _set("rupees rupee रूपीज़ रुपीज़ डॉलर डॉलर्स dollars dollar percent"))
 _MONEY = numbers._MONEY | _set("rupees rupee रूपीज़ रुपीज़ डॉलर डॉलर्स dollars dollar")
 
 
@@ -280,6 +290,98 @@ def _phone_models(words):
         i += 1
 
 
+def _years(words):
+    """"ट्वेंटी ट्वेंटी सिक्स" is 2026, "नाइनटीन नाइंटी नाइन" 1999."""
+    i = 0
+    while i + 1 < len(words):
+        century = _EN.get(words[i].p.lower()) if _kind(words[i]) == "en" else None
+        second = _EN.get(words[i + 1].p.lower()) if _kind(words[i + 1]) == "en" else None
+        if century not in (19, 20) or second is None or second < 10 or not joined(words[i], words[i + 1]):
+            i += 1
+            continue
+        end = i + 2
+        if second >= 20 and end < len(words) and joined(words[end - 1], words[end]) and _kind(words[end]) == "en" \
+                and 0 < _EN[words[end].p.lower()] < 10:
+            second, end = second + _EN[words[end].p.lower()], end + 1
+        after = _after(words, end)
+        before = words[i - 1].p.lower() if i and joined(words[i - 1], words[i]) else ""
+        alone = not (i and joined(words[i - 1], words[i]) and _kind(words[i - 1])) and not (
+            end < len(words) and joined(words[end - 1], words[end]) and _kind(words[end])) and after not in _POINT
+        # "twenty thirty" and "nineteen twenty" may be a range: a year word decides
+        ranged = (century == 19 and second == 20) or (century == 20 and second >= 30 and not second % 10)
+        if (alone and after not in _NOT_YEAR and not (end < len(words) and words[end].every == "BHK")
+                and (not ranged or after in _YEAR_CUE or before in _YEAR_CUE)):
+            _write(words, i, end, str(century * 100 + second))
+            i += 1
+            continue
+        i = end
+
+
+def _cued(words, start):
+    """A word shortly before says a number to copy follows."""
+    k = start - 1
+    while k >= 0 and k >= start - 3 and joined(words[k], words[k + 1]):
+        if words[k].p.lower() in _CUE or (words[k].every or "").lower() in _CUE:
+            return True
+        k -= 1
+    return False
+
+
+def _digit(word):
+    """The digit a word of a spelled-out number stands for."""
+    if word.every is not None:
+        return None
+    if word.p == _FOR:
+        return 4
+    kind = _kind(word)
+    if kind == "en":
+        value = _EN[word.p.lower()]
+        return value if value < 10 else None
+    return None
+
+
+def _digit_runs(words):
+    """"नाइन एट सेवन ...": a phone number, code or PIN read digit by digit.
+    Six digits or more always, four or five only after a word like "OTP". A
+    shorter or uncued run of three or more is left as English words."""
+    i = 0
+    while i < len(words):
+        digits, run, times, end = "", [], 1, i
+        while end < len(words) and (end == i or joined(words[end - 1], words[end])):
+            value = _digit(words[end])
+            if words[end].p.lower() in _TIMES and end + 1 < len(words) and joined(words[end], words[end + 1]) \
+                    and _digit(words[end + 1]) is not None:
+                times = _TIMES[words[end].p.lower()]
+            elif value is not None and not (words[end].p == _FOR and not digits):
+                digits += str(value) * times
+                run.append((end, value))
+                times = 1
+            else:
+                break
+            end += 1
+        if len(digits) < 3:
+            i = max(end, i + 1)
+            continue
+        start = i
+        while words[end - 1].p == _FOR:  # a last "for" is "for"
+            end, digits, run = end - 1, digits[:-1], run[:-1]
+        if words[start].p in _HOMOPHONES and start and words[start - 1].p.lower() in _BEFORE_TO:
+            start, digits, run = start + 1, digits[1:], run[1:]
+        after = _after(words, end)
+        # part of a bigger number, a decimal or a measure: not a digit string
+        part = (start and joined(words[start - 1], words[start]) and (
+            _kind(words[start - 1]) or words[start - 1].p.lower() in _POINT)) or (
+            end < len(words) and joined(words[end - 1], words[end]) and (
+                _kind(words[end]) or words[end].every == "BHK")) or after in _POINT or after in numbers._PERCENT
+        if not part and (len(digits) >= 6 or (len(digits) >= 4 and _cued(words, start))):
+            _write(words, start, end, digits)
+            end = start + 1
+        elif len(digits) >= 3:
+            for k, value in run:
+                words[k].latin = _SPOKEN[value]
+        i = max(end, i + 1)
+
+
 def format_english(words):
     _office_hours(words)
     _phone_models(words)
@@ -291,6 +393,8 @@ def format_english(words):
                 i = done
                 continue
         i += 1
+    _years(words)
+    _digit_runs(words)
     i = 0
     while i < len(words):
         if _kind(words[i]) not in ("en", "scale"):
