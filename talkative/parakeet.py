@@ -58,7 +58,9 @@ GUESS_PADS = (0.25, 0.5, 1.0)
 
 
 def _is_guess(text):
-    return text.strip().strip(".,!?").lower() in _GUESSES
+    """Only such words, once or repeated ("Yeah. Yeah.")."""
+    words = [w.strip(".,!?").lower() for w in text.split()]
+    return bool(words) and all(w in _GUESSES for w in words)
 
 
 class ParakeetTranscriber:
@@ -110,12 +112,13 @@ class ParakeetTranscriber:
             if text.strip():
                 logging.info("Parakeet: empty result, padded retry used")
         if _is_guess(text):
-            text = self._second_look(audio, sample_rate, hot, text)
+            text = self._second_look(audio, sample_rate)
         return text.strip()
 
-    def _second_look(self, audio, sample_rate, hot, text):
-        """`text` is a lone "Yeah." or similar: said, or guessed? A real one
-        comes back the same however much silence is put around it."""
+    def _second_look(self, audio, sample_rate):
+        """The result was a lone "Yeah." or similar: said, or guessed? A real one
+        comes back the same however much silence is put around it. Without
+        hotwords, which can be what caused the guess."""
         from faster_whisper.vad import get_speech_timestamps
 
         if sample_rate == 16000 and not get_speech_timestamps(audio):
@@ -124,8 +127,9 @@ class ParakeetTranscriber:
         again = []
         for seconds in GUESS_PADS:
             pad = np.zeros(int(sample_rate * seconds), dtype=np.float32)
-            again.append(self._decode(np.concatenate([pad, audio, pad]), sample_rate, hot).strip())
-        if sum(_is_guess(t) for t in again) >= 2:
-            return text
+            again.append(self._decode(np.concatenate([pad, audio, pad]), sample_rate, None).strip())
+        same = [t for t in again if _is_guess(t)]
+        if len(same) >= 2:
+            return max(same, key=same.count)
         logging.info("Parakeet: guess replaced after a second look")
         return next((t for t in again if t and not _is_guess(t)), "")
