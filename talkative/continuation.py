@@ -56,7 +56,8 @@ _last = None  # (pasted text, monotonic time, window handle)
 # A closing quote or bracket after it stays and is typed back before the
 # join: 'there was no full stop after "what."' + 'either' ->
 # '..."what" either.' (2026-11-22: a dictation ending '."' never joined).
-_END = re.compile(r"(?:\.|\.\.\.|…|[-–—]+\.?)([\"'”’)\]]*)$")
+# "।" (the danda) ends a Hindi sentence.
+_END = re.compile(r"(?:\.|\.\.\.|…|\u0964|[-\u2013\u2014]+\.?)([\"'”’)\]]*)$")
 
 
 def _foreground():
@@ -91,11 +92,12 @@ def _norm(s):
 last_check = None  # why joins() last decided as it did, for debug.log
 
 
-def joins(press, before_cursor, new_text=None, english=True):
+def joins(press, before_cursor, new_text=None, english=True, hindi=False):
     """True when this dictation carries on the last one's sentence.
     `press` is press_info() from the hotkey press; `before_cursor` the text
     before the cursor now (screen_context.capture()); `new_text` what this
-    dictation will type; `english` whether the joining-word list applies."""
+    dictation will type; `english` whether the English joining-word list
+    applies, `hindi` whether the Hindi one does."""
     global last_check
     ok, last_check = _joins(press, before_cursor)
     if ok and new_text and _own_question(new_text):
@@ -103,6 +105,9 @@ def joins(press, before_cursor, new_text=None, english=True):
     elif (ok and new_text and english and not _trailed_off()
           and not _starts_joined(new_text)):
         ok, last_check = False, "new dictation doesn't open with a joining word"
+    elif (ok and new_text and hindi and not _trailed_off()
+          and not _hindi_joining_word(new_text)):
+        ok, last_check = False, "new dictation doesn't open with a Hindi joining word"
     return ok
 
 
@@ -124,6 +129,33 @@ per like as including except versus which whose whom where
 def _starts_joined(text):
     m = re.match(r"\W*([A-Za-z']+)", text or "")
     return bool(m) and m.group(1).lower() in _JOINING_WORDS
+
+
+# The same rule for Hindi, in both scripts: conjunctions that don't open a
+# sentence of their own, and postpositions, which can't. "तो", "जो" and
+# "जब" often start one, so they are left out, like "So" and "When".
+_HINDI_JOINING_WORDS = frozenset("""
+और या लेकिन मगर परंतु किंतु क्योंकि कि ताकि जबकि वरना को का की के में से पर
+aur ya lekin magar parantu kintu kyunki kyonki ki ke ka ko taki taaki jabki
+warna varna mein se par
+""".split())
+
+
+def _hindi_joining_word(text):
+    """The joining word `text` opens with, or None."""
+    words = (text or "").lstrip(" \t\"'“‘(").split(maxsplit=1)
+    word = words[0].rstrip(",.;:!?।").lower() if words else ""
+    return word if word in _HINDI_JOINING_WORDS else None
+
+
+def lowercase_joining(text):
+    """`text` carrying on a Hindi sentence: the capital the English-letter
+    style put on its joining word is taken off."""
+    word = _hindi_joining_word(text)
+    if not word:
+        return text
+    i = text.lower().index(word)
+    return text[:i] + text[i].lower() + text[i + 1:]
 
 
 def _trailed_off():
@@ -272,7 +304,7 @@ def lowercase_start(text, before="", english=True):
 
 # fit_to_cursor(): what the text before the cursor ends with when a new
 # sentence starts there (closing quotes/brackets after it are skipped).
-_SENTENCE_END = ".!?:"
+_SENTENCE_END = ".!?:\u0964\u0965"
 _CLOSERS = "\"')]”’"
 _OPENERS = "([{“‘/-"  # no space after these (straight quotes could be either)
 
@@ -308,17 +340,19 @@ def _sentence_starts_after(before):
     return s[-1] in _SENTENCE_END or s.endswith("•")
 
 
-def _continues_sentence(after):
+def _continues_sentence(after, hindi=False):
     """Does the text after the cursor carry on the same sentence?"""
     s = after.lstrip(" \t ")
     if not s or s[0] in "\r\n":
         return False
-    if s[0] in ",.;:!?)]”’\"'":
+    if s[0] in ",.;:!?)]”’\"'\u0964":
         return True
     m = re.match(r"[A-Za-z][A-Za-z']*|\d", s)
     if not m:
         return False
     word = m.group(0)
+    if hindi and word[0].isupper():
+        return False  # English letters: a capital starts a new sentence
     # "The", "Then", "We" capitalized = a new sentence follows; a name, "I",
     # an acronym or a lowercase word = the same sentence carries on.
     if word == "I" or word.startswith("I'") or not word[0].isupper():
@@ -328,7 +362,7 @@ def _continues_sentence(after):
     return not _ordinary(word)
 
 
-def fit_to_cursor(text, before, after, english=True):
+def fit_to_cursor(text, before, after, english=True, hindi=False):
     """Fit a dictation typed into the middle of existing text: after a
     mid-sentence word, start in lowercase (and with a space if there isn't
     one); when the same sentence carries on after the cursor, drop the
@@ -357,15 +391,22 @@ def fit_to_cursor(text, before, after, english=True):
         # a terminal's screen padding after the cursor meant no trailing
         # space was typed last time (user's console test 2026-11-28).
         text = " " + text.lstrip()
-    if (not is_list and _continues_sentence(after)
-            and text.endswith(".") and not text.endswith("..")):
+    # Devanagari has no capitals: Hindi text after the cursor carries the
+    # sentence on when the text before it was in mid-sentence.
+    carries_on = _continues_sentence(after, hindi) or (
+        _DEVANAGARI_NEXT.match(after) and not _sentence_starts_after(before))
+    if (not is_list and carries_on
+            and text.endswith((".", "\u0964")) and not text.endswith("..")):
         text = text[:-1]
     if after:
         # Text follows: a space only if it doesn't already start with one
         # (or with punctuation, which goes straight after the word).
         nxt = after[0]
-        space = not (nxt.isspace() or nxt in ",.;:!?)]”’\"'")
+        space = not (nxt.isspace() or nxt in ",.;:!?)]”’\"'\u0964\u0965")
     return text, space
+
+
+_DEVANAGARI_NEXT = re.compile("[ \t\u00a0]*[\u0900-\u0963\u0966-\u097F]")
 
 
 def chars_to_delete():

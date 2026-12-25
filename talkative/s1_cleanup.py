@@ -20,10 +20,12 @@ ending, or words gone with no correction spoken: the text is used as it was.
 import ctypes
 import ctypes.wintypes as wt
 import json
+import os
 import re
 import secrets
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -63,15 +65,80 @@ ENGINE_LICENSE_URL = f"https://raw.githubusercontent.com/ggml-org/llama.cpp/{ENG
 ENGINE_LICENSE_SHA256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
 # The only files taken out of the zip: the server, the libraries it loads
 # (its import tables, plus the per-processor ones picked at run time) and
-# the licence shipped inside.
-ENGINE_FILES = (
-    "llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll",
-    "mtmd.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "LICENSE-LLVM-OpenMP",
-    *(f"ggml-cpu-{cpu}.dll" for cpu in (
-        "alderlake", "cannonlake", "cascadelake", "cooperlake", "haswell", "icelake",
-        "ivybridge", "piledriver", "sandybridge", "sapphirerapids", "skylakex", "sse42",
-        "x64", "zen4")),
-)
+# the licence shipped inside. Each has its SHA-256, so a folder that
+# already holds them can be checked without the zip (adopt()).
+ENGINE_FILES = {
+    "llama-server.exe":
+        "fd56e3edf4594ecc323b504fd5a5c5df518d7c21dd87af86a4ca3049e68dba97",
+    "llama-server-impl.dll":
+        "3b72efd5b14f6f400c01cb999f9b7fe9da2dbc6bd026627f7c9be5393391309f",
+    "llama-common.dll":
+        "67e0e746e8a19fb2706c13f409dcc64ed20ee6d6e867a5919c0fea8ea5b23eb8",
+    "llama.dll":
+        "5c335293754cb6cbbc011e2bab6b978e4d57a446a952356bf7c5ce98e1e6d08a",
+    "mtmd.dll":
+        "60fce779abd04d35ae0dfb3eb382808ae5e049fbde2269d958c2f2670693f3b0",
+    "ggml.dll":
+        "82346111b06d70a8558bc53e276ecb10bb0cbd683107e887679fe7c2efe8467c",
+    "ggml-base.dll":
+        "40cab05049213b3ef85c9624e3f9274a78387271d24adcea01c1f619ea6e2091",
+    "libomp.dll":
+        "1e4222f195d84e7355109d778e751dfe3c085e42c947f7fe3d7853181329dd40",
+    "LICENSE-LLVM-OpenMP":
+        "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4",
+    "ggml-cpu-alderlake.dll":
+        "8c9b4caf3ca111fd7557a25f4913e390b1c75fb3819d27763cd7d66ccb6e82af",
+    "ggml-cpu-cannonlake.dll":
+        "8cfdf652602df83cc70e8babea358e614086182729e2c9acde3972bbfe7f1451",
+    "ggml-cpu-cascadelake.dll":
+        "a2d14949c34ee380dfa5c1e7191424c34d4b9ed9d70168ce41a8395c503ad6d0",
+    "ggml-cpu-cooperlake.dll":
+        "c41c895c47c055333127a8e61f6408cd15da45eee036c0a784cfd583e2073aec",
+    "ggml-cpu-haswell.dll":
+        "16dd20a37f807a6be04d6fe9cc16990a9138bdc4ce0267806cfd7d193424bc86",
+    "ggml-cpu-icelake.dll":
+        "4cb23a97c22d3d00a0ad329f2051d809da589e0e5f422994a59066728a8e6b90",
+    "ggml-cpu-ivybridge.dll":
+        "8c5347ef653bce6baa04c3ddaf5fb4ff48725304af7b2a158cbab0c0287edb91",
+    "ggml-cpu-piledriver.dll":
+        "7c07074d09e68b8bbd59b5fe847c8e7c089e62c2361c94df6228b4a380ab74d3",
+    "ggml-cpu-sandybridge.dll":
+        "6ebcb3b787628391043295608d16b342c9a06cfdcd8293a3b5d57920124c7afc",
+    "ggml-cpu-sapphirerapids.dll":
+        "f8210a5d3dbea18aa5619f905a9edd1ecbef4f52efe793fc32404984999d4693",
+    "ggml-cpu-skylakex.dll":
+        "4d0798cdd333f00ced0c95fb42fa22f476d51f86f3ed9629fc699132ff178a93",
+    "ggml-cpu-sse42.dll":
+        "9b48c867ee3aef45afc3d4d9580309b8ccf0fd7d1b9571eeb11bcdd439d02738",
+    "ggml-cpu-x64.dll":
+        "58f7b6cfb5967b9e535da99b7d57b471ea39cc9326fd881a660406995cb56b38",
+    "ggml-cpu-zen4.dll":
+        "81b142095bd74ca00bb15d3859bf932f1fc2756a2b3a73a3d90bd9ae13491e16",
+}
+# llama.cpp's licence at ENGINE_TAG, byte for byte (ENGINE_LICENSE_SHA256):
+# the zip doesn't carry it, and adopt() needs no network with it here.
+_LLAMA_LICENSE = """MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+"""
 
 
 class DownloadCancelled(RuntimeError):
@@ -81,6 +148,33 @@ class DownloadCancelled(RuntimeError):
 
 def model_dir():
     return model_manager.models_dir() / "s1-mini"
+
+
+def adopt():
+    """A folder that holds every file, matching, but no verified marker (put
+    there by hand, or by the 1.4.0 trials): check it once and write the
+    marker, instead of downloading 0.5 GB again. Hashing takes a few
+    seconds, so call from a worker thread. True when installed."""
+    d = model_dir()
+    if is_installed():
+        return True
+    engine = d / "engine"
+    wanted = {d / name: sha for name, sha in MODEL_FILES.values()}
+    wanted.update({engine / name: sha for name, sha in ENGINE_FILES.items()})
+    try:
+        # Cheap first: every file there, before any is read.
+        if not all(p.is_file() for p in wanted):
+            return False
+        if not all(model_manager._sha256(p) == sha for p, sha in wanted.items()):
+            return False
+        licence = engine / "LICENSE-llama.cpp"
+        if not licence.is_file():
+            licence.write_bytes(_LLAMA_LICENSE.encode("ascii"))
+        (d / model_manager.VERIFIED_MARKER).write_text(f"{REVISION}\n{ENGINE_TAG}\n",
+                                                       encoding="utf-8")
+    except OSError:
+        return False
+    return True
 
 
 def is_installed():
@@ -181,6 +275,18 @@ def _generate(text, timeout):
     return re.sub(r"\s*\n+\s*", " ", r["choices"][0]["message"]["content"]).strip()
 
 
+def _child_env():
+    """The server needs Microsoft's C++ runtime (vcruntime140, msvcp140),
+    which not every PC has. The built app carries it in its own folder, so
+    that goes last on the server's search path: a PC that has the runtime
+    uses its own."""
+    env = dict(os.environ)
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        env["PATH"] = env.get("PATH", "") + os.pathsep + bundled
+    return env
+
+
 def loaded():
     return _proc is not None and _proc.poll() is None
 
@@ -208,7 +314,8 @@ def load():
                  "-t", str(hardware.cpu_threads()), "-c", "4096", "-np", "1", "--jinja",
                  "--chat-template-kwargs", '{"enable_thinking":false}'],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+                stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+                env=_child_env())
             _job = _kill_with_us(_proc)
             end = time.time() + 60
             while time.time() < end and loaded() and epoch == _epoch:

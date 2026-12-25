@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 from pynput import keyboard
 
-from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
+from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, hindi_text, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
 from .audio_recorder import AudioRecorder
 from .autostart import BLOCKED_BY_POLICY, BLOCKED_BY_USER, BLOCKED_MESSAGE, sync_autostart
 from .cleanup import (collapse_repeats, finish_sentence, fix_written_forms,
@@ -437,13 +437,31 @@ class TalkativeApp:
         return None
 
     def _sync_language(self):
-        """Canary is built for one language: rebuild it after a change."""
-        if self._cloud_active() or self.transcriber in (None, _CLOUD_TRANSCRIBER):
+        """Make the loaded voice model fit the chosen language after a
+        change: switch to a downloaded model that types it (Hindi has its
+        own), or rebuild Canary, which is built for one language. Without
+        such a model, Settings says which one to download."""
+        if self._cloud_active() or self.transcriber is _CLOUD_TRANSCRIBER:
             return
-        size, built = self._active_size(), getattr(self.transcriber, "language", None)
-        if (built and languages.local_ok(config.SPEECH_SERVICE, size)
-                and built != languages.code(False, size)):
+        if self.transcriber is None and not getattr(self, "_no_model", False):
+            return  # one is loading
+        service, size = config.SPEECH_SERVICE, self._active_size()
+        if self.transcriber is None or not languages.local_ok(service, size):
+            previous = size if self.transcriber is None else config.PREVIOUS_VOICE_MODEL
+            want = model_manager.model_for_language(service, previous)
+            if want:
+                self.reload_model(want)
+            return
+        built = getattr(self.transcriber, "language", None)
+        if built and built != languages.code(False, size):
             self.reload_model(size)
+
+    def _takes_context(self, size=None):
+        """Whether the voice model can use the text on screen and the
+        dictionary's words: Whisper (and Cloud) takes a prompt, Parakeet
+        hotwords; Canary and SraVaani neither, so nothing is read for them."""
+        return (self._cloud_active()
+                or model_manager.engine(size or self._active_size()) in ("whisper", "sherpa"))
 
     def _warn_low_memory(self, size):
         if model_manager.low_free_memory(size):
@@ -478,8 +496,11 @@ class TalkativeApp:
         want it, else unload it; drop it again if that changed while it
         loaded -- it's ~1.5 GB of memory, which matters on 8 GB laptops."""
         def wanted():
-            return not self._cloud_active() and config.ENABLE_GRAMMAR_ENGINE
+            # "S1-mini" is for English only.
+            return (not self._cloud_active() and config.ENABLE_GRAMMAR_ENGINE
+                    and config.SPEECH_SERVICE == "us_english")
 
+        grammar_engine.adopt()
         if not wanted():
             grammar_engine.unload()
             return
@@ -529,6 +550,8 @@ class TalkativeApp:
         The choice is persisted only on success."""
 
         def _reload():
+            import gc
+
             if self._cloud_active():
                 # Cloud doesn't use the local model: remember the choice
                 # for Local mode, but don't install it over Cloud.
@@ -540,15 +563,34 @@ class TalkativeApp:
             old = self.transcriber
             self.transcriber = None
             self.tray.set_loading("switching model...")
+            old_size = getattr(old, "size", None)
+            to_hindi = model_manager.engine(size) == "sravaani"
+            if old_size and old_size != size and (
+                    to_hindi or model_manager.engine(old_size) == "sravaani"):
+                # Only one voice model in memory: the other language's goes
+                # before the new one loads, and is loaded again on failure.
+                old = None
+                self._drop_fallback()
+                gc.collect()
             ok = False
             try:
                 self._warn_low_memory(size)
                 self.transcriber = make_transcriber(size)
                 config.MODEL_SIZE = size
-                settings.save({"model_size": size})
+                values = {"model_size": size}
+                if to_hindi and old_size and model_manager.engine(old_size) != "sravaani":
+                    config.PREVIOUS_VOICE_MODEL = old_size
+                    values["previous_voice_model"] = old_size
+                settings.save(values)
                 self._no_model = False
                 ok = True
             except Exception as exc:
+                if old is None and old_size:
+                    try:
+                        old = make_transcriber(old_size)
+                    except Exception:
+                        logging.getLogger(__name__).warning(
+                            "could not load %s again", old_size, exc_info=True)
                 self.transcriber = old
                 show_error_popup(f"Could not switch the speech model:\n{exc}")
             if self.transcriber is not None:
@@ -557,6 +599,7 @@ class TalkativeApp:
                 self.tray.set_loading("no model")
             if on_done is not None:
                 on_done(ok)
+            self._load_grammar()  # English only: freed or loaded with the language
 
         threading.Thread(target=_reload, daemon=True).start()
 
@@ -740,7 +783,8 @@ class TalkativeApp:
             return
 
         self._context = (screen_context.Pending()
-                         if screen_context.enabled(self._cloud_active()) else None)
+                         if screen_context.enabled(self._cloud_active())
+                         and self._takes_context() else None)
         self._press = continuation.press_info()
         # Moving on to the next dictation: any fix to the last one is done.
         fix_learning.check()
@@ -1241,10 +1285,12 @@ class TalkativeApp:
         # what was said just before, so this dictation continues it
         # (screen_context.py). Re-checked here in case the mode changed
         # while recording.
+        takes = self._takes_context(size)
         on_screen = ""
-        if context is not None and screen_context.enabled(self._cloud_active()):
+        if takes and context is not None and screen_context.enabled(self._cloud_active()):
             on_screen = context.get()
-        prompt = " ".join(p for p in (base_prompt, vocabulary_prompt(), on_screen) if p) or None
+        words = vocabulary_prompt() if takes else None
+        prompt = " ".join(p for p in (base_prompt, words, on_screen) if p) or None
         t0 = time.time()
         transcriber = self.transcriber
         if not self._cloud_active() and (
@@ -1257,7 +1303,8 @@ class TalkativeApp:
             return
         # Names for the Best voice model (Parakeet takes hotwords, not a prompt).
         keyterms = hotwords.terms(
-            config.DICTIONARY.values() if config.ENABLE_RECOGNITION_BIAS else (), on_screen)
+            config.DICTIONARY.values() if config.ENABLE_RECOGNITION_BIAS else (),
+            on_screen) if takes else ()
         try:
             if self._cloud_active():
                 text = self._cloud_transcribe(audio, prompt, keyterms)
@@ -1306,7 +1353,15 @@ class TalkativeApp:
         # Another language (languages.py): the rules below read English
         # words, so only the sentence end and the personal dictionary run.
         language = languages.text_code(self._cloud_active(), size)
-        if language != "en":
+        if language == "hi":
+            # Hindi has its own rules (hindi_text), in the style chosen;
+            # none of the English stages, then the dictionary.
+            after_fillers = after_corrections = after_collapse = text
+            text = hindi_text.convert(text, config.HINDI_STYLE)
+            after_grammar = text
+            grammar_secs = 0.0
+            grammar_used_local = False
+        elif language != "en":
             (text, after_fillers, after_corrections, after_collapse,
              grammar_secs) = self._other_language(text, language)
             after_grammar = text
@@ -1612,17 +1667,19 @@ class TalkativeApp:
             return
 
         take_back = 0
+        hindi = config.SPEECH_SERVICE == "hindi"
         # Carrying on the last dictation's sentence (continuation.py). The
         # text before the cursor is read here only to check that what was
         # just typed is still there; it never leaves this PC.
         before = None
         if (learn and press is not None and config.INSERT_MODE != "clipboard"
                 and continuation.joins(press, before := screen_context.capture(),
-                                      text, languages.english(self._cloud_active()))):
+                                      text, languages.english(self._cloud_active()), hindi)):
             take_back = continuation.chars_to_delete()
-            text = (continuation.closers() + " "
-                    + continuation.lowercase_start(
-                        text, before, languages.english(self._cloud_active())))
+            text = continuation.closers() + " " + (
+                continuation.lowercase_joining(text) if hindi else
+                continuation.lowercase_start(
+                    text, before, languages.english(self._cloud_active())))
         if learn and press is not None and continuation.last_check:
             _debug_log(continuation=continuation.last_check)
             continuation.last_check = None
@@ -1636,7 +1693,8 @@ class TalkativeApp:
             around = screen_context.around_caret()
             if around is not None:
                 fitted, space = continuation.fit_to_cursor(
-                    text, *around, english=languages.english(self._cloud_active()))
+                    text, *around, english=languages.english(self._cloud_active()),
+                    hindi=hindi)
                 if fitted != text or space is not None:
                     _debug_log(cursor=f"{around[0][-20:]!r} | {around[1][:20]!r} -> {fitted!r}")
                 text = fitted

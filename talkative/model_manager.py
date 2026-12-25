@@ -126,7 +126,7 @@ MODELS = {
         "load_note": "about 10 to 20 seconds",
     },
     # SraVaani 1.0 (SPIRE Lab and ARTPARK, IISc; MIT), int8 ONNX by
-    # chrissmartin. Hindi only: no card until "hindi" is in languages.py.
+    # chrissmartin. Hindi only.
     "hindi_fast": {
         "size": "sravaani-1.0-int8",
         "engine": "sravaani",
@@ -139,14 +139,14 @@ MODELS = {
         },
         "languages": ("hindi",),
         "min_ram_gb": 5.5,
-        "label": "SraVaani",
-        "tagline": "Hindi",
+        "label": "Hindi - Fast",
+        "tagline": "",
         "approx": "about 0.7 GB",
         "download_gb": 0.7,
         "download_mb": 650,
         "ram_mb": 1000,
         "load_note": "a few seconds",
-        "points": ["Hindi and Hinglish"],
+        "points": ["Hindi and Hinglish", "Text in under a second"],
         "advice": "Works on this PC, no internet needed.",
     },
 }
@@ -232,6 +232,14 @@ def low_free_memory(size):
     return bool(free and info and free < info["ram_mb"])
 
 
+def model_for_language(service, previous=""):
+    """A downloaded model that types `service`: the one used before if it
+    does, else the first; None when there is none."""
+    sizes = [MODELS[t]["size"] for t in tiers_for(service)]
+    sizes.sort(key=lambda s: s != previous)
+    return next((s for s in sizes if is_downloaded(s)), None)
+
+
 def default_size():
     """The voice model for a new Local setup."""
     return MODELS[DEFAULT_TIER]["size"]
@@ -241,6 +249,7 @@ def choose_voice_model(saved, current, ram=None, service="us_english"):
     """The voice model to run with at startup. `saved` is what
     settings.load_into_config applied, `current` is config.MODEL_SIZE after
     it, `service` the dictation language.
+    - Hindi: the Hindi model, if the PC can hold it (or has it).
     - A saved Canary stays.
     - A saved Best that is downloaded stays (when it types the language).
     - Never saved, only Best on the PC: Best.
@@ -248,6 +257,9 @@ def choose_voice_model(saved, current, ram=None, service="us_english"):
       or Best when the language needs it and the PC can hold it."""
     canary, best = MODELS["canary"]["size"], MODELS["best"]["size"]
     saved_size = saved.get("model_size")
+    hindi = MODELS["hindi_fast"]
+    if service in hindi["languages"] and offered("hindi_fast", ram):
+        return hindi["size"]
     if saved_size == canary:
         return canary
     if service in MODELS["best"]["languages"]:

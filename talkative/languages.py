@@ -31,6 +31,8 @@ from . import config
 # used on the Worker during the move to Local; Parakeet takes no prompt).
 _LIST = [
     ("us_english", "English", "en", None),
+    # SraVaani takes no prompt; the output style is config.HINDI_STYLE.
+    ("hindi", "Hindi", "hi", None),
     ("spanish", "Spanish", "es",
      ("Bien, aquí va mi siguiente nota. Dicto frases completas, con comas "
       "donde hacen falta, y cada frase termina con un punto.")),
@@ -55,15 +57,15 @@ IDS = [row[0] for row in _LIST]
 LABELS = {row[0]: row[1] for row in _LIST}
 _CODE = {row[0]: row[2] for row in _LIST}
 _PROMPT = {row[0]: row[3] for row in _LIST}
-NAMES = {"es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese",
+NAMES = {"hi": "Hindi", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese",
          "it": "Italian", "nl": "Dutch"}
 # Saved values that are plain English now ("talkative" / "azure" are
-# 2026-10-23 branch names), and languages that went with online processing
-# and have no model here yet. (Spanish, French and German are typed by
-# Canary again: a choice still saved as one of them is kept; one an earlier
-# version already turned into English stays English.)
+# 2026-10-23 branch names). DROPPED: languages that went with online
+# processing and have no model here; none any more. A saved choice of one
+# that has a model again is kept; one an earlier version already turned
+# into English stays English.
 ENGLISH_ALIASES = {"indian_english", "talkative", "azure"}
-DROPPED = {"hindi": "Hindi"}
+DROPPED = {}
 
 
 def local_ok(service, size=None):

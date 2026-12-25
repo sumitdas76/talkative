@@ -101,6 +101,22 @@ _download_lock = threading.Lock()
 # show a background download (Local setup's second stage) as in progress
 # instead of offering Download again (backlog, 2026-09-27).
 _downloading = False
+_cancel = threading.Event()  # "S1-mini" only: set by cancel_download()
+DownloadCancelled = s1_cleanup.DownloadCancelled
+
+
+def cancel_download():
+    _cancel.set()
+
+
+def adopt():
+    """Recognise a complete "S1-mini" folder that was never marked
+    (s1_cleanup.adopt)."""
+    if config.GRAMMAR_BACKEND == "s1":
+        with _download_lock:
+            s1_cleanup.adopt()
+
+
 _generator = None
 _tokenizer = None
 # Output tokens per second on this PC -- measured at load, then updated
@@ -138,8 +154,10 @@ def download():
         with _download_lock:
             if not is_installed():
                 _downloading = True
+                _cancel.clear()
                 try:
-                    s1_cleanup.download()
+                    if not s1_cleanup.adopt():
+                        s1_cleanup.download(cancel=_cancel)
                 finally:
                     _downloading = False
         return

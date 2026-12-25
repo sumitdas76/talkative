@@ -411,6 +411,12 @@ ENABLE_RECOGNITION_BIAS = False
 # ---------------------------------------------------------------------------
 # "type": paste into the focused control. "clipboard": copy only, never paste.
 INSERT_MODE = "type"
+# How Hindi is typed (hindi_text.STYLES): "roman" (English letters),
+# "devanagari" or "mixed" (English words in English, the rest in Hindi).
+HINDI_STYLE = "roman"
+# The voice model used before the last switch to or from Hindi, so the
+# same one comes back.
+PREVIOUS_VOICE_MODEL = ""
 # Trailing space after inserted text so consecutive dictations don't run together.
 APPEND_SPACE = True
 # Simulate Enter after inserting (useful for chat apps). Off by default.

@@ -81,6 +81,8 @@ _KEYS = {
     "usage_new_install": "USAGE_NEW_INSTALL",
     "usage_dictations": "USAGE_DICTATIONS",
     "speech_service": "SPEECH_SERVICE",
+    "hindi_style": "HINDI_STYLE",
+    "previous_voice_model": "PREVIOUS_VOICE_MODEL",
     "fix_suggestions": "FIX_SUGGESTIONS",
     "fix_dismissed": "FIX_DISMISSED",
     # Not in the settings UI: 0.0 turns the mic pre-roll off.
@@ -93,7 +95,7 @@ _KEYS = {
 # "play_sounds" and "output_device" (the start/stop beeps, removed
 # 2026-10-04) and "dev_hotkey" (the code key, removed 2026-12-06) may
 # still be in old files; they are ignored. So are "rewrite_hotkey" (the
-# rewrite key and cleanup tap, removed 2026-12-06), "hindi_style" and
+# rewrite key and cleanup tap, removed 2026-12-06) and
 # "speech_ui" (Settings > Speech's Easy / Expert switch, removed 2026-12-06)
 # and "cloud_notice_done" (a Cloud notice, gone with Cloud).
 _SPECIAL_KEYS = ("hotkey", "input_device")
@@ -193,6 +195,10 @@ def load_into_config(path=None):
         # (_cloud_active() needs an endpoint), with no way to fix it now
         # that the field is read-only. Keep the built-in address instead.
         if key == "cloud_endpoint_url" and not value.strip():
+            continue
+        # "translate", from an old trial, and anything else unknown: the
+        # default (translation isn't offered).
+        if key == "hindi_style" and value not in ("roman", "devanagari", "mixed"):
             continue
         # Indian English and old branch names are plain English now; a
         # language that went with online processing becomes English, and

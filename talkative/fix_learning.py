@@ -49,7 +49,10 @@ over under again once all any both each few more most other some such only
 own same into about against between through during before after above below
 """.split())
 
-_WORD = re.compile(r"\w(?:[\w'’\-.@]*\w)?")
+# \w leaves out Devanagari's vowel signs, which would cut a Hindi word in
+# pieces; the danda signs (0964, 0965) are punctuation.
+_LETTER = "[\\w\u0900-\u0963\u0966-\u097F]"
+_WORD = re.compile(rf"{_LETTER}(?:(?:{_LETTER}|['’\-.@])*{_LETTER})?")
 
 
 def _norm(word):
@@ -104,7 +107,7 @@ def suggestions(pasted, field):
             # capitalized because the user started a new sentence there.
             for k, (x, y) in enumerate(zip(old, new)):
                 pos = b_matches[span_start + j1 + k].start()
-                starts_sentence = field[:pos].rstrip()[-1:] in ("", ".", "!", "?")
+                starts_sentence = field[:pos].rstrip()[-1:] in ("", ".", "!", "?", chr(0x964))
                 if (x != y and x.lower() == y.lower() and y[:1].isupper()
                         and x[:1].islower() and _norm(x) not in _COMMON
                         and not starts_sentence):
