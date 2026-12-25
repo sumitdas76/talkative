@@ -342,6 +342,7 @@ def check_text_rules():
                              ("D58", "models_dir_test.py"),
                              ("D56", "language_guards_test.py"),
                              ("D54", "parakeet_test.py"),
+                             ("D64", "hotwords_test.py"),
                              ("D28", "continuation_question_test.py")):
         code, out = run_py([script], ROOT / "tools", timeout=60)
         last = out.strip().splitlines()[-1] if out.strip() else "no output"

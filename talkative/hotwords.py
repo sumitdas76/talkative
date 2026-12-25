@@ -7,7 +7,10 @@ Moved here from sarvam_direct.py when the own Sarvam key was removed
 (tools/sarvam_study).
 """
 
+import functools
 import re
+
+from . import wordlist
 
 MAX_TERMS = 50
 
@@ -22,6 +25,25 @@ _STARTERS = {
     "will", "please", "thanks", "thank", "yes", "not", "also", "just", "here",
     "hello", "dear", "regards", "today", "tomorrow", "yesterday", "okay",
 }
+
+
+# Not in the word list, but no names either.
+_SOUNDS = {
+    "yeah", "yep", "nope", "ok", "hmm", "mm-hmm", "mhm", "uh-huh", "gonna", "wanna", "hey", "wow", "bye",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+}
+
+
+_words = functools.lru_cache(maxsize=1)(wordlist.load)
+
+
+def _ordinary(word):
+    """A capital alone doesn't make a name: "Yeah." on screen made the model
+    hear "Yeah" in "Hello", "No" and "Send it" (user report 2026-12-25)."""
+    w = word.lower()
+    known = _words()
+    return (w in _STARTERS or w in _SOUNDS or w in known or w.split("'")[0] in known
+            or (w.endswith("ly") and w[:-2] in known) or (w.endswith("s") and w[:-1] in known))
 
 
 def clean(terms):
@@ -41,7 +63,7 @@ def clean(terms):
 def terms(dictionary_terms, screen_text=""):
     """Personal dictionary typed forms first, then up to _SCREEN_TERMS
     capitalised words from the screen, nearest the cursor first (the
-    screen text ends at the cursor). Common sentence starters are dropped."""
+    screen text ends at the cursor). Ordinary words are dropped."""
     words = _SCREEN_WORD.findall(screen_text or "")
-    screen = [w for w in reversed(words) if w.lower() not in _STARTERS][:_SCREEN_TERMS]
+    screen = [w for w in reversed(words) if not _ordinary(w)][:_SCREEN_TERMS]
     return clean(list(dictionary_terms or ()) + screen)
