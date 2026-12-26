@@ -28,6 +28,7 @@ import wave
 import numpy as np
 
 from . import config, feedback
+from .speech_pieces import speech_end as _speech_end
 
 CLOUD_BUSY_MESSAGE = "Cloud is busy right now -- please try again in a bit."
 # The Worker's speech routes answer 410 after 2027-01-31 (worker.js
@@ -165,53 +166,6 @@ def _post(route, body, headers, timeout):
 # for debug.log (app._process_audio_inner).
 last_trim = threading.local()
 
-def _pieces(audio, sample_rate, max_seconds):
-    """`audio` cut into pieces no longer than `max_seconds`, in the middle
-    of a pause between words where possible (Silero VAD, 300 ms minimum
-    silence), hard cuts only through speech with no pause at all."""
-    limit = max_seconds * sample_rate
-    if audio.size <= limit:
-        return [audio]
-    try:
-        from faster_whisper.vad import VadOptions, get_speech_timestamps
-        segments = get_speech_timestamps(
-            audio, VadOptions(min_silence_duration_ms=300, speech_pad_ms=0),
-            sampling_rate=sample_rate)
-    except Exception:
-        segments = []
-    cuts, piece_start, prev_end = [], 0, None
-    for seg in segments:
-        if seg["end"] - piece_start > limit and prev_end is not None and prev_end > piece_start:
-            cut = (prev_end + seg["start"]) // 2
-            cuts.append(cut)
-            piece_start = cut
-        prev_end = seg["end"]
-    out, prev = [], 0
-    for cut in cuts + [audio.size]:
-        piece = audio[prev:cut]
-        while piece.size > limit:
-            out.append(piece[:limit])
-            piece = piece[limit:]
-        if piece.size:
-            out.append(piece)
-        prev = cut
-    return out
-
-
-def _speech_end(audio, sample_rate):
-    """Sample index where the last speech in `audio` ends (Silero VAD,
-    which already pads each segment by 400 ms), 0 when there is no speech,
-    or None when VAD itself failed."""
-    if audio is None or audio.size == 0:
-        return 0
-    try:
-        from faster_whisper.vad import get_speech_timestamps
-        ts = get_speech_timestamps(audio, sampling_rate=sample_rate)
-    except Exception:
-        return None
-    return ts[-1]["end"] if ts else 0
-
-
 def _trim_trailing_silence(audio, sample_rate, speech_end=None, pad_ms=200,
                            min_keep_secs=0.3):
     """Drop trailing silence from `audio` before sending it to Cloud.
@@ -242,23 +196,6 @@ def _trim_trailing_silence(audio, sample_rate, speech_end=None, pad_ms=200,
     if cutoff < sample_rate * min_keep_secs:
         return audio
     return audio[:cutoff]
-
-
-def _has_speech(audio, sample_rate):
-    """False only when Silero VAD finds no speech anywhere in `audio`.
-
-    Groq's Whisper invents text for a press with nothing said ("Thank
-    you.", and with a bias prompt whole prompt-flavored sentences like
-    "So, I'll show you how to do it." or "dot com"), and its
-    verbose_json no_speech_prob is always 0 (measured 2026-09-26), so the
-    Worker can't filter it. Local mode never has this problem because
-    faster-whisper's vad_filter runs this same Silero model first; run it
-    here too and don't send silence at all. Measured: 6/6 silent/noise/
-    hum/click clips rejected, 40/40 spoken clips kept (incl. one-word
-    "Yes." and speech at 3% volume), ~5 ms per call. Only gates -- speech
-    audio is sent unchanged. Any VAD failure sends the audio as before.
-    """
-    return _speech_end(audio, sample_rate) != 0
 
 
 def _wav_bytes(audio, sample_rate):

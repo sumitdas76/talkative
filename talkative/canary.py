@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import hardware
+from . import hardware, speech_pieces
 
 ENCODER = "encoder.int8.onnx"
 DECODER = "decoder.int8.onnx"
@@ -57,15 +57,13 @@ class CanaryTranscriber:
     def transcribe(self, audio, sample_rate=16000, initial_prompt=None, hotwords=None):
         if audio is None or audio.size < sample_rate * MIN_SECONDS:
             return ""
-        from .cloud_client import _has_speech, _pieces
-
         audio = np.ascontiguousarray(audio, dtype=np.float32).reshape(-1)
         # Canary always writes something, even for silence (sherpa-onnx
         # replaces an immediate end-of-text): never decode a recording with
         # no speech in it.
-        if not _has_speech(audio, sample_rate):
+        if not speech_pieces.has_speech(audio, sample_rate):
             return ""
         texts = [self._decode(np.ascontiguousarray(p), sample_rate)
-                 for p in _pieces(audio, sample_rate, MAX_PIECE_SECONDS)]
+                 for p in speech_pieces.word_pieces(audio, sample_rate, MAX_PIECE_SECONDS)]
         # A silent piece comes back as a lone "."
         return " ".join(t for t in texts if any(c.isalnum() for c in t))
