@@ -437,28 +437,26 @@ def check_guard_eval():
 
 # --------------------------------------------------------------------- D5
 def check_grammar():
-    grammar_dir = ROOT / "tools" / "grammar_eval"
-    code, out = run_py(["evaluate.py", "qwen25-1.5b"], grammar_dir, timeout=1800)
-    m = re.search(r"(\d+) cases \| guard rejections (\d+) \| meaning flags (\d+) \| "
+    """"S1-mini", the model Optimize Narration runs, with the app's own checks."""
+    code, out = run_py(["s1_eval.py"], ROOT / "tools" / "grammar_eval", timeout=600)
+    if "S1-mini not installed" in out:
+        record("D5", "Grammar (S1-mini) vs baseline", "SKIP", "S1-mini isn't on this PC")
+        return
+    m = re.search(r"(\d+) cases \| refused (\d+) \| failed (\d+) \| reworded (\d+) \| "
                   r"accepted with a meaning flag (\d+)", out)
     if not m:
-        record("D5", "Grammar guards vs baseline", "FAIL", "evaluation didn't finish: " + out[-300:])
+        record("D5", "Grammar (S1-mini) vs baseline", "FAIL", "evaluation didn't finish: " + out[-300:])
         return
-    n, rej, flags, harm = (int(x) for x in m.groups())
+    n, rej, failed, reworded, harm = (int(x) for x in m.groups())
     base = json.loads(BASELINE.read_text(encoding="utf-8"))["grammar"]
-    # The baseline is for the committed hand-written cases only; a machine
-    # with the private log_cases.json runs more and isn't comparable.
-    if n != base["cases"]:
-        record("D5", "Grammar guards vs baseline", "SKIP",
-               f"ran {n} cases, baseline is for {base['cases']} (private log_cases.json present?)")
-        return
     # What reaches the user is what counts: a rejected output is replaced by
     # the input (safe), so the gate is "no meaning-changing output accepted",
     # plus a cap on rejections so the leash can't quietly stop cleaning up.
-    ok = harm <= base["max_accepted_meaning_flags"] and rej <= base["max_rejections"]
-    record("D5", "Grammar guards vs baseline", "PASS" if ok else "FAIL",
+    ok = (n == base["cases"] and not failed and reworded >= base["min_reworded"]
+          and harm <= base["max_accepted_meaning_flags"] and rej <= base["max_rejections"])
+    record("D5", "Grammar (S1-mini) vs baseline", "PASS" if ok else "FAIL",
            f"{n} cases: accepted with a meaning flag {harm} (max {base['max_accepted_meaning_flags']}), "
-           f"rejections {rej} (max {base['max_rejections']}), raw meaning flags {flags}")
+           f"rejections {rej} (max {base['max_rejections']}), reworded {reworded} (min {base['min_reworded']}), failed {failed}, baseline cases {base['cases']}")
 
 
 def main():
@@ -546,7 +544,7 @@ def main():
         check_grammar()
         check_guard_eval()
     else:
-        record("D5", "Grammar guards vs baseline", "SKIP", "add --grammar")
+        record("D5", "Grammar (S1-mini) vs baseline", "SKIP", "add --grammar")
         record("D15", "Grammar: invented endings caught", "SKIP", "add --grammar")
     failed = [r for r in results if r[2] == "FAIL"]
     print(f"\n{len(results)} checks: {sum(r[2] == 'PASS' for r in results)} passed, "

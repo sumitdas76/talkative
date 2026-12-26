@@ -1,9 +1,10 @@
 {
   "_comment": "Minimum scores for scripts/release_qa.py (docs/RELEASE_QA.md D3, D5). Raise them in the same commit as a change that improves them.",
   "grammar": {
-    "_comment": "Local engine on its strict leash (2026-10-13): rejections are safe (the input is pasted unchanged); accepted outputs that change meaning are the harm.",
-    "cases": 36,
+    "_comment": "S1-mini with the app's own checks (tools/grammar_eval/s1_eval.py, 2026-12-26). Refusals are safe (what was said is typed); accepted outputs that change meaning are the harm.",
+    "cases": 132,
     "max_accepted_meaning_flags": 0,
-    "max_rejections": 6
+    "max_rejections": 4,
+    "min_reworded": 12
   }
 }
