@@ -64,6 +64,9 @@ conf apk jar iso md
 """)
 _WEAK_EXTENSIONS = _words(
     "in ai co me app info dev path env log sh c h go us")
+# Weak endings that are everyday words: "a red dot in", "the polka dot
+# app" are about a dot, so a determiner before the name keeps them as said.
+_PHRASE_ENDINGS = _words("in app me go us info")
 _CODE_PREFIXES = _words(
     "os sys np pd self console json process document math")
 _DOT_FILES = _words("env gitignore")
@@ -191,9 +194,11 @@ def _chain(m):
         left, right = low[i], low[i + 1]
         last = i + 1 == len(parts) - 1
         dotted = "." in links[:i] or "www" in low[:i + 1]
+        before = low[i - 1] if i else _word_before(m.string, m.start()).lower()
+        noun = right in _PHRASE_ENDINGS and before in _DETERMINERS
         if (all_digits or mailbox
                 or right in _EXTENSIONS
-                or (right in _WEAK_EXTENSIONS and (dotted or (last and ends)))
+                or (right in _WEAK_EXTENSIONS and (dotted or (last and ends and not noun)))
                 or (left in _CODE_PREFIXES and right not in _JOIN_RIGHT_STOP)
                 or _codeish(parts[i]) or _codeish(parts[i + 1])
                 or _letter(left) or _letter(right)  # "o dot customer"
