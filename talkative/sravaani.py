@@ -43,6 +43,17 @@ _STATE = 640
 PAUSE_SECONDS = 0.35
 
 
+def _read_ahead(path):
+    """Bring a model file into Windows' file cache. onnxruntime holds
+    Python's lock while it opens a session, reading included: from a slow
+    disk (60 MB/s) that froze the whole app, windows and hotkeys, for 10 to
+    15 s (user report 2026-12-26). Reading here first lets the rest run."""
+    with open(path, "rb", buffering=0) as f:
+        block = bytearray(4 * 2**20)
+        while f.readinto(block):
+            pass
+
+
 class SravaaniTranscriber:
     """One pair of sessions for the life of the model."""
 
@@ -59,6 +70,7 @@ class SravaaniTranscriber:
         self._pieces = json.loads((DATA_DIR / "pieces.json").read_text(encoding="utf-8"))
         self._blank = len(self._pieces)
 
+        _read_ahead(d / ENCODER)
         options = ort.SessionOptions()
         options.intra_op_num_threads = hardware.cpu_threads()
         self._encoder = ort.InferenceSession(

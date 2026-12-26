@@ -1108,6 +1108,12 @@ class SpeechTab:
         if self.model_controller is None:
             return
         self._model_ops[tier] = "load"
+        # Say "Loading…" now, not at the next poll: a fast load could keep
+        # the window from drawing until it is over.
+        if tier in self._tiles:
+            self._sync_voice_radios()
+            self._render_model_tile(tier)
+            self.root.update_idletasks()
         # Picked through a language's button: the model is built for that
         # language, which is saved once the switch works.
         pending, self._language_after = self._language_after, None
