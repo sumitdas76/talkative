@@ -282,7 +282,7 @@ class SpeechTab:
             box.columnconfigure(col, weight=1, uniform="hindi")
             parts = []
             card = self._pick_card(box, parts, padding=(14, 9))
-            card.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 12, 0))
+            card.grid(row=1, column=col, sticky="nsew", padx=(col * 4, 8 - col * 4))
             head = self._part(parts, ttk.Frame(card), "PickIn.TFrame")
             head.pack(fill="x")
             self._part(parts, ttk.Label(head, text=label), "PickHead.TLabel").pack(side="left")
@@ -550,7 +550,7 @@ class SpeechTab:
         info = model_manager.MODELS[tier]
         parts = []
         box = self._pick_card(self._tiles_row, parts)
-        box.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 12, 0))
+        box.grid(row=0, column=col, sticky="nsew", padx=(col * 6, 6 - col * 6))
         head = self._part(parts, ttk.Frame(box), "PickIn.TFrame")
         head.pack(fill="x")
         # A strut: one title-row height with or without buttons.
