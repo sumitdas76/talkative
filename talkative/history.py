@@ -11,7 +11,7 @@ import json
 import threading
 from datetime import datetime
 
-from .settings import settings_dir
+from .settings import _write_atomic, settings_dir
 
 MAX_ENTRIES = 200
 # add() (a dictation finishing, worker thread) and clear() (Settings) must
@@ -51,7 +51,7 @@ def _add(text):
         entries = entries[-MAX_ENTRIES:]
         path = _path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
+        _write_atomic(path, json.dumps(entries, ensure_ascii=False, indent=2))
     except Exception:
         pass
 

@@ -54,6 +54,8 @@ from datetime import date, datetime, timedelta
 
 from . import __version__, app_icon, config, model_manager, overlay_thread, packaging, settings
 
+log = logging.getLogger(__name__)
+
 # Manifest key -> what it is locally. "speech" entries update the
 # faster-whisper repo dirs; "grammar" updates the invisible engine.
 # speech-accurate removed 2026-07-20 along with the Accurate model tier
@@ -86,11 +88,10 @@ def _load_state():
 
 def _save_state(state):
     try:
-        state_path().write_text(
-            json.dumps(state, indent=2), encoding="utf-8"
-        )
+        state_path().parent.mkdir(parents=True, exist_ok=True)
+        settings._write_atomic(state_path(), json.dumps(state, indent=2))
     except Exception:
-        pass
+        log.warning("Could not save the update state", exc_info=True)
 
 
 def _model_dir(key):
@@ -376,6 +377,8 @@ def _swap(key, entry, new_dir, controller):
             controller.reload_grammar()
         return True
     except Exception:
+        log.warning("Model update failed while swapping it in; restoring the old one",
+                    exc_info=True)
         # Restore: put the old model back and bring it up again.
         try:
             target = model_manager.models_dir() / live.name
@@ -417,7 +420,7 @@ def _run_update(key, entry, controller):
                     }
                     _save_state(state)
         except Exception:
-            pass
+            log.warning("Model update failed", exc_info=True)
         finally:
             _downloading = None
             shutil.rmtree(_staging_dir(), ignore_errors=True)
@@ -456,7 +459,7 @@ def undo_last_update(controller):
             parked.rename(model_manager.models_dir() / parked.name)
             ok = True
         except Exception:
-            pass
+            log.warning("Undoing the model update failed", exc_info=True)
         finally:
             if is_active_speech:
                 controller.reload_speech()
