@@ -448,7 +448,7 @@ class TalkativeApp:
         tier = languages.needed_tier(service, size)
         if tier is not None:
             return (f"{languages.LABELS.get(service, service)} needs the "
-                    f"{model_manager.MODELS[tier]['label']} voice model. "
+                    f'"{model_manager.shown_name(tier)}" voice model. '
                     "Open Settings, then Speech.")
         built = getattr(self.transcriber, "language", None)
         if built and built != languages.code(False, size):

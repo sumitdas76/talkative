@@ -66,9 +66,10 @@ click **More info → Run anyway**. No administrator rights are needed.
 - Disk and memory for a voice model, downloaded once when you first start
   Talkative (a few minutes on a normal connection):
   - **English:** 0.2 GB of disk and about 0.9 GB of memory. The larger
-    **Best** model needs 0.7 GB of disk and about 1.6 GB of memory.
-  - **Hindi, Fast:** 0.7 GB of disk and about 1 GB of memory.
-  - **Hindi, Accurate** (optional): 0.9 GB of disk and about 1.4 GB of
+    **Names and terms** model needs 0.7 GB of disk and about 1.6 GB of
+    memory.
+  - **Mostly Hindi:** 0.7 GB of disk and about 1 GB of memory.
+  - **Hinglish** (optional): 0.9 GB of disk and about 1.4 GB of
     memory.
   - Optional grammar polish (Optimize Narration) is a separate download.
 
@@ -86,13 +87,13 @@ or bundles these, each under its own licence:
 - **English voice model:** [NVIDIA Canary 180M Flash](https://huggingface.co/nvidia/canary-180m-flash),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the int8 ONNX
   conversion made by the [sherpa-onnx project](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8).
-- **Best voice model:** [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
+- **"Names and terms" voice model:** [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the int8 ONNX
   conversion made by the [sherpa-onnx project](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
-- **Hindi, Fast:** [SraVaani 1.0](https://huggingface.co/ARTPARK-IISc/SraVaani-1.0)
+- **"Mostly Hindi" voice model:** [SraVaani 1.0](https://huggingface.co/ARTPARK-IISc/SraVaani-1.0)
   by SPIRE Lab and ARTPARK, IISc Bangalore (MIT), in an
   [int8 ONNX conversion](https://huggingface.co/chrissmartin/sravaani-1.0-int8-onnx).
-- **Hindi, Accurate:** [Maya Transcribe](https://huggingface.co/maya-research/maya-transcribe)
+- **"Hinglish" voice model:** [Maya Transcribe](https://huggingface.co/maya-research/maya-transcribe)
   by Maya Research (Apache 2.0), based on Qwen3-ASR-0.6B. Talkative
   converted it to 8-bit GGUF.
 - **Optimize Narration:** ["S1-mini" by "Superwhisper"](https://huggingface.co/superwhisper/s1-mini-GGUF)

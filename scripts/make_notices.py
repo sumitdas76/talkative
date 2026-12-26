@@ -56,19 +56,19 @@ English - Canary 180M Flash, by NVIDIA. CC BY 4.0
   Changed: converted to ONNX and quantised to int8 by the sherpa-onnx project
   (https://huggingface.co/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8).
 
-Best - Parakeet TDT 0.6B v3, by NVIDIA. CC BY 4.0
+Names and terms: Parakeet TDT 0.6B v3, by NVIDIA. CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/).
   https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
   Changed: converted to ONNX and quantised to int8 by the sherpa-onnx project
   (https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
 
-Hindi - Fast: SraVaani 1.0, by SPIRE Lab and ARTPARK, IISc Bangalore. MIT.
+Mostly Hindi: SraVaani 1.0, by SPIRE Lab and ARTPARK, IISc Bangalore. MIT.
   https://huggingface.co/ARTPARK-IISc/SraVaani-1.0
   Changed: converted to ONNX and quantised to int8
   (https://huggingface.co/chrissmartin/sravaani-1.0-int8-onnx).
   Its licence is downloaded with it and is also in Part 2.
 
-Hindi - Accurate: Maya Transcribe, by Maya Research. Apache License 2.0.
+Hinglish: Maya Transcribe, by Maya Research. Apache License 2.0.
   https://huggingface.co/maya-research/maya-transcribe
   Based on Qwen3-ASR-0.6B by Qwen (Apache License 2.0).
   Changed: converted to GGUF and quantised to 8 bit by Talkative.

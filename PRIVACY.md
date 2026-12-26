@@ -26,9 +26,9 @@ add your own Groq key or turn on diagnostic data (both below).
 The first time Talkative starts, it downloads a voice model for the
 language you pick. Other models download only when you choose them in
 Settings > Speech. They come from Hugging Face (English: NVIDIA Canary
-180M Flash or Parakeet TDT 0.6B v3; Hindi - Fast: SraVaani 1.0; Optimize
-Narration: "S1-mini" by "Superwhisper") or from GitHub (Hindi -
-Accurate: Maya Transcribe; and llama.cpp, the engine that runs it and
+180M Flash or Parakeet TDT 0.6B v3; Mostly Hindi: SraVaani 1.0; Optimize
+Narration: "S1-mini" by "Superwhisper") or from GitHub (Hinglish: Maya
+Transcribe; and llama.cpp, the engine that runs it and
 S1-mini). Like any web request, Hugging Face or GitHub sees your IP
 address; nothing about you or your dictation is sent with the download.
 

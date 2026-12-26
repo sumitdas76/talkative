@@ -62,7 +62,7 @@ def _texts(kind, info, notes):
     if kind == "upgrade":
         title = "Talkative has a new voice model"
         lines = [
-            (f"Talkative is downloading the {info['label']} voice model "
+            (f"Talkative is downloading a new voice model "
              f"({info['download_gb']} GB, one time). Until it's ready, dictation "
              "works as before."),
             ("Your old model's files stay on this PC. You can delete them in "
@@ -72,7 +72,7 @@ def _texts(kind, info, notes):
     elif kind == "move":
         title = "Talkative is moving to this PC"
         lines = [
-            f"Talkative is downloading the {info['label']} voice model "
+            "Talkative is downloading its voice model "
             f"({info['download_gb']} GB, one time). Until that finishes, "
             "dictation still goes online as before.",
             "After that, your voice is turned into text on this PC and works "
@@ -191,7 +191,7 @@ def _build(overlay, kind, status, on_retry, notes, on_hide):
                     bar.config(value=100)
                     state_label.config(foreground="", text=(
                         "Ready. Dictation now runs on this PC." if kind == "move"
-                        else f"Ready. Talkative now uses the {info['label']} model."
+                        else "Ready. Talkative now uses the new voice model."
                         if kind == "upgrade"
                         else "Ready. Talkative is starting the voice model."))
                     retry_btn.pack_forget()

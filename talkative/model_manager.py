@@ -559,6 +559,13 @@ def adopt(size):
         pass
 
 
+def shown_name(tier):
+    """What the user sees this voice model called: its card's title (the
+    retired ones have no card and keep their old name)."""
+    info = MODELS[tier]
+    return info.get("card_title", info["label"])
+
+
 def can_delete(size, in_use=()):
     """Whether voice model `size` may be deleted: not one in use (`in_use`,
     a size or several: the chosen one and the loaded one) and not the last

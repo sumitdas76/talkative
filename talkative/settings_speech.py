@@ -202,7 +202,7 @@ class SpeechTab:
         def name(tier):
             return f"“{model_manager.MODELS[tier]['card_title']}”" \
                 if "card_title" in model_manager.MODELS[tier] \
-                else model_manager.MODELS[tier]["label"]
+                else model_manager.shown_name(tier)
 
         tier = languages.needed_tier(service, size)
         if tier is not None:

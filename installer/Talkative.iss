@@ -19,7 +19,7 @@
 ;   half-gigabyte left behind).
 
 #define MyAppName "Talkative"
-#define MyAppVersion "1.3.30"
+#define MyAppVersion "1.4.0"
 #define MyAppExeName "Talkative.exe"
 
 [Setup]
