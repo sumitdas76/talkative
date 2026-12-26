@@ -243,5 +243,7 @@ Contact
 Talkative is made by Sumit Das, an individual in India, who is
 responsible for the data described here.
 
-Questions: open an issue at https://github.com/sumitdas76/talkative/issues,
-or use Send feedback in Settings > General.
+Privacy questions, requests and complaints: sumitdas76@gmail.com.
+
+Other questions: open an issue at
+https://github.com/sumitdas76/talkative/issues, or use Send feedback in Settings > General.
