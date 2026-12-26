@@ -22,7 +22,7 @@ from tkinter import filedialog, messagebox, ttk
 from pynput import keyboard
 from PIL import Image, ImageColor, ImageDraw, ImageTk
 
-from . import __version__, app_icon, audio_devices, config, error_toast, feedback, fix_learning, history, mic_warmup, overlay_thread, packaging, palette, pill, settings, settings_speech, try_it_now, updater
+from . import __version__, app_icon, audio_devices, config, error_toast, feedback, fix_learning, history, mic_warmup, overlay_thread, packaging, palette, pill, settings, settings_speech, try_it_now, updater, winter
 from .keynames import friendly as _friendly_key_name
 
 log = logging.getLogger(__name__)
@@ -269,21 +269,23 @@ def _apply_section_glyph(style, canvas, card, edge):
 _round_images = {}  # element name -> [photo per state]
 
 
-def _draw_round(outer, fill, edge, radius, size=40):
+def _draw_round(outer, fill, edge, radius, size=40, edge_width=1):
     scale = 4
     s = size * scale
     img = Image.new("RGBA", (s, s), outer)
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, s - 1, s - 1), radius=radius * scale, fill=fill,
-                        outline=edge or fill, width=scale)
+                        outline=edge or fill, width=edge_width * scale)
     return img.resize((size, size), Image.LANCZOS)
 
 
-def _apply_round(style, element, layout_name, states, radius, children, outer):
+def _apply_round(style, element, layout_name, states, radius, children, outer,
+                 edge_width=1, size=40):
     """`states`: [(state spec or None for the default, fill, edge)], first
     match wins as in ttk's own maps. Lays `layout_name` out as the rounded
     background with `children` inside."""
-    pils = [_draw_round(outer, fill, edge, radius) for _, fill, edge in states]
+    pils = [_draw_round(outer, fill, edge, radius, size, edge_width)
+            for _, fill, edge in states]
     if element not in _round_images:
         photos = [ImageTk.PhotoImage(p) for p in pils]
         _round_images[element] = photos
@@ -499,6 +501,38 @@ def _anim_glyph(style, color):
     return _with_gap(img.resize((w, h), Image.LANCZOS))
 
 
+def _icon(kind, color):
+    """The Speech page's small drawings: "pc", "lock" or "cloud"."""
+    scale = 4
+    w, h = {"pc": (20, 18), "lock": (14, 16), "cloud": (36, 28)}[kind]
+    img = Image.new("RGBA", (w * scale, h * scale), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    def box(*v):
+        return tuple(n * scale for n in v)
+
+    line = round(1.7 * scale)
+    if kind == "pc":
+        d.rounded_rectangle(box(1, 1, 19, 13), radius=2 * scale, outline=color, width=line)
+        d.line(box(10, 13, 10, 16.5), fill=color, width=line)
+        d.line(box(5.5, 16.5, 14.5, 16.5), fill=color, width=line)
+    elif kind == "lock":
+        d.arc(box(3.5, 1, 10.5, 10), 180, 360, fill=color, width=line)
+        d.line(box(4.3, 5, 4.3, 8), fill=color, width=line)
+        d.line(box(9.7, 5, 9.7, 8), fill=color, width=line)
+        d.rounded_rectangle(box(1.5, 7, 12.5, 15), radius=2 * scale, fill=color)
+    else:
+        # The outline of a cloud: its shape filled, then emptied again
+        # slightly smaller; an arrow up inside.
+        for fill, t in ((color, 0), ((0, 0, 0, 0), 2.2)):
+            for cx, cy, r in ((9, 18, 8), (18, 12, 11), (27, 18, 8)):
+                d.ellipse(box(cx - r + t, cy - r + t, cx + r - t, cy + r - t), fill=fill)
+            d.rectangle(box(9, 18, 27, 26 - t), fill=fill)
+        d.line(box(18, 22, 18, 13), fill=color, width=line)
+        d.line(box(14.5, 16, 18, 12.5, 21.5, 16), fill=color, width=line, joint="curve")
+    return img.resize((w, h), Image.LANCZOS)
+
+
 # The open window, for test scripts.
 _window = None
 
@@ -617,6 +651,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # and keeps re-sizing correctly as content changes later (e.g. the
         # Models tab's download progress bar appearing).
         self.root.minsize(720, 460)
+        # The winter look (winter.py): decided once, when Settings opens.
+        self._winter = winter.active()
+        self._view = None
+        self._view_shown = None
+        self._icons = {}
         self._apply_theme()
 
         # Sidebar of pages on the left, the chosen page on the right
@@ -624,6 +663,12 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # is gridded into the same cell and raised when chosen, so the
         # window sizes to the largest page and doesn't jump on a switch.
         self._build_sidebar()
+        if self._winter:
+            # The window picture, on the right of every page.
+            self._view = tk.Canvas(self.root, width=winter.VIEW_WIDTH, height=1,
+                                   highlightthickness=0, bd=0, bg=self._bg)
+            self._view.pack(side="right", fill="y")
+            self._view.bind("<Configure>", lambda e: self._draw_view())
         content = ttk.Frame(self.root, style="Canvas.TFrame")
         content.pack(side="left", fill="both", expand=True)
         self._content = content
@@ -632,7 +677,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # the page above it scrolls when the screen is too short for it
         # (2026-11-18, user report: on 1366x768 screens Save and Close
         # were off the bottom -- the General page alone needs ~850 px).
-        bar = ttk.Frame(content, padding=(28, 8, 28, 12), style="Canvas.TFrame")
+        bar = self._bar = ttk.Frame(content, padding=(28, 8, 28, 12), style="Canvas.TFrame")
         bar.pack(side="bottom", fill="x")
         self.saved_label = ttk.Label(bar, text="", style="Canvas.TLabel")
         self.saved_label.pack(side="left")
@@ -679,6 +724,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
             self._pages[name] = page
 
         self._page_cap = None
+        self._page_h = None  # the Speech page's height, the window's
         self.page = "Speech"
         canvas.bind("<Configure>", lambda e: self._fit_scroll())
         # Bound on the window itself, so it covers every widget in it
@@ -715,9 +761,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         """Cap the page height to the screen's work area (minus the Save
         bar and the title bar), then put the window where all of it shows."""
         self.root.update_idletasks()
-        # Wide enough from the start for the Speech page (user, 2026-11-29:
-        # "the window keeps shifting a lot").
-        self._page_min_w = self._speech_widest()
+        # The window is as tall as the Speech page and at least as wide, in
+        # either language, so nothing moves when an option changes.
+        self._page_min_w, self._page_h = self._measure_speech()
         self._fit_scroll()  # page sizes are known only now
         self.root.update_idletasks()
         try:
@@ -735,20 +781,40 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._fit_scroll()
         self.root.update_idletasks()
         # Too wide for this screen (1366x768 at 125% is 1093 wide here):
-        # General's side-by-side columns go back to one above the other.
+        # General's side-by-side columns go back to one above the other,
+        # and if that isn't enough the window picture goes.
         if self.root.winfo_reqwidth() + 16 > right - left:
             self._stack_general()
-            # Stacked columns make the Speech page narrower: measure again.
-            self.root.update_idletasks()
-            self._page_min_w = 0
-            self._page_min_w = self._speech_widest()
-            self._fit_scroll()
-            self.root.update_idletasks()
+            self._remeasure()
+            if self._view is not None and self.root.winfo_reqwidth() + 16 > right - left:
+                self._view.pack_forget()
+                self.root.update_idletasks()
         w = self.root.winfo_reqwidth()
         h = self.root.winfo_reqheight() + frame
         x = left + max(0, (right - left - w) // 2)
         y = top + max(0, (bottom - top - h) // 2)
         self.root.geometry(f"+{x}+{y}")
+
+    def _remeasure(self):
+        self.root.update_idletasks()
+        self._page_min_w = 0
+        self._page_min_w, self._page_h = self._measure_speech()
+        self._fit_scroll()
+        self.root.update_idletasks()
+
+    def _draw_view(self):
+        """The window picture at the canvas's present height and theme."""
+        view = self._view
+        if view is None:
+            return
+        height = view.winfo_height()
+        dark = self._effective_theme() == "dark"
+        if height < 100 or (height, dark) == self._view_shown:
+            return
+        self._view_shown = (height, dark)
+        self._view_photo = ImageTk.PhotoImage(winter.draw(winter.VIEW_WIDTH, height, dark))
+        view.delete("all")
+        view.create_image(0, 0, image=self._view_photo, anchor="nw")
 
     def _stack_general(self):
         """The side-by-side columns (General: Startup | Appearance, Cloud |
@@ -760,20 +826,21 @@ class _SettingsWindow(settings_speech.SpeechTab):
             second.master.columnconfigure(1, weight=0, uniform="")
 
     def _fit_scroll(self):
-        """Size the page area: as tall as the tallest page (so the window
-        doesn't jump on a page switch) but no taller than the screen
-        allows; a scrollbar shows only when the chosen page doesn't fit."""
+        """Size the page area: as tall as the Speech page (so the window
+        stays short and doesn't jump) but no taller than the screen allows;
+        a scrollbar shows only when the chosen page doesn't fit. It sits
+        over the page's right margin, so it never changes the width."""
         canvas = self._scroll_canvas
         page = self._pages[self.page]
         need = page.winfo_reqheight()
         # Only the chosen page is on screen (select_page), so the widest
-        # page sets the width, as the tallest sets the height.
+        # page sets the width.
         want_w = max(p.winfo_reqwidth() for p in self._pages.values())
         # Never narrower than before while open: a page that grows for a
         # moment (a longer status line) mustn't make the window jump back.
         want_w = max(want_w, getattr(self, "_page_min_w", 0))
         self._page_min_w = want_w
-        want_h = max(p.winfo_reqheight() for p in self._pages.values())
+        want_h = self._page_h or max(p.winfo_reqheight() for p in self._pages.values())
         if self._page_cap:
             want_h = min(want_h, self._page_cap)
         if int(canvas["width"]) != want_w or int(canvas["height"]) != want_h:
@@ -783,17 +850,14 @@ class _SettingsWindow(settings_speech.SpeechTab):
         h = max(ch, need)
         canvas.itemconfigure(self._area_item, width=cw, height=h)
         canvas.configure(scrollregion=(0, 0, cw, h))
-        # Shown while the tallest page doesn't fit, even on a page that
-        # does, so the window's width doesn't jump on a page switch.
-        tallest = max(p.winfo_reqheight() for p in self._pages.values())
         # Against the height the area is being given too, not only the one
         # it has: while it grows, the old height flashed the scrollbar on
-        # and off, and its width with it (a Best download, 2026-11-29).
-        if tallest > max(ch, want_h) + 1:
-            if not self._scrollbar.winfo_ismapped():
-                self._scrollbar.pack(side="right", fill="y")
-        elif self._scrollbar.winfo_ismapped():
-            self._scrollbar.pack_forget()
+        # and off (a Best download, 2026-11-29).
+        if need > max(ch, want_h) + 1:
+            if not self._scrollbar.winfo_manager():
+                self._scrollbar.place(relx=1.0, rely=0, relheight=1.0, anchor="ne")
+        elif self._scrollbar.winfo_manager():
+            self._scrollbar.place_forget()
             canvas.yview_moveto(0)
 
     def _watch_page_size(self):
@@ -878,6 +942,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
             label.state(["selected" if n == name else "!selected"])
         self.page = name
         self._scroll_canvas.yview_moveto(0)
+        self._render_old()  # beside Save on the Speech page only
         self._fit_scroll()
 
     def _section(self, parent, title, first=False, grow=False):
@@ -936,7 +1001,13 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # Colors from palette.py (2026-10-26, user request: "more
         # colorful", then "not the generic AI look").
         pal = palette.get()
-        m = pal["dark" if self._effective_theme() == "dark" else "light"]
+        mode = "dark" if self._effective_theme() == "dark" else "light"
+        # In winter the default scheme is teal and coral; the saved choice
+        # and the other schemes are left as they are.
+        frosty = self._winter and pal is palette.PALETTES[palette.DEFAULT]
+        if frosty:
+            pal = {**pal, **winter.PALETTE, **winter.ACCENTS[mode]}
+        m = pal[mode]
         bg, fg, field, raised = m["bg"], m["fg"], m["field"], m["raised"]
         border, hover, title = m["border"], m["hover"], m["title"]
         accent, accent_fg, accent_hover = pal["accent"], pal["accent_fg"], pal["accent_hover"]
@@ -955,6 +1026,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
             sidebar = pill._mix(bg, raised, 0.28)
             nav_chosen = field
             nav_hover = pill._mix(sidebar, raised, 0.35)
+        if "side" in m:
+            sidebar = m["side"]
+            nav_hover = pill._mix(sidebar, nav_chosen, 0.5)
 
         # Cards on a canvas (2026-11-23): the page is `bg`, each section
         # a `card` surface (the theme's field color) with a hairline edge;
@@ -1144,6 +1218,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         )
         style.configure("TProgressbar", background=accent, troughcolor=field,
                         bordercolor=border, lightcolor=accent, darkcolor=accent)
+        self._apply_speech_styles(style, palette.speech_colors(
+            pal, mode, winter.SPEECH[mode] if frosty else None), fonts,
+            accent, accent_fg, accent_hover)
         self._accent, self._accent_fg = accent, accent_fg
         # Text in the accent color was unreadable on dark backgrounds;
         # links and code samples use the heading color (checked by D38).
@@ -1165,12 +1242,124 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.map("Vertical.TScrollbar", background=[("active", hover)])
         if hasattr(self, "_scroll_canvas"):
             self._scroll_canvas.configure(bg=bg)
+        if self._view is not None:
+            self._view.configure(bg=bg)
+            self._draw_view()
         if hasattr(self, "feedback_text"):
             self.feedback_text.configure(
                 bg=field, fg=fg, insertbackground=fg,
                 selectbackground=accent, selectforeground=accent_fg,
                 highlightbackground=border, highlightcolor=title,
             )
+
+    def _apply_speech_styles(self, style, c, fonts, accent, accent_fg, accent_hover):
+        """The Speech page (design: docs/mockups/speech_winter_window.html):
+        soft fills and no outlines, except for keyboard focus."""
+        text, semi = fonts["text"], fonts["semi"]
+        page, card, pick, fg, muted = c["page"], c["card"], c["pick"], c["fg"], c["muted"]
+        net, netb, netk, nett = c["net"], c["netb"], c["netk"], c["nett"]
+        clear = (0, 0, 0, 0)
+
+        def frame(name, element, states, radius=10, under=page):
+            _apply_round(style, element, name, states, radius=radius, children=[],
+                         outer=clear, edge_width=2)
+            style.configure(name, background=under)
+
+        def label(name, background, foreground, font=(text, 10)):
+            style.configure(name, background=background, foreground=foreground, font=font)
+
+        label("SpeechHead.TLabel", page, fg, (semi, 11))
+        label("Note.TLabel", page, muted, (text, 9))
+        label("Online.TLabel", page, netb, (semi, 10))
+        label("Need.TLabel", page, c["ring"], (semi, 10))
+        label("DialogHead.TLabel", page, fg, (semi, 12))
+
+        # The pickable cards, and everything on them, twice: plain and
+        # chosen ("Sel." in front).
+        frame("Pick.TFrame", "SumitPick.background", [
+            ("selected focus", pick, c["ring"]), ("focus", card, c["ring"]),
+            ("selected", pick, None), (None, card, None)])
+        for prefix, under, quiet in (("", card, muted), ("Sel.", pick, fg)):
+            style.configure(prefix + "PickIn.TFrame", background=under)
+            style.configure(prefix + "PickLine.TFrame",
+                            background=pill._mix(under, fg, 0.22 if not prefix else 0.35))
+            label(prefix + "PickTitle.TLabel", under, fg, (semi, 13))
+            label(prefix + "PickHead.TLabel", under, fg, (semi, 11))
+            label(prefix + "PickMuted.TLabel", under, quiet)
+            label(prefix + "PickSample.TLabel", under, fg, (text, 13))
+            label(prefix + "PickText.TLabel", under, fg)
+            label(prefix + "PickCap.TLabel", under, quiet, (text, 9))
+            label(prefix + "PickValue.TLabel", under, fg, (semi, 11))
+            style.configure(prefix + "Pick.TRadiobutton", background=under, padding=0)
+            style.map(prefix + "Pick.TRadiobutton", background=[("active", under)])
+
+        for name, element, fill, ink in (
+                ("Tag.TLabel", "SumitTag.background", accent, accent_fg),
+                ("Backup.TLabel", "SumitBackup.background", c["quiet"], fg),
+                ("NetTag.TLabel", "SumitNetTag.background", netb, netk)):
+            _apply_round(style, element, name, [(None, fill, None)], radius=6, children=[
+                ("Label.padding", {"sticky": "nswe", "children": [
+                    ("Label.label", {"sticky": "nswe"})]})], outer=clear, size=18)
+            style.configure(name, background=net if name == "NetTag.TLabel" else pick,
+                            foreground=ink, font=(semi, 9), padding=(8, 1))
+
+        def button(name, element, fill, hover, ink, under, ring, height=30):
+            _apply_round(style, element, name, [
+                ("pressed", pill._mix(hover, fg, 0.10), None), ("active", hover, None),
+                ("focus", fill, ring), (None, fill, None),
+            ], radius=8, children=_BUTTON_CHILDREN, outer=clear, edge_width=2,
+                size=height)
+            style.configure(name, background=under, lightcolor=under, darkcolor=under,
+                            bordercolor=under, foreground=ink, padding=(12, 4))
+            style.map(name, background=[], lightcolor=[], darkcolor=[], bordercolor=[],
+                      foreground=[("disabled", pill._mix(ink, fill, 0.45))])
+
+        soft, soft_hover = c["soft"], pill._mix(c["soft"], fg, 0.08)
+        button("Soft.TButton", "SumitSoft.background", soft, soft_hover, fg, card, c["ring"])
+        button("Slim.TButton", "SumitSlim.background", soft, soft_hover, fg, card, c["ring"])
+        button("Get.TButton", "SumitGet.background", accent, accent_hover, accent_fg, card, fg)
+        button("Go.Net.TButton", "SumitNetGo.background", netb, pill._mix(netb, nett, 0.25),
+               netk, net, nett, height=36)
+        button("Soft.Net.TButton", "SumitNetSoft.background", pill._mix(net, netb, 0.18),
+               pill._mix(net, netb, 0.30), nett, net, netb, height=36)
+        button("Link.Net.TButton", "SumitNetLink.background", net, pill._mix(net, netb, 0.18),
+               netb, net, netb, height=20)
+        style.configure("Link.Net.TButton", padding=(6, 0))
+
+        frame("Net.TFrame", "SumitNet.background", [(None, net, None)])
+        style.configure("NetIn.TFrame", background=net)
+        label("Net.TLabel", net, nett)
+        # The key field: clam draws its own blue focus ring otherwise.
+        style.configure("Net.TEntry", bordercolor=netb, lightcolor=page, darkcolor=page)
+        style.map("Net.TEntry", bordercolor=[("focus", netb)], lightcolor=[("focus", netb)],
+                  darkcolor=[("focus", netb)])
+        label("NetTitle.TLabel", net, nett, (semi, 12))
+
+        frame("Slim.TFrame", "SumitSlimBox.background", [(None, card, None)])
+        style.configure("SlimIn.TFrame", background=card)
+        label("SlimTitle.TLabel", card, fg, (semi, 10))
+        label("SlimMuted.TLabel", card, muted)
+        style.configure("Slim.Switch.TCheckbutton", background=card)
+        style.map("Slim.Switch.TCheckbutton", background=[("active", card)])
+
+        # English / Hindi.
+        frame("Seg.TFrame", "SumitSegBox.background", [(None, card, None)])
+        _apply_round(style, "SumitSeg.background", "Seg.TRadiobutton", [
+            ("selected focus", accent, fg), ("selected", accent, None),
+            ("focus", card, c["ring"]), ("active", c["quiet"], None), (None, card, None),
+        ], radius=8, children=[("Radiobutton.padding", {"sticky": "nswe", "children": [
+            ("Radiobutton.label", {"sticky": "nswe"})]})], outer=clear, edge_width=2)
+        style.configure("Seg.TRadiobutton", background=card, foreground=fg, font=(semi, 10),
+                        padding=(18, 4))
+        style.map("Seg.TRadiobutton", background=[],
+                  foreground=[("selected", accent_fg)])
+
+        for kind, color in (("pc", fg), ("lock", fg), ("cloud", netb)):
+            picture = _icon(kind, color)
+            if kind in self._icons:
+                self._icons[kind].paste(picture)
+            else:
+                self._icons[kind] = ImageTk.PhotoImage(picture, master=self.root)
 
     # ---------------- pages ----------------
 
@@ -1708,6 +1897,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
             row, text="Check for updates", command=self._check_updates
         )
         self.check_updates_btn.grid(row=0, column=1, sticky="e")
+        # Shown by the Speech page's poll while a model update can be undone.
+        self.undo_btn = ttk.Button(ver, text="Undo last update", command=self._undo_update)
 
         box = self._section(left, "Privacy")
         # Short on purpose (2026-10-27, user request); the details --
