@@ -17,6 +17,7 @@ import os
 import threading
 import webbrowser
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 from pynput import keyboard
@@ -546,7 +547,15 @@ _window = None
 # user asked for them inside General.
 _PAGES = ["Speech", "Auto Text", "Hotkeys", "Audio & Output", "General", "About"]
 # About's two columns: text width in each.
-_ABOUT_WRAP = 440
+_ABOUT_WRAP = 370
+# The muted line under each page's title (Speech builds its own).
+_LINES = {
+    "Auto Text": f"Say the word on the left, and {APP_NAME} types the text on the right.",
+    "Hotkeys": "The key you use to talk.",
+    "Audio & Output": f"What {APP_NAME} hears you with, and where the text goes.",
+    "General": f"How {APP_NAME} starts, looks and remembers.",
+    "About": "Version, privacy and credits.",
+}
 
 
 # Theme, color scheme and listening style apply at once while Settings is
@@ -715,11 +724,14 @@ class _SettingsWindow(settings_speech.SpeechTab):
             page.grid(row=0, column=0, sticky="nsew")
             # A row, so a page can put a control beside its title.
             title_row = ttk.Frame(page, style="Canvas.TFrame")
-            title_row.pack(fill="x", pady=(0, 10))
+            title_row.pack(fill="x", pady=(0, 6))
             ttk.Label(title_row, text=name, style="PageTitle.TLabel").pack(side="left")
             self._title_rows[name] = title_row
             body = ttk.Frame(page, style="Canvas.TFrame")
             body.pack(fill="both", expand=True)
+            if name in _LINES:
+                ttk.Label(body, text=_LINES[name], style="CanvasMuted.TLabel").pack(
+                    anchor="w", pady=(0, 10))
             builders[name](body)
             self._pages[name] = page
 
@@ -781,14 +793,15 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._fit_scroll()
         self.root.update_idletasks()
         # Too wide for this screen (1366x768 at 125% is 1093 wide here):
-        # General's side-by-side columns go back to one above the other,
-        # and if that isn't enough the window picture goes.
+        # the window picture goes, and if that isn't enough the side-by-side
+        # columns go back to one above the other.
         if self.root.winfo_reqwidth() + 16 > right - left:
-            self._stack_general()
-            self._remeasure()
-            if self._view is not None and self.root.winfo_reqwidth() + 16 > right - left:
+            if self._view is not None:
                 self._view.pack_forget()
                 self.root.update_idletasks()
+            if self.root.winfo_reqwidth() + 16 > right - left:
+                self._stack_columns()
+                self._remeasure()
         w = self.root.winfo_reqwidth()
         h = self.root.winfo_reqheight() + frame
         x = left + max(0, (right - left - w) // 2)
@@ -816,10 +829,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         view.delete("all")
         view.create_image(0, 0, image=self._view_photo, anchor="nw")
 
-    def _stack_general(self):
-        """The side-by-side columns (General: Startup | Appearance, Cloud |
-        Local; About: its two halves) one above the other, for screens too
-        narrow for them."""
+    def _stack_columns(self):
+        """The side-by-side columns (Audio & Output, About) one above the
+        other, for screens too narrow for them."""
         for second, gap in self._wide_columns:
             second.grid(row=1, column=0, columnspan=2, sticky="new", pady=(gap, 0))
             # An emptied column in a "uniform" group would keep its width.
@@ -907,6 +919,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
             anchor="w", padx=(12, 32))
         ttk.Label(side, text="Settings", style="SidebarMuted.TLabel").pack(
             anchor="w", padx=12, pady=(0, 16))
+        bold = tkfont.Font(root=self.root, family=_fonts(self.root)["semi"], size=10)
+        widest = max(bold.measure(name) for name in _PAGES)
+        ttk.Frame(side, style="Sidebar.TFrame", width=widest + 58, height=1).pack()
         self._nav = {}
         for name in _PAGES:
             label = ttk.Label(side, text=name, style="Nav.TLabel", takefocus=True)
@@ -946,16 +961,90 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._fit_scroll()
 
     def _section(self, parent, title, first=False, grow=False):
-        """A page section: a rounded card on the page (2026-11-23; was a
-        divider line and a heading), its heading, and the frame its
+        """A page section: a soft rounded card without an outline, like the
+        Speech page's, its heading (None: a plain strip), and the frame its
         settings go in. `grow`: fill the parent's height (side-by-side
         cards line up)."""
-        card = ttk.Frame(parent, style="Section.TFrame", padding=(18, 10, 18, 12))
-        card.pack(fill="both" if grow else "x", expand=grow, pady=(0 if first else 10, 0))
-        ttk.Label(card, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, 4))
+        card = ttk.Frame(parent, style="Section.TFrame", padding=(16, 8, 16, 8))
+        card.pack(fill="both" if grow else "x", expand=grow, pady=(0 if first else 12, 0))
+        if title:
+            ttk.Label(card, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, 4))
         body = ttk.Frame(card)
         body.pack(fill="x")
         return body
+
+    def _heading(self, parent, text, online=False, pady=(12, 8)):
+        """A heading on the page itself, above a pair of choice cards;
+        `online`: with the "Uses internet" badge."""
+        row = ttk.Frame(parent, style="Canvas.TFrame")
+        row.pack(fill="x", pady=pady)
+        ttk.Label(row, text=text, style="SpeechHead.TLabel").pack(side="left")
+        if online:
+            ttk.Label(row, text="Uses internet", style="PageNetTag.TLabel").pack(
+                side="left", padx=(8, 0))
+
+    def _card_head(self, parent, text, online=False):
+        """A card's own heading row, with the badge for what sends
+        something out."""
+        row = ttk.Frame(parent)
+        row.pack(anchor="w", pady=(0, 2))
+        ttk.Label(row, text=text, style="Section.TLabel").pack(side="left")
+        if online:
+            ttk.Label(row, text="Uses internet", style="CardNetTag.TLabel").pack(
+                side="left", padx=(8, 0))
+
+    def _choice_cards(self, parent, var, choices, wrap, command=None, stacked=False):
+        """Either/or as two cards, side by side (`stacked`: one above the
+        other), like the Speech page's: [(value, title, line or None)], the
+        radio at the top right, the chosen card tinted. `command` runs
+        after a pick."""
+        row = ttk.Frame(parent, style="Canvas.TFrame")
+        row.pack(fill="x")
+        cards = []
+        for col, (value, title, line) in enumerate(choices):
+            parts = []
+            box = self._pick_card(row, parts, padding=(14, 8))
+            if stacked:
+                row.columnconfigure(0, weight=1)
+                box.grid(row=col, column=0, sticky="nsew", pady=(col * 8, 0))
+            else:
+                row.columnconfigure(col, weight=1, uniform="choice")
+                box.grid(row=0, column=col, sticky="nsew",
+                         padx=(col * 6, 6 - col * 6))
+            head = self._part(parts, ttk.Frame(box), "PickIn.TFrame")
+            head.pack(fill="x")
+            radio = self._part(parts, ttk.Radiobutton(
+                head, value=value, variable=var,
+                command=command or ""), "Pick.TRadiobutton")
+            radio.pack(side="right", anchor="n")
+            self._part(parts, ttk.Label(head, text=title, wraplength=wrap, justify="left"),
+                       "PickHead.TLabel").pack(side="left")
+            if line:
+                self._part(parts, ttk.Label(box, text=line, wraplength=wrap, justify="left"),
+                           "PickCap.TLabel").pack(anchor="w", pady=(2, 0))
+            self._clickable(box, parts, radio)
+            cards.append((value, box, parts, radio))
+
+        def paint(*_):
+            for value, box, parts, _radio in cards:
+                self._paint(box, parts, var.get() == value)
+
+        var.trace_add("write", paint)
+        paint()
+        return {value: (box, radio) for value, box, _parts, radio in cards}
+
+    def _segmented(self, parent, var, choices, command, style="CardSeg"):
+        """A segmented switch inside a card: [(label, value, image)]."""
+        seg = ttk.Frame(parent, style="CardSeg.TFrame", padding=2)
+        buttons = {}
+        for label, value, image in choices:
+            extra = {"image": image, "compound": "left"} if image else {}
+            b = ttk.Radiobutton(seg, text=label, value=value, variable=var,
+                                command=command, style="CardSeg.TRadiobutton", **extra)
+            b.pack(side="left")
+            b.bind("<Return>", lambda e, b=b: b.invoke())
+            buttons[value] = b
+        return seg, buttons
 
     def _setting_row(self, parent, title, desc=None, wrap=None):
         """A row with the setting's name (and a muted line under it) on
@@ -1030,12 +1119,14 @@ class _SettingsWindow(settings_speech.SpeechTab):
             sidebar = m["side"]
             nav_hover = pill._mix(sidebar, nav_chosen, 0.5)
 
-        # Cards on a canvas (2026-11-23): the page is `bg`, each section
-        # a `card` surface (the theme's field color) with a hairline edge;
-        # boxes inside a card (model cards, examples) are `inset`.
-        canvas, card = bg, field
+        # The Speech page's surfaces on every page (2026-12-26): soft fills
+        # and no outlines; `field` (inputs, tables, quiet buttons) is the
+        # fill of a button on a card.
+        surfaces = palette.speech_colors(pal, mode, winter.SPEECH[mode] if frosty else None)
+        canvas, card = bg, surfaces["card"]
+        field, ring = surfaces["soft"], surfaces["ring"]
         inset = pill._mix(field, raised, 0.45)
-        edge = pill._mix(card, border, 0.45)
+        edge = card
         fonts = _fonts(self.root)
         text_font, semi = fonts["text"], fonts["semi"]
 
@@ -1179,29 +1270,37 @@ class _SettingsWindow(settings_speech.SpeechTab):
             style, ring=pill._mix(border, fg, 0.35), ring_hover=fg, fill=field,
             accent=title if dark else accent, accent_fg=canvas if dark else accent_fg,
             faint=border)
-        # Flat tables: taller rows for 10pt text, headings without bevels.
+        # Tables, entries and dropdowns: a soft fill and no outline, except
+        # for the keyboard.
+        def outline(color):
+            return [("focus", color)]
+
         style.configure("Treeview", background=field, foreground=fg,
-                        fieldbackground=field, rowheight=26, bordercolor=border,
+                        fieldbackground=field, rowheight=27, bordercolor=field,
                         lightcolor=field, darkcolor=field)
-        style.configure("Treeview.Heading", background=raised, foreground=fg,
-                        lightcolor=raised, darkcolor=raised, bordercolor=border,
-                        padding=(8, 4), font=(semi, 10))
-        style.map("Treeview.Heading", background=[("active", hover)],
-                  lightcolor=[("active", hover)], darkcolor=[("active", hover)])
-        style.configure("TCombobox", lightcolor=field, darkcolor=field, padding=(6, 3),
-                        arrowcolor=fg)
-        style.configure("TEntry", lightcolor=field, darkcolor=field, padding=(6, 3))
+        style.configure("Treeview.Heading", background=field, foreground=muted,
+                        lightcolor=field, darkcolor=field, bordercolor=field,
+                        relief="flat", padding=(8, 4), font=(semi, 9))
+        style.map("Treeview.Heading", background=[("active", surfaces["quiet"])],
+                  lightcolor=[("active", surfaces["quiet"])],
+                  darkcolor=[("active", surfaces["quiet"])])
+        style.configure("TCombobox", lightcolor=field, darkcolor=field, bordercolor=field,
+                        padding=(8, 4), arrowcolor=fg)
+        style.configure("TEntry", lightcolor=field, darkcolor=field, bordercolor=field,
+                        padding=(8, 4), insertcolor=fg)
         style.map(
             "Treeview",
             background=[("selected", accent)],
             foreground=[("selected", accent_fg)],
+            bordercolor=outline(ring), lightcolor=outline(ring),
         )
         style.map(
             "TCombobox",
             fieldbackground=[("readonly", field), ("disabled", raised)],
             foreground=[("disabled", pill._mix(muted, raised, 0.35)), ("readonly", fg)],
-            background=[("active", hover), ("readonly", field)],
+            background=[("active", field), ("readonly", field)],
             arrowcolor=[("disabled", border)],
+            bordercolor=outline(ring), lightcolor=outline(ring),
         )
         # The dropdown list popup is a plain Tk Listbox, not a ttk widget --
         # styled via the option database, not style.configure. Left
@@ -1214,14 +1313,14 @@ class _SettingsWindow(settings_speech.SpeechTab):
             "TEntry",
             fieldbackground=[("disabled", raised), ("readonly", field)],
             foreground=[("disabled", border)],
-            bordercolor=[("focus", accent)],
+            bordercolor=outline(ring), lightcolor=outline(ring),
         )
         style.configure("TProgressbar", background=accent, troughcolor=field,
                         bordercolor=border, lightcolor=accent, darkcolor=accent)
-        self._apply_speech_styles(style, palette.speech_colors(
-            pal, mode, winter.SPEECH[mode] if frosty else None), fonts,
-            accent, accent_fg, accent_hover)
+        self._apply_speech_styles(style, surfaces, fonts, accent, accent_fg, accent_hover)
+        self._apply_page_styles(style, surfaces, fonts, accent, accent_fg)
         self._accent, self._accent_fg = accent, accent_fg
+        self._card, self._ring = card, ring
         # Text in the accent color was unreadable on dark backgrounds;
         # links and code samples use the heading color (checked by D38).
         self._link = title
@@ -1236,10 +1335,16 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.configure("Muted.TLabel", foreground=self._muted)
         # feedback_text is a raw tk.Text (not ttk), so it needs its colors
         # reapplied by hand on every theme switch, not just at creation.
-        style.configure("Vertical.TScrollbar", background=border, troughcolor=canvas,
-                        bordercolor=canvas, lightcolor=border, darkcolor=border,
-                        arrowcolor=muted)
-        style.map("Vertical.TScrollbar", background=[("active", hover)])
+        # A slim scrollbar in the page's colors: just the thumb, no arrows.
+        style.layout("Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {
+            "sticky": "ns", "children": [
+                ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        thumb = pill._mix(canvas, fg, 0.22)
+        style.configure("Vertical.TScrollbar", background=thumb, troughcolor=canvas,
+                        bordercolor=canvas, lightcolor=thumb, darkcolor=thumb,
+                        arrowsize=9, gripcount=0)
+        style.map("Vertical.TScrollbar", background=[("active", muted)],
+                  lightcolor=[("active", muted)], darkcolor=[("active", muted)])
         if hasattr(self, "_scroll_canvas"):
             self._scroll_canvas.configure(bg=bg)
         if self._view is not None:
@@ -1249,8 +1354,13 @@ class _SettingsWindow(settings_speech.SpeechTab):
             self.feedback_text.configure(
                 bg=field, fg=fg, insertbackground=fg,
                 selectbackground=accent, selectforeground=accent_fg,
-                highlightbackground=border, highlightcolor=title,
+                highlightbackground=field, highlightcolor=ring,
             )
+        if hasattr(self, "_anim_imgs"):
+            line = palette.get()["line"]
+            for name, img in self._anim_imgs.items():
+                img.paste(_anim_glyph(name, line))
+                self._anim_on[name].paste(_anim_glyph(name, accent_fg))
 
     def _apply_speech_styles(self, style, c, fonts, accent, accent_fg, accent_hover):
         """The Speech page (design: docs/mockups/speech_winter_window.html):
@@ -1361,76 +1471,107 @@ class _SettingsWindow(settings_speech.SpeechTab):
             else:
                 self._icons[kind] = ImageTk.PhotoImage(picture, master=self.root)
 
+    def _apply_page_styles(self, style, c, fonts, accent, accent_fg):
+        """What the other pages add to the Speech page's styles."""
+        semi = fonts["semi"]
+        fg, card, soft, ring = c["fg"], c["card"], c["soft"], c["ring"]
+        clear = (0, 0, 0, 0)
+        radio = [("Radiobutton.padding", {"sticky": "nswe", "children": [
+            ("Radiobutton.label", {"sticky": "nswe"})]})]
+
+        # A segmented switch and colour-scheme chips, both on a card.
+        _apply_round(style, "SumitCardSegBox.background", "CardSeg.TFrame",
+                     [(None, soft, None)], radius=10, children=[], outer=clear, edge_width=2)
+        style.configure("CardSeg.TFrame", background=card)
+        _apply_round(style, "SumitCardSeg.background", "CardSeg.TRadiobutton", [
+            ("selected focus", accent, fg), ("selected", accent, None),
+            ("focus", soft, ring), ("active", c["quiet"], None), (None, soft, None),
+        ], radius=8, children=radio, outer=clear, edge_width=2)
+        style.configure("CardSeg.TRadiobutton", background=soft, foreground=fg,
+                        font=(semi, 10), padding=(14, 3))
+        style.map("CardSeg.TRadiobutton", background=[],
+                  foreground=[("selected", accent_fg)])
+        _apply_round(style, "SumitChip.background", "Chip.TRadiobutton", [
+            ("selected focus", c["pick"], fg), ("selected", c["pick"], ring),
+            ("focus", soft, ring), ("active", c["quiet"], None), (None, soft, None),
+        ], radius=8, children=radio, outer=clear, edge_width=2)
+        style.configure("Chip.TRadiobutton", background=card, foreground=fg,
+                        padding=(10, 3))
+        style.map("Chip.TRadiobutton", background=[])
+
+        # "Uses internet", as on the Groq strip, on a card and on the page.
+        for name, under in (("CardNetTag.TLabel", card), ("PageNetTag.TLabel", c["page"])):
+            style.layout(name, style.layout("NetTag.TLabel"))
+            style.configure(name, background=under, foreground=c["netk"], font=(semi, 9),
+                            padding=(8, 1))
+        # The hotkey, large; and in its place while keys are awaited.
+        style.configure("Key.TLabel", background=card, foreground=fg,
+                        font=(fonts["display"], 18))
+        style.layout("KeyWait.TLabel", style.layout("Tag.TLabel"))
+        style.configure("KeyWait.TLabel", background=card, foreground=accent_fg,
+                        font=(semi, 13), padding=(12, 5))
+        style.configure("CardIcon.TLabel", background=card)
+
     # ---------------- pages ----------------
 
     def _page_general(self, f):
         self._tab_general(f)
         self._tab_history(f)
-        self._build_feedback_section(self._section(f, "Send feedback"))
+        self._build_feedback_strip(f)
 
     def _tab_general(self, f):
         self.var_autostart = tk.BooleanVar(value=config.START_WITH_WINDOWS)
         self.var_theme = tk.StringVar(value=config.THEME)
-        # Wide rather than tall (2026-11-23, user request: 1366x768
-        # screens): Startup beside Appearance, Cloud beside Local, so the
-        # own-key block opens into the space next to the model cards
-        # instead of making the page taller.
-        top = ttk.Frame(f, style="Canvas.TFrame")
-        top.pack(fill="x")
-        top.columnconfigure(1, weight=1)
-        start_col = ttk.Frame(top, style="Canvas.TFrame")
-        start_col.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
-        look_col = ttk.Frame(top, style="Canvas.TFrame")
-        look_col.grid(row=0, column=1, sticky="nsew")
-        start = self._section(start_col, "Startup", first=True, grow=True)
+        start = self._section(f, None, first=True)
         row = self._setting_row(start, "Start with Windows",
-                                f"Open {APP_NAME} when you sign in to Windows.", wrap=190)
+                                f"Open {APP_NAME} when you sign in to Windows.")
         ttk.Checkbutton(row, variable=self.var_autostart,
-                        style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e",
-                                                          padx=(24, 0))
+                        style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
 
-        self._wide_columns.append((look_col, 10))
-        look = self._section(look_col, "Appearance", first=True, grow=True)
-        # One grid, so the choices line up under each other in all three
-        # rows (user, 2026-12-25: right-aligned rows of different widths
-        # "look pretty odd").
-        grid = ttk.Frame(look)
-        grid.pack(fill="x")
-        grid.columnconfigure(0, weight=1)
-        for column in range(1, 5):
-            grid.columnconfigure(column, weight=2, uniform="choices")
+        look = self._section(f, None)
+        look.columnconfigure(1, weight=1)
 
-        def add_row(row, title, choices, variable, command):
-            ttk.Label(grid, text=title).grid(row=row, column=0, sticky="w", pady=5, padx=(0, 14))
-            for column, (label, value, image) in enumerate(choices, 1):
-                extra = {"image": image, "compound": "left"} if image else {}
-                last = column == len(choices)
-                ttk.Radiobutton(
-                    grid, text=label, variable=variable, value=value, command=command, **extra,
-                ).grid(row=row, column=column, columnspan=5 - column if last else 1, sticky="w")
+        def add_row(row, title):
+            ttk.Label(look, text=title).grid(row=row, column=0, sticky="w",
+                                             pady=1, padx=(0, 24))
+            cell = ttk.Frame(look)
+            cell.grid(row=row, column=1, sticky="w", pady=1)
+            return cell
 
-        add_row(0, "Theme", [("Light", "light", None), ("Dark", "dark", None),
-                             ("Same as Windows", "system", None)],
-                self.var_theme, self._theme_changed)
+        seg, _ = self._segmented(
+            add_row(0, "Theme"), self.var_theme,
+            [("Light", "light", None), ("Dark", "dark", None),
+             ("Same as Windows", "system", None)], self._theme_changed)
+        seg.pack()
         # Color schemes (2026-10-26: the user chose to let people pick),
         # each shown with a swatch of its accent and pill colors.
         self.var_scheme = tk.StringVar(value=config.COLOR_SCHEME)
         self._swatches = {name: ImageTk.PhotoImage(_swatch(pal))
                           for name, pal in palette.PALETTES.items()}
-        add_row(1, "Color scheme", [(pal["label"], name, self._swatches[name])
-                                    for name, pal in palette.PALETTES.items()],
-                self.var_scheme, self._theme_changed)
+        chips = add_row(1, "Color scheme")
+        for name, pal in palette.PALETTES.items():
+            chip = ttk.Radiobutton(
+                chips, text=pal["label"], value=name, variable=self.var_scheme,
+                image=self._swatches[name], compound="left", style="Chip.TRadiobutton",
+                command=self._theme_changed)
+            chip.pack(side="left", padx=(0, 8))
+            chip.bind("<Return>", lambda e, b=chip: b.invoke())
         # Listening animation (2026-11-23, user request): each choice with a
         # small drawing of it in the scheme's line color; picking one plays
         # it at the bottom of the screen for a few seconds.
         self.var_listen = tk.StringVar(
             value=config.LISTEN_STYLE if config.LISTEN_STYLE in pill.STYLES else "line")
-        self._anim_imgs = {style: ImageTk.PhotoImage(_anim_glyph(style, palette.get()["line"]))
-                           for style in ("line", "bars", "pulse")}
-        add_row(2, "Listening animation",
-                [(label, style, self._anim_imgs[style])
-                 for style, label in (("line", "Line"), ("bars", "Bars"), ("pulse", "Pulse"))],
-                self.var_listen, self._listen_style_changed)
+        styles = ("line", "bars", "pulse")
+        self._anim_imgs = {s: ImageTk.PhotoImage(_anim_glyph(s, palette.get()["line"]))
+                           for s in styles}
+        self._anim_on = {s: ImageTk.PhotoImage(_anim_glyph(s, self._accent_fg))
+                         for s in styles}
+        seg, _ = self._segmented(
+            add_row(2, "Listening animation"), self.var_listen,
+            [(label, s, (self._anim_imgs[s], "selected", self._anim_on[s]))
+             for s, label in (("line", "Line"), ("bars", "Bars"), ("pulse", "Pulse"))],
+            self._listen_style_changed)
+        seg.pack()
 
     def _listen_style_changed(self):
         """Applies at once (like the color scheme) and plays a preview;
@@ -1441,8 +1582,6 @@ class _SettingsWindow(settings_speech.SpeechTab):
     def _theme_changed(self):
         config.THEME = self.var_theme.get()
         config.COLOR_SCHEME = self.var_scheme.get()
-        for style, img in getattr(self, "_anim_imgs", {}).items():
-            img.paste(_anim_glyph(style, palette.get()["line"]))
         # A cross-fade (2026-11-23, user: the switch "looks very jagged"):
         # a picture of the window as it was covers it while every control
         # restyles underneath, then fades out. Without a picture (it
@@ -1488,55 +1627,57 @@ class _SettingsWindow(settings_speech.SpeechTab):
             pass
 
     def _tab_dictionary(self, f):
-        words = self._section(f, "Your Auto Text", first=True)
-        ttk.Label(
-            words, wraplength=560, style="Muted.TLabel",
-            text=f"When you say the word on the left, “{APP_NAME}” "
-                 "types the text on the right.",
-        ).pack(anchor="w")
-
+        words = self._section(f, None, first=True)
         self.dict_tree = ttk.Treeview(
-            words, columns=("spoken", "typed"), show="headings", height=7
+            words, columns=("spoken", "typed"), show="headings", height=6
         )
-        self.dict_tree.heading("spoken", text="Spoken")
-        self.dict_tree.heading("typed", text="Typed")
+        self.dict_tree.heading("spoken", text="You say", anchor="w")
+        self.dict_tree.heading("typed", text="Talkative types", anchor="w")
         self.dict_tree.column("spoken", width=180)
         self.dict_tree.column("typed", width=360)
-        self.dict_tree.pack(fill="both", expand=True, pady=8)
+        self.dict_tree.pack(fill="both", expand=True)
         for spoken, typed in config.DICTIONARY.items():
             self.dict_tree.insert("", "end", values=(spoken, typed))
 
         row = ttk.Frame(words)
-        row.pack(fill="x")
+        row.pack(fill="x", pady=(8, 0))
+        row.columnconfigure(0, weight=1)
+        row.columnconfigure(1, weight=2)
+        ttk.Label(row, text="You say", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(row, text="Talkative types", style="Muted.TLabel").grid(
+            row=0, column=1, sticky="w")
         self.dict_spoken = ttk.Entry(row, width=18)
-        self.dict_spoken.pack(side="left")
-        ttk.Label(row, text=" → ").pack(side="left")
+        self.dict_spoken.grid(row=1, column=0, sticky="ew", padx=(0, 8))
         self.dict_typed = ttk.Entry(row, width=32)
-        self.dict_typed.pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="Add", command=self._dict_add).pack(side="left", padx=8)
-        ttk.Button(row, text="Remove selected", command=self._dict_remove).pack(side="left")
+        self.dict_typed.grid(row=1, column=1, sticky="ew", padx=(0, 8))
+        ttk.Button(row, text="Add", style="Soft.TButton",
+                   command=self._dict_add).grid(row=1, column=2, padx=(0, 8))
+        ttk.Button(row, text="Remove selected", style="Soft.TButton",
+                   command=self._dict_remove).grid(row=1, column=3)
 
         # Pairs fix_learning.py noticed the user correcting. Add puts one in
         # the table above (saved with Save, like a typed entry).
-        box = self._section(f, "Suggested from your corrections")
+        box = self._section(f, None)
         self.fix_empty = ttk.Label(
-            box, style="Muted.TLabel", wraplength=560,
-            text="None yet. When you correct a name or term Talkative typed, "
-                 "it's suggested here.",
+            box, style="Muted.TLabel", wraplength=640,
+            text="No suggestions yet. When you correct a name or term Talkative "
+                 "typed, it's suggested here.",
         )
+        self.fix_head = ttk.Label(box, text="Suggested from your corrections",
+                                  style="Section.TLabel")
         self.fix_tree = ttk.Treeview(
-            box, columns=("heard", "typed", "times"), show="headings", height=3
+            box, columns=("heard", "typed", "times"), show="headings", height=2
         )
-        self.fix_tree.heading("heard", text="Typed as")
-        self.fix_tree.heading("typed", text="You corrected it to")
+        self.fix_tree.heading("heard", text="Typed as", anchor="w")
+        self.fix_tree.heading("typed", text="You corrected it to", anchor="w")
         self.fix_tree.heading("times", text="Times")
         self.fix_tree.column("heard", width=190)
         self.fix_tree.column("typed", width=270)
         self.fix_tree.column("times", width=60, anchor="center")
         self.fix_buttons = ttk.Frame(box)
-        ttk.Button(self.fix_buttons, text="Add to Auto Text",
+        ttk.Button(self.fix_buttons, text="Add to Auto Text", style="Soft.TButton",
                    command=self._fix_add).pack(side="left")
-        ttk.Button(self.fix_buttons, text="Dismiss",
+        ttk.Button(self.fix_buttons, text="Dismiss", style="Soft.TButton",
                    command=self._fix_dismiss).pack(side="left", padx=8)
         self._fix_render()
 
@@ -1560,9 +1701,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
             self.fix_tree.insert("", "end", values=(s["heard"], s["typed"], s.get("count", 1)))
         if items:
             self.fix_empty.pack_forget()
+            self.fix_head.pack(anchor="w", pady=(0, 4))
             self.fix_tree.pack(fill="x")
             self.fix_buttons.pack(anchor="w", pady=(6, 0))
         else:
+            self.fix_head.pack_forget()
             self.fix_tree.pack_forget()
             self.fix_buttons.pack_forget()
             self.fix_empty.pack(anchor="w")
@@ -1593,22 +1736,29 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # Was the "Dictation" page until 2026-11-23: its Dictation style
         # choice (Cleaned up / As spoken) was removed from Settings at the
         # user's request; a saved cleanup_mode still applies.
-        history_box = self._section(f, "History")
+        box = self._section(f, None)
+        box.columnconfigure(0, weight=1)
+        text = ttk.Frame(box)
+        text.grid(row=0, column=0, sticky="w")
         self.var_history = tk.BooleanVar(value=config.ENABLE_HISTORY)
-        row = self._setting_row(history_box, "Keep a history of what I've dictated",
-                                "Saved only on this device. Nothing is sent anywhere.")
-        ttk.Checkbutton(row, variable=self.var_history,
-                        style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
-        buttons = ttk.Frame(history_box)
-        buttons.pack(anchor="w", pady=(8, 0))
-        ttk.Button(
-            buttons, text="View history…", command=self._open_history_viewer,
-        ).pack(side="left")
+        ttk.Label(text, text="Keep a history of what I've dictated",
+                  style="Section.TLabel").pack(anchor="w")
+        line = ttk.Frame(text)
+        line.pack(anchor="w")
+        ttk.Label(line, text="Saved only on this device. Nothing is sent anywhere.",
+                  style="Muted.TLabel").pack(side="left")
+        self.history_status = ttk.Label(line, text="", style="Muted.TLabel")
+        self.history_status.pack(side="left", padx=(8, 0))
+        buttons = ttk.Frame(box)
+        buttons.grid(row=0, column=1, sticky="e")
+        ttk.Button(buttons, text="View history…", style="Soft.TButton",
+                   command=self._open_history_viewer).pack(side="left")
         self.history_delete_btn = ttk.Button(
-            buttons, text="Delete history", command=self._history_delete)
+            buttons, text="Delete history", style="Soft.TButton",
+            command=self._history_delete)
         self.history_delete_btn.pack(side="left", padx=(8, 0))
-        self.history_status = ttk.Label(history_box, text="", style="Muted.TLabel")
-        self.history_status.pack(anchor="w", pady=(6, 0))
+        ttk.Checkbutton(buttons, variable=self.var_history,
+                        style="Switch.TCheckbutton").pack(side="left", padx=(16, 0))
         self._history_refresh()
 
     def _history_refresh(self):
@@ -1638,6 +1788,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
 
     def _open_history_viewer(self):
         win = tk.Toplevel(self.root)
+        win.configure(bg=self._card)
         win.title("Dictation history")
         app_icon.set_window_icon(win)
         win.geometry("480x360")
@@ -1683,41 +1834,51 @@ class _SettingsWindow(settings_speech.SpeechTab):
         ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
 
     def _tab_hotkeys(self, f):
-        regular = self._section(f, "Dictation", first=True)
-        row = self._setting_row(regular, "Hotkey",
-                                "Click it, then hold the key(s) you want.")
-        self.hotkey_btn = ttk.Button(
-            row, text=_hotkey_display(config.HOTKEY), command=self._capture_hotkey
-        )
-        self.hotkey_btn.grid(row=0, column=1, sticky="e")
+        strip = self._section(f, None, first=True)
+        strip.columnconfigure(0, weight=1)
+        text = ttk.Frame(strip)
+        text.grid(row=0, column=0, sticky="w")
+        ttk.Label(text, text="Hotkey", style="Section.TLabel").pack(anchor="w")
+        self.hotkey_hint = ttk.Label(text, style="Muted.TLabel")
+        self.hotkey_hint.pack(anchor="w")
+        self.hotkey_label = ttk.Label(strip)
+        self.hotkey_label.grid(row=0, column=1, sticky="e", padx=16, ipady=2)
+        self.hotkey_btn = ttk.Button(strip, style="Soft.TButton",
+                                     command=self._capture_hotkey)
+        self.hotkey_btn.grid(row=0, column=2, sticky="e")
+        self._show_hotkey(_hotkey_display(config.HOTKEY))
 
         # Toggle is for long dictations where
         # holding a key the whole time gets tiring.
-        style_box = self._section(f, "How the hotkeys work")
         self.var_hotkey_mode = tk.StringVar(
             value="toggle" if config.HOTKEY_MODE == "toggle" else "hold"
         )
-        ttk.Radiobutton(
-            style_box, variable=self.var_hotkey_mode, value="hold",
-            text="Hold to talk: hold the key while speaking, release to insert",
-        ).pack(anchor="w", pady=2)
-        ttk.Radiobutton(
-            style_box, variable=self.var_hotkey_mode, value="toggle",
-            text="Tap to start, tap again to stop and insert",
-        ).pack(anchor="w", pady=2)
+        ttk.Frame(f, style="Canvas.TFrame", height=12).pack()
+        self._mode_cards = self._choice_cards(f, self.var_hotkey_mode, [
+            ("hold", "Hold to talk", "Hold the key while you speak, then let go."),
+            ("toggle", "Tap to talk",
+             "Tap to start, tap again to stop. Holding still works."),
+        ], wrap=270)
         ttk.Label(
-            style_box, wraplength=560, style="Muted.TLabel",
-            text="Holding still works in tap mode. Listening stops by itself "
-                 f"after {config.TOGGLE_MAX_SECONDS // 60} minutes. Press Esc "
+            f, wraplength=620, style="Note.TLabel", justify="left",
+            text="Listening stops by itself after "
+                 f"{config.TOGGLE_MAX_SECONDS // 60} minutes. Press Esc "
                  "to cancel a dictation without typing it.",
-        ).pack(anchor="w", pady=(6, 0))
+        ).pack(anchor="w", pady=(8, 0))
+
+    def _show_hotkey(self, text, waiting=False):
+        """The hotkey strip: the key, or (waiting) what is being pressed."""
+        self.hotkey_label.config(text=text, style="KeyWait.TLabel" if waiting else "Key.TLabel")
+        self.hotkey_btn.config(text="Listening…" if waiting else "Change")
+        self.hotkey_hint.config(
+            text="Hold the key(s) you want, then let go." if waiting
+            else "Click Change, then hold the key(s) you want.")
 
     def _capture_hotkey(self):
         if self._capturing:
             return
         self._capturing = True
-        btn = self.hotkey_btn
-        btn.config(text="Hold 1 or 2 keys…")
+        self._show_hotkey("Hold 1 or 2 keys…", waiting=True)
 
         pressed = []   # currently-held key names during this capture, max 2
         chosen = []    # the largest simultaneous combination seen so far
@@ -1725,7 +1886,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         def refresh():
             shown = " + ".join(_friendly_key_name(n) for n in pressed)
             text = shown if shown else "Hold 1 or 2 keys…"
-            self.root.after(0, lambda: btn.config(text=text))
+            self.root.after(0, lambda: self._show_hotkey(text, waiting=True))
 
         def on_press(key):
             name = getattr(key, "name", None) or getattr(key, "char", None)
@@ -1744,6 +1905,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 return
             self.pending_hotkey = list(chosen)
             self._capturing = False
+            picked = " + ".join(_friendly_key_name(n) for n in chosen)
+            self.root.after(0, lambda: self._show_hotkey(picked))
             return False  # stop this capture listener
 
         keyboard.Listener(on_press=on_press, on_release=on_release).start()
@@ -1754,7 +1917,22 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._refresh_devices()
 
     def _tab_audio(self, f):
-        mic = self._section(f, "Microphone", first=True)
+        cols = ttk.Frame(f, style="Canvas.TFrame")
+        cols.pack(fill="x")
+        cols.columnconfigure(0, weight=1, uniform="audio")
+        cols.columnconfigure(1, weight=1, uniform="audio")
+        left = ttk.Frame(cols, style="Canvas.TFrame")
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right = ttk.Frame(cols, style="Canvas.TFrame")
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        self._wide_columns.append((right, 12))
+
+        mic = self._section(left, None, first=True, grow=True)
+        head = ttk.Frame(mic)
+        head.pack(fill="x", pady=(0, 4))
+        ttk.Label(head, text="Microphone", style="Section.TLabel").pack(side="left")
+        ttk.Button(head, text="Test microphone", style="Soft.TButton",
+                   command=try_it_now.open_check).pack(side="right")
         # One entry per microphone (audio_devices.inputs, as in the tray
         # menu), not one per Windows audio system.
         self._audio_values = [None]
@@ -1767,36 +1945,38 @@ class _SettingsWindow(settings_speech.SpeechTab):
             self._audio_values.append(config.INPUT_DEVICE)
             names.append(mic_warmup.device_key(config.INPUT_DEVICE) or str(config.INPUT_DEVICE))
 
-        self.audio_combo = ttk.Combobox(mic, values=names, state="readonly", width=52)
+        self.audio_combo = ttk.Combobox(mic, values=names, state="readonly", width=24)
         self.audio_combo.current(self._audio_values.index(config.INPUT_DEVICE))
-        self.audio_combo.pack(anchor="w", pady=(2, 4))
-        self.mic_in_use = ttk.Label(mic, wraplength=560, text="")
-        self.mic_in_use.pack(anchor="w", pady=(0, 2))
+        self.audio_combo.pack(fill="x", pady=(0, 4))
+        self.mic_in_use = ttk.Label(mic, wraplength=350, justify="left", text="")
+        self.mic_in_use.pack(anchor="w")
         self._input_seen = config.INPUT_DEVICE
-        ttk.Button(mic, text="Test microphone", command=try_it_now.open_check).pack(
-            anchor="w", pady=(2, 6))
         ttk.Label(
-            mic, wraplength=560, style="Muted.TLabel",
+            mic, wraplength=350, style="Muted.TLabel", justify="left",
             text="If dictation hears nothing, the wrong microphone is "
                  "selected. Takes effect from the next dictation.",
-        ).pack(anchor="w")
+        ).pack(anchor="w", pady=(2, 0))
 
-        out = self._section(f, "Headphones")
+        out = self._section(right, None, first=True, grow=True)
+        head = ttk.Frame(out)
+        head.pack(fill="x", pady=(0, 4))
+        ttk.Label(head, text="Headphones", style="Section.TLabel").pack(side="left")
+        ttk.Frame(head, width=1, height=30).pack(side="right")  # level with Microphone
         self._output_devices = audio_devices.outputs()
         self.output_combo = ttk.Combobox(
             out, values=[n for _, n, _ in self._output_devices] or ["No playback devices found"],
-            state="readonly", width=52)
+            state="readonly", width=24)
         current = next((i for i, d in enumerate(self._output_devices) if d[2]), 0)
         self.output_combo.current(current)
         self._output_start = current
-        self.output_combo.pack(anchor="w", pady=(2, 4))
-        self.output_in_use = ttk.Label(out, wraplength=560, text="")
-        self.output_in_use.pack(anchor="w", pady=(0, 2))
+        self.output_combo.pack(fill="x", pady=(0, 4))
+        self.output_in_use = ttk.Label(out, wraplength=350, justify="left", text="")
+        self.output_in_use.pack(anchor="w")
         ttk.Label(
-            out, wraplength=560, style="Muted.TLabel",
+            out, wraplength=350, style="Muted.TLabel", justify="left",
             text="Talkative plays no sound. This switches the Windows "
                  "playback device for every app, like the tray menu.",
-        ).pack(anchor="w")
+        ).pack(anchor="w", pady=(2, 0))
 
     def _mic_status(self):
         """'In use now: <mic> -- starts instantly' (what the recorder uses:
@@ -1849,80 +2029,140 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.var_space = tk.BooleanVar(value=config.APPEND_SPACE)
         self.var_enter = tk.BooleanVar(value=config.PRESS_ENTER_AFTER)
 
-        box1 = self._section(f, "Typed text goes")
-        ttk.Radiobutton(box1, text="Type into the active application",
-                        variable=self.var_insert, value="type").pack(anchor="w", pady=2)
-        ttk.Radiobutton(box1, text="Copy to clipboard only",
-                        variable=self.var_insert, value="clipboard").pack(anchor="w", pady=2)
+        self._heading(f, "Where should the text go?", pady=(10, 6))
+        self._insert_cards = self._choice_cards(f, self.var_insert, [
+            ("type", "Type into the active application",
+             "The text appears where your cursor is."),
+            ("clipboard", "Copy to clipboard only", "You paste it yourself with Ctrl+V."),
+        ], wrap=270)
 
-        box2 = self._section(f, "After dictation")
-        for text, var in (("Add a space after the inserted text", self.var_space),
-                          ("Press Enter after inserting the text", self.var_enter)):
-            row = self._setting_row(box2, text)
+        box = self._section(f, None)
+        cols = ttk.Frame(box)
+        cols.pack(fill="x")
+        for col, (text, var) in enumerate((
+                ("Add a space after the inserted text", self.var_space),
+                ("Press Enter after inserting the text", self.var_enter))):
+            cols.columnconfigure(col, weight=1, uniform="after")
+            cell = ttk.Frame(cols)
+            cell.grid(row=0, column=col, sticky="ew", padx=(col * 20, 20 - col * 20))
+            row = self._setting_row(cell, text)
             ttk.Checkbutton(row, variable=var,
                             style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
         ttk.Label(
-            box2, wraplength=560, style="Muted.TLabel",
+            box, wraplength=640, style="Muted.TLabel", justify="left",
             text="Undo: press Ctrl+Z in the target application. Each "
                  "dictation is inserted as a single edit.",
-        ).pack(anchor="w", pady=(10, 0))
+        ).pack(anchor="w", pady=(2, 0))
 
     def _tab_about(self, f):
         self._star_card(f)
         # Two columns under the star card (2026-11-23, user request, like
         # General): Version and Privacy left, the two sending choices right.
         cols = ttk.Frame(f, style="Canvas.TFrame")
-        cols.pack(fill="x", pady=(10, 0))
+        cols.pack(fill="x", pady=(12, 0))
         cols.columnconfigure(0, weight=1, uniform="about")
         cols.columnconfigure(1, weight=1, uniform="about")
         left = ttk.Frame(cols, style="Canvas.TFrame")
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        left.grid(row=0, column=0, sticky="new", padx=(0, 6))
         right = ttk.Frame(cols, style="Canvas.TFrame")
-        right.grid(row=0, column=1, sticky="nsew")
-        self._wide_columns.append((right, 10))
-        ver = self._section(left, "Version", first=True)
+        right.grid(row=0, column=1, sticky="new", padx=(6, 0))
+        self._wide_columns.append((right, 12))
+        ver = self._section(left, None, first=True)
         row = ttk.Frame(ver)
         row.pack(fill="x")
         row.columnconfigure(0, weight=1)
         text = ttk.Frame(row)
         text.grid(row=0, column=0, sticky="w")
-        ttk.Label(text, text=f"{APP_NAME} {__version__}").pack(anchor="w")
+        ttk.Label(text, text=f"{APP_NAME} {__version__}",
+                  style="Section.TLabel").pack(anchor="w")
         self.check_updates_label = ttk.Label(
-            text, style="Muted.TLabel", wraplength=380,
+            text, style="Muted.TLabel", wraplength=210, justify="left",
             text=("Updates come from the Microsoft Store."
                   if packaging.is_store_build() else ""),
         )
         self.check_updates_label.pack(anchor="w")
         self.check_updates_btn = ttk.Button(
-            row, text="Check for updates", command=self._check_updates
+            row, text="Check for updates", style="Soft.TButton", command=self._check_updates
         )
         self.check_updates_btn.grid(row=0, column=1, sticky="e")
         # Shown by the Speech page's poll while a model update can be undone.
-        self.undo_btn = ttk.Button(ver, text="Undo last update", command=self._undo_update)
+        self.undo_btn = ttk.Button(ver, text="Undo last update", style="Soft.TButton",
+                                   command=self._undo_update)
 
-        box = self._section(left, "Privacy")
+        box = self._section(left, None)
+        head = ttk.Frame(box)
+        head.pack(anchor="w", pady=(0, 2))
+        ttk.Label(head, image=self._icons["lock"], style="CardIcon.TLabel").pack(
+            side="left", padx=(0, 8))
+        ttk.Label(head, text="Privacy", style="Section.TLabel").pack(side="left")
         # Short on purpose (2026-10-27, user request); the details --
         # history, feedback, diagnostics -- are in PRIVACY.md.
         ttk.Label(
-            box, wraplength=_ABOUT_WRAP,
+            box, wraplength=_ABOUT_WRAP, justify="left",
             text="Speech is turned into text on this PC. Your audio and what "
                  "you dictate are not sent anywhere unless you use your "
                  "own Groq key (Speech page) or turn on "
-                 "diagnostic data below.",
+                 "diagnostic data.",
         ).pack(anchor="w")
         link = ttk.Label(box, text="Read the privacy policy", cursor="hand2",
                          foreground=self._link, takefocus=True)
-        link.pack(anchor="w", pady=(4, 0))
+        link.pack(anchor="w", pady=(2, 0))
         open_policy = lambda e=None: webbrowser.open(config.PRIVACY_URL)  # noqa: E731
         for seq in ("<Button-1>", "<Return>", "<space>"):
             link.bind(seq, open_policy)
 
+        self._heading(right, "Diagnostic data", online=True, pady=(0, 6))
+        self.var_diagnostics = tk.BooleanVar(value=config.SEND_DIAGNOSTICS)
+        self._diag_cards = self._choice_cards(right, self.var_diagnostics, [
+            (True, "Send diagnostic data to help fix problems", None),
+            (False, "Don't send diagnostic data", None),
+        ], wrap=320, stacked=True)
+        # The question is asked only when "Send" is picked.
+        self._diag_cards[True][1].config(command=self._diagnostics_changed)
+        ttk.Label(
+            right, wraplength=_ABOUT_WRAP, style="Note.TLabel", justify="left",
+            text="Diagnostic data is what you said, what was typed, and the "
+                 "recording of each dictation. It goes to Sumit only, is "
+                 "kept for 30 days, then deleted. Your diagnostic ID: "
+                 + feedback.install_id()[:8],
+        ).pack(anchor="w", pady=(6, 0))
+
+        # Anonymous usage count (usage_ping.py): asked in the setup window,
+        # off unless ticked; no identifier is sent.
+        count = self._section(right, None)
+        row = ttk.Frame(count)
+        row.pack(fill="x")
+        row.columnconfigure(0, weight=1)
+        head = ttk.Frame(row)
+        head.grid(row=0, column=0, sticky="w")
+        ttk.Label(head, text="Send the anonymous usage count",
+                  style="Section.TLabel").pack(side="left")
+        ttk.Label(head, text="Uses internet", style="CardNetTag.TLabel").pack(
+            side="left", padx=(8, 0))
+        self.var_usage = tk.BooleanVar(value=config.USAGE_COUNT)
+        ttk.Checkbutton(row, variable=self.var_usage,
+                        style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
+        ttk.Label(
+            count, wraplength=_ABOUT_WRAP, style="Muted.TLabel", justify="left",
+            text="Once a day: the version, how it was installed, and roughly how "
+                 "many dictations. No ID and nothing you dictate.",
+        ).pack(anchor="w", pady=(2, 0))
+
         # Credits for the bundled engines and downloaded models (CC BY 4.0
         # asks for attribution, the licence and the change made; added with
         # the Best voice model, 2026-11-29).
-        box = self._section(left, "Credits")
+        box = self._section(f, None)
+        head = ttk.Frame(box)
+        head.pack(fill="x")
+        ttk.Label(head, text="Credits", style="Section.TLabel").pack(side="left")
+        link = ttk.Label(head, text="Licences", cursor="hand2",
+                         foreground=self._link, takefocus=True)
+        link.pack(side="right")
+        open_credits = lambda e=None: webbrowser.open(config.CREDITS_URL)  # noqa: E731
+        for seq in ("<Button-1>", "<Return>", "<space>"):
+            link.bind(seq, open_credits)
         ttk.Label(
-            box, wraplength=_ABOUT_WRAP, style="Muted.TLabel",
+            box, wraplength=760, style="Muted.TLabel", justify="left",
             text="English: Canary 180M Flash and Parakeet TDT 0.6B v3 by NVIDIA "
                  "(CC BY 4.0), converted to int8 by the sherpa-onnx project.\n"
                  "Hindi: SraVaani 1.0 by SPIRE Lab and ARTPARK, IISc (MIT), and "
@@ -1930,48 +2170,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
                  "to 8 bit.\n"
                  'Optimize Narration: "S1-mini" by "Superwhisper".',
         ).pack(anchor="w")
-        link = ttk.Label(box, text="Licences", cursor="hand2",
-                         foreground=self._link, takefocus=True)
-        link.pack(anchor="w", pady=(4, 0))
-        open_credits = lambda e=None: webbrowser.open(config.CREDITS_URL)  # noqa: E731
-        for seq in ("<Button-1>", "<Return>", "<space>"):
-            link.bind(seq, open_credits)
-
-        diag = self._section(right, "Diagnostic data", first=True)
-        self.var_diagnostics = tk.BooleanVar(value=config.SEND_DIAGNOSTICS)
-        ttk.Radiobutton(
-            diag, text="Send diagnostic data to help fix problems",
-            variable=self.var_diagnostics, value=True,
-            command=self._diagnostics_changed,
-        ).pack(anchor="w", pady=2)
-        ttk.Radiobutton(
-            diag, text="Don't send diagnostic data",
-            variable=self.var_diagnostics, value=False,
-        ).pack(anchor="w", pady=2)
-        ttk.Label(
-            diag, wraplength=_ABOUT_WRAP, style="Muted.TLabel",
-            text="Diagnostic data is what you said, what was typed, and the "
-                 "recording of each dictation. It goes to Sumit only, is "
-                 "kept for 30 days, then deleted. Your diagnostic ID: "
-                 + feedback.install_id()[:8],
-        ).pack(anchor="w", pady=(4, 0))
-
-        # Anonymous usage count (usage_ping.py): asked in the setup window,
-        # off unless ticked; no identifier is sent.
-        count = self._section(right, "Anonymous usage count")
-        self.var_usage = tk.BooleanVar(value=config.USAGE_COUNT)
-        row = self._setting_row(
-            count, "Send the anonymous usage count",
-            "Once a day: the version, how it was installed, and roughly how "
-            "many dictations. No ID and nothing you dictate.", wrap=_ABOUT_WRAP - 60)
-        ttk.Checkbutton(row, variable=self.var_usage,
-                        style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
 
     def _star_card(self, f):
         """A quiet request for a GitHub star (user's request, 2026-11-23):
         one card here, never a popup or a reminder."""
-        card = ttk.Frame(f, style="Section.TFrame", padding=(20, 16))
-        card.pack(fill="x")
+        card = self._section(f, None, first=True)
         card.columnconfigure(0, weight=1)
         text = ttk.Frame(card)
         text.grid(row=0, column=0, sticky="w")
@@ -1979,21 +2182,22 @@ class _SettingsWindow(settings_speech.SpeechTab):
         ttk.Label(text, text=f"Enjoying {APP_NAME}?",
                   style="Section.TLabel").pack(anchor="w")
         ttk.Label(
-            text, wraplength=480, style="Muted.TLabel",
+            text, wraplength=620, style="Muted.TLabel", justify="left",
             text=f"If {APP_NAME} saves you some typing, I'd be grateful for a "
                  "star on GitHub. It helps more people find it, and more "
                  "people means more of the features you ask for.",
-        ).pack(anchor="w", pady=(2, 0))
-        ttk.Label(text, text="Thanks, Sumit", style="Muted.TLabel").pack(
-            anchor="w", pady=(4, 0))
+        ).pack(anchor="w")
+        sign = ttk.Frame(text)
+        sign.pack(anchor="w")
+        ttk.Label(sign, text="Thanks, Sumit", style="Muted.TLabel").pack(side="left")
         open_repo = lambda e=None: webbrowser.open(config.REPO_URL)  # noqa: E731
-        repo = ttk.Label(text, text=config.REPO_URL.replace("https://", ""),
+        repo = ttk.Label(sign, text=config.REPO_URL.replace("https://", ""),
                          foreground=self._link, cursor="hand2",
                          takefocus=True)
-        repo.pack(anchor="w", pady=(4, 0))
+        repo.pack(side="left", padx=(16, 0))
         for seq in ("<Button-1>", "<Return>", "<space>"):
             repo.bind(seq, open_repo)
-        ttk.Button(card, text="★  Star on GitHub", style="Accent.TButton",
+        ttk.Button(card, text="★  Star on GitHub", style="Get.TButton",
                    command=open_repo).grid(row=0, column=1, sticky="e", padx=(12, 0))
 
     def _check_updates(self):
@@ -2034,32 +2238,65 @@ class _SettingsWindow(settings_speech.SpeechTab):
         if not ok:
             self.var_diagnostics.set(False)
 
-    def _build_feedback_section(self, f):
-        box = f
+    def _build_feedback_strip(self, f):
+        """Feedback as a strip; its button opens the box in place. Open from
+        the start when there is a reply to read."""
+        strip = self._section(f, None)
+        head = ttk.Frame(strip)
+        head.pack(fill="x")
+        head.columnconfigure(0, weight=1)
+        text = ttk.Frame(head)
+        text.grid(row=0, column=0, sticky="w")
+        self._card_head(text, "Send feedback", online=True)
         ttk.Label(
-            box, wraplength=500, style="Muted.TLabel",
+            text, style="Muted.TLabel",
             text="Send a message straight to Sumit. A reply, if there is "
                  "one, will show up here.",
         ).pack(anchor="w")
+        self.feedback_open_btn = ttk.Button(head, style="Soft.TButton",
+                                            command=self._toggle_feedback)
+        self.feedback_open_btn.grid(row=0, column=1, sticky="e")
+        self.feedback_box = ttk.Frame(strip)
+        self._build_feedback_section(self.feedback_box)
+        self._show_feedback(bool(config.FEEDBACK_LAST_REPLY))
+
+    def _show_feedback(self, show):
+        if show:
+            self.feedback_box.pack(fill="x")
+        else:
+            self.feedback_box.pack_forget()
+        self.feedback_open_btn.config(text="Hide" if show else "Write a message")
+
+    def _toggle_feedback(self):
+        show = not self.feedback_box.winfo_manager()
+        self._show_feedback(show)
+        if show:
+            self.root.update_idletasks()
+            self._fit_scroll()
+            self._scroll_canvas.yview_moveto(1.0)
+            self.feedback_text.focus_set()
+
+    def _build_feedback_section(self, box):
         self.feedback_text = tk.Text(
-            box, height=8, wrap="word", font=("Segoe UI", 10),
+            box, height=5, wrap="word", font=("Segoe UI", 10),
             bg=self._field, fg=self._fg, insertbackground=self._fg,
             selectbackground=self._accent, selectforeground=self._accent_fg,
             relief="flat", borderwidth=0, padx=8, pady=6,
-            highlightthickness=1, highlightbackground=self._border,
-            highlightcolor=self._link,
+            highlightthickness=1, highlightbackground=self._field,
+            highlightcolor=self._ring,
         )
         self.feedback_text.pack(fill="x", pady=(8, 8))
         row = ttk.Frame(box)
         row.pack(anchor="w")
         self.feedback_send_btn = ttk.Button(
-            row, text="Send", command=self._send_feedback
+            row, text="Send", style="Get.TButton", command=self._send_feedback
         )
         self.feedback_send_btn.pack(side="left")
         # A screenshot can go with the message (2026-10-26, user request).
         self.feedback_image = None
         self.feedback_attach_btn = ttk.Button(
-            row, text="Attach image…", command=self._attach_feedback_image
+            row, text="Attach image…", style="Soft.TButton",
+            command=self._attach_feedback_image
         )
         self.feedback_attach_btn.pack(side="left", padx=(8, 0))
         self.feedback_status = ttk.Label(row, text="", style="Muted.TLabel")
@@ -2070,7 +2307,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         )
         self.feedback_image_label.pack(side="left")
         ttk.Button(
-            self.feedback_image_row, text="Remove",
+            self.feedback_image_row, text="Remove", style="Soft.TButton",
             command=lambda: self._set_feedback_image(None),
         ).pack(side="left", padx=8)
 
@@ -2163,7 +2400,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
             # Keep the current key; everything else still saves.
             messagebox.showwarning(APP_NAME, problem, parent=self.root)
             self.pending_hotkey = None
-            self.hotkey_btn.config(text=_hotkey_display(config.HOTKEY))
+            self._show_hotkey(_hotkey_display(config.HOTKEY))
         if self.pending_hotkey:
             values["hotkey"] = self.pending_hotkey
         try:
