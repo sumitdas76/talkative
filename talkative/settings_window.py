@@ -1732,9 +1732,12 @@ class _SettingsWindow(settings_speech.SpeechTab):
         box = self._section(left, "Credits")
         ttk.Label(
             box, wraplength=_ABOUT_WRAP, style="Muted.TLabel",
-            text="Voice model: NVIDIA Canary 180M Flash (CC BY 4.0), "
-                 "converted to int8 by the sherpa-onnx project and run with "
-                 "sherpa-onnx (Apache 2.0).",
+            text="English: Canary 180M Flash and Parakeet TDT 0.6B v3 by NVIDIA "
+                 "(CC BY 4.0), converted to int8 by the sherpa-onnx project.\n"
+                 "Hindi: SraVaani 1.0 by SPIRE Lab and ARTPARK, IISc (MIT), and "
+                 "Maya Transcribe by Maya Research (Apache 2.0), both converted "
+                 "to 8 bit.\n"
+                 'Optimize Narration: "S1-mini" by "Superwhisper".',
         ).pack(anchor="w")
         link = ttk.Label(box, text="Licences", cursor="hand2",
                          foreground=self._link, takefocus=True)

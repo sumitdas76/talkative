@@ -30,20 +30,27 @@ from talkative.app import TalkativeApp
 
 
 def transcribe_file(audio_path, out_path):
-    """Release QA (D54): `Talkative.exe --transcribe-file <audio> <out.txt>`
+    """Release QA (D54): `Talkative.exe --transcribe-file <16 kHz mono WAV> <out.txt>`
     loads the chosen Local voice model and writes what it hears, so a
     missing DLL in the frozen EXE (sherpa-onnx, CTranslate2) shows up as a
     failure instead of only when someone dictates. No window, no hotkey,
     no network beyond what loading a downloaded model needs (none)."""
-    from faster_whisper import decode_audio
+    import wave
+
+    import numpy as np
 
     from talkative import config, model_manager, settings
     from talkative.transcriber import make
 
     applied = settings.load_into_config()
-    config.MODEL_SIZE = model_manager.choose_voice_model(applied, config.MODEL_SIZE)
+    config.MODEL_SIZE = model_manager.choose_voice_model(
+        applied, config.MODEL_SIZE, service=config.SPEECH_SERVICE)
     try:
-        text = make(config.MODEL_SIZE).transcribe(decode_audio(audio_path, sampling_rate=16000))
+        with wave.open(audio_path, "rb") as w:
+            if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (16000, 1, 2):
+                raise ValueError("not a 16 kHz mono 16-bit WAV")
+            audio = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+        text = make(config.MODEL_SIZE).transcribe(audio)
         result, code = f"{config.MODEL_SIZE}\n{text}\n", 0
     except Exception as exc:
         result, code = f"{config.MODEL_SIZE}\nERROR {type(exc).__name__}: {exc}\n", 1

@@ -34,8 +34,10 @@ $layout = @(if ($OneDir) {
 & $Python -m PyInstaller --noconfirm @layout --windowed `
     --name Talkative --icon "${root}assets\icon.ico" `
     --version-file "${root}build\version_info.txt" `
-    --collect-all ctranslate2 --collect-all faster_whisper --collect-all av `
+    --collect-all ctranslate2 --collect-all faster_whisper --exclude-module av `
     --collect-all tokenizers --collect-all uiautomation --collect-all sherpa_onnx `
+    --additional-hooks-dir "${root}scripts\hooks" `
     --add-data "${root}talkative\data\hindi;talkative/data/hindi" `
+    --add-data "${root}THIRD-PARTY-NOTICES.txt;." `
     --hidden-import win32timezone main.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (exit $LASTEXITCODE)" }

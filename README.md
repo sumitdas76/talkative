@@ -20,7 +20,8 @@ way.
 ## Privacy
 
 Talkative turns speech into text on your PC. Your audio and what you
-dictate never leave it, unless you choose to send diagnostic data. After
+dictate never leave it, unless you add your own Groq key for online
+English dictation or choose to send diagnostic data. After
 the one-time voice model download it works with no internet connection.
 
 Dictation history, if you turn it on in Settings > General, is stored only
@@ -52,12 +53,12 @@ click **More info → Run anyway**. No administrator rights are needed.
 - A microphone
 - Disk and memory for a voice model, downloaded once when you first start
   Talkative (a few minutes on a normal connection):
-  - **Best** (the default on PCs with 8 GB of memory or more): 0.7 GB of
-    disk, up to 1.9 GB of memory. About half Fast's mistakes, text in
-    under a second.
-  - **Fast**: 0.5 GB of disk, about 0.6 GB of memory. English only.
-  - Optional grammar polish (Optimize Narration): 1.5 GB of disk and
-    1.7 GB of memory more.
+  - **English:** 0.2 GB of disk and about 0.9 GB of memory. The larger
+    **Best** model needs 0.7 GB of disk and about 1.6 GB of memory.
+  - **Hindi, Fast:** 0.7 GB of disk and about 1 GB of memory.
+  - **Hindi, Accurate** (optional): 0.9 GB of disk and about 1.4 GB of
+    memory.
+  - Optional grammar polish (Optimize Narration) is a separate download.
 
 ## Updates
 
@@ -70,18 +71,31 @@ in Settings → Speech.
 Talkative is MIT-licensed (see [LICENSE](LICENSE)). It downloads
 or bundles these, each under its own licence:
 
+- **English voice model:** [NVIDIA Canary 180M Flash](https://huggingface.co/nvidia/canary-180m-flash),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the int8 ONNX
+  conversion made by the [sherpa-onnx project](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8).
 - **Best voice model:** [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
-  licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  Talkative downloads the int8 (quantised) ONNX conversion made by the
-  sherpa-onnx project ([csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8)),
-  pinned to one version and checked against its SHA-256 hashes.
-- **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** (Apache 2.0),
-  which runs the Best model, with ONNX Runtime (MIT) inside it.
-- **Fast voice model:** OpenAI Whisper small.en (MIT), via
-  [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and
-  CTranslate2 (MIT).
-- **Optimize Narration:** Qwen2.5-1.5B-Instruct (Apache 2.0) on
-  CTranslate2.
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the int8 ONNX
+  conversion made by the [sherpa-onnx project](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
+- **Hindi, Fast:** [SraVaani 1.0](https://huggingface.co/ARTPARK-IISc/SraVaani-1.0)
+  by SPIRE Lab and ARTPARK, IISc Bangalore (MIT), in an
+  [int8 ONNX conversion](https://huggingface.co/chrissmartin/sravaani-1.0-int8-onnx).
+- **Hindi, Accurate:** [Maya Transcribe](https://huggingface.co/maya-research/maya-transcribe)
+  by Maya Research (Apache 2.0), based on Qwen3-ASR-0.6B. Talkative
+  converted it to 8-bit GGUF.
+- **Optimize Narration:** ["S1-mini" by "Superwhisper"](https://huggingface.co/superwhisper/s1-mini-GGUF)
+  (Apache 2.0 with a naming term).
+- **Hindi word lists:** built from [wordfreq](https://github.com/rspeer/wordfreq)
+  by Robyn Speer, [Aksharantar](https://huggingface.co/datasets/ai4bharat/Aksharantar)
+  by AI4Bharat and the CMU Pronouncing Dictionary. These lists are
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); see
+  [their notice](talkative/data/hindi/NOTICE.txt).
+- **Engines:** [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0),
+  [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and
+  [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT).
+
+The full licence texts, including every library inside the app, are in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 ## Source
 

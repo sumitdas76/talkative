@@ -1,14 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('talkative\\data\\hindi', 'talkative/data/hindi')]
+datas = [('talkative\\data\\hindi', 'talkative/data/hindi'), ('THIRD-PARTY-NOTICES.txt', '.')]
 binaries = []
 hiddenimports = ['win32timezone']
 tmp_ret = collect_all('ctranslate2')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('faster_whisper')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('av')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('tokenizers')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
@@ -24,10 +22,10 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    hookspath=[],
+    hookspath=['scripts\\hooks'],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['av'],
     noarchive=False,
     optimize=0,
 )

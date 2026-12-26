@@ -21,12 +21,14 @@ Since version 1.3.28, speech recognition and cleanup run on your PC.
 Your audio and the text you dictate are not sent anywhere, unless you
 add your own Groq key or turn on diagnostic data (both below).
 
-The first time Talkative starts, it downloads a voice model from
-Hugging Face (Best: NVIDIA Parakeet TDT 0.6B v3, or Fast: Whisper
-small.en, picked for your PC's memory). If you turn on Optimize
-Narration in Settings > Speech, it also downloads a grammar model. Like
-any web request, Hugging Face sees your IP address; nothing about you
-or your dictation is sent with the download.
+The first time Talkative starts, it downloads a voice model for the
+language you pick. Other models download only when you choose them in
+Settings > Speech. They come from Hugging Face (English: NVIDIA Canary
+180M Flash or Parakeet TDT 0.6B v3; Hindi - Fast: SraVaani 1.0; Optimize
+Narration: "S1-mini" by "Superwhisper") or from GitHub (Hindi -
+Accurate: Maya Transcribe; and llama.cpp, the engine that runs it and
+S1-mini). Like any web request, Hugging Face or GitHub sees your IP
+address; nothing about you or your dictation is sent with the download.
 
 To spell names and terms correctly, Talkative reads up to 400 characters
 of the text before the cursor when you start dictating. That text stays
