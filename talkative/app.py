@@ -1,5 +1,6 @@
 import datetime
 import logging
+import queue
 import threading
 import time
 from types import SimpleNamespace
@@ -91,6 +92,20 @@ def _hotkey_key(key):
 def _chord_held(held):
     """The hotkey chord is fully inside the set `held`."""
     return set(config.HOTKEY) <= held
+
+
+# What the keyboard hook saw when the key event being handled happened
+# (TalkativeApp._start_listener); unset on every other thread.
+_event = threading.local()
+
+
+def _down_at_event(key):
+    """Whether hotkey key `key` was held when the event being handled
+    arrived; asked of Windows now when there is no such note."""
+    down = getattr(_event, "down", None)
+    if down is not None and key in config.HOTKEY:
+        return key in down
+    return _physically_down(key)
 
 
 def _physically_down(key):
@@ -194,6 +209,7 @@ class TalkativeApp:
         self._mic_event = threading.Event()  # devices changed / blank recording
         self._mic_blank = False
         self._listener = None
+        self._keys = None  # key events waiting for _handle_keys
         self._no_model = False  # active model was deleted; not merely still loading
         self._jobs = 0  # dictations currently in the pipeline (updater idle check)
         # Dictations are typed in the order they were spoken: each gets a
@@ -877,7 +893,7 @@ class TalkativeApp:
         and every later press was ignored until a restart (user report
         2026-10-11: "sometimes stops working after sleep"). `key` is the
         one being pressed now; Windows hasn't marked it down yet."""
-        stale = {k for k in self._hotkey_pressed if k != key and not _physically_down(k)}
+        stale = {k for k in self._hotkey_pressed if k != key and not _down_at_event(k)}
         if not stale:
             return
         self._hotkey_pressed -= stale
@@ -1074,18 +1090,32 @@ class TalkativeApp:
             logging.getLogger(__name__).exception("blank check failed")
 
     def _start_listener(self):
-        # pynput stops the listener for good when a callback raises, which
-        # silently ends dictation until a restart. Log and carry on.
-        def guarded(handler):
+        # The keyboard hook's thread only notes what is true at the event
+        # (the window in front, which hotkey keys are down) and queues it:
+        # the window checks in _on_press can take seconds in a hung app,
+        # and a busy hook stalls every keystroke until Windows drops the
+        # hook. One thread handles the queue, so presses and releases are
+        # still dealt with one at a time, in order.
+        if getattr(self, "_keys", None) is None:
+            self._keys = queue.SimpleQueue()
+            threading.Thread(target=self._handle_keys, daemon=True).start()
+
+        def queued(handler):
             def call(key):
+                # pynput stops the listener for good when a callback
+                # raises, which silently ends dictation until a restart.
                 try:
-                    handler(key)
+                    hwnd = down = None
+                    if _hotkey_key(_same_key(key)):
+                        hwnd = paste_target.foreground()
+                        down = frozenset(k for k in config.HOTKEY if _physically_down(k))
+                    self._keys.put((handler, key, hwnd, down))
                 except Exception:
-                    logging.getLogger(__name__).exception("hotkey handler failed")
+                    logging.getLogger(__name__).exception("hotkey hook failed")
             return call
 
         old, self._listener = self._listener, keyboard.Listener(
-            on_press=guarded(self._on_press), on_release=guarded(self._on_release)
+            on_press=queued(self._on_press), on_release=queued(self._on_release)
         )
         if old is not None:
             try:
@@ -1093,6 +1123,18 @@ class TalkativeApp:
             except Exception:
                 pass
         self._listener.start()
+
+    def _handle_keys(self):
+        while True:
+            handler, key, hwnd, down = self._keys.get()
+            _event.down = down
+            paste_target.event.hwnd = hwnd
+            try:
+                handler(key)
+            except Exception:
+                logging.getLogger(__name__).exception("hotkey handler failed")
+            finally:
+                _event.down = paste_target.event.hwnd = None
 
     def _on_release(self, key):
         key = _same_key(key)

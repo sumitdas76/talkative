@@ -16,6 +16,7 @@ choice: "back, paste, return" -- a brief flicker over losing the words.
 
 import ctypes
 import logging
+import threading
 import time
 
 import uiautomation as auto
@@ -96,20 +97,38 @@ class Target:
         self.control = control  # UIA element; None = the window's own focus
 
 
+# .hwnd: the window in front when the key event being handled happened,
+# noted by the keyboard hook (app._start_listener). The press and release
+# are handled a moment later, on another thread.
+event = threading.local()
+
+
+def foreground():
+    """The window in front now."""
+    return _foreground()
+
+
+def _window_at_event():
+    return getattr(event, "hwnd", None) or _foreground()
+
+
 def capture():
     """At the hotkey press: the foreground window and its focused control."""
+    hwnd = _window_at_event()
     try:
         control = auto.GetFocusedControl()
     except Exception:
         control = None
-    return Target(_foreground(), control)
+    if _foreground() != hwnd:
+        control = None  # switched away since: that control isn't this window's
+    return Target(hwnd, control)
 
 
 def at_release(target):
     """At the release. Moving to another window *while speaking* means the
     words go there: keep only that window (its own focus is restored when
     it's activated)."""
-    hwnd = _foreground()
+    hwnd = _window_at_event()
     if target is None or hwnd != target.hwnd:
         return Target(hwnd)
     return target
