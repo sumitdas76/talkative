@@ -86,3 +86,32 @@ NEUTRAL = {
 for _p in PALETTES.values():
     for _mode in ("light", "dark"):
         _p[_mode] = {**NEUTRAL[_mode], "title": _p[_mode]["title"]}
+
+
+def _blend(a, b, t):
+    """`a` moved the fraction `t` of the way to `b`."""
+    return "#" + "".join(
+        f"{round(int(a[i:i + 2], 16) * (1 - t) + int(b[i:i + 2], 16) * t):02x}"
+        for i in (1, 3, 5))
+
+
+# The online (Groq) strip's blue, used nowhere else.
+NET = {
+    "light": dict(net="#d3e4fb", netb="#1c4f96", netk="#ffffff", nett="#0f2747"),
+    "dark": dict(net="#28487c", netb="#a9ccff", netk="#0d2040", nett="#f1f6ff"),
+}
+
+
+def speech_colors(pal, mode, surfaces=None):
+    """The Speech page's soft fills (no outlines there): a card, the chosen
+    card, a quiet button, a button on a card, the online strip. `surfaces`:
+    fixed values (winter.SPEECH) instead of the scheme's."""
+    m = pal[mode]
+    if surfaces is None:
+        card = "#e8e8eb" if mode == "light" else "#1a1a1d"
+        pick = _blend(card, pal["accent"], 0.20 if mode == "light" else 0.34)
+        surfaces = dict(card=card, pick=pick,
+                        quiet="#dededf" if mode == "light" else m["raised"],
+                        soft="#ffffff" if mode == "light" else m["hover"])
+    return {**surfaces, **NET[mode], "page": m["bg"], "fg": m["fg"], "muted": m["muted"],
+            "ring": m["title"]}
