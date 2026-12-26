@@ -23,7 +23,7 @@ from tkinter import filedialog, messagebox, ttk
 from pynput import keyboard
 from PIL import Image, ImageColor, ImageDraw, ImageTk
 
-from . import __version__, app_icon, audio_devices, config, error_toast, feedback, fix_learning, history, mic_warmup, overlay_thread, packaging, palette, pill, settings, settings_speech, try_it_now, updater, winter
+from . import __version__, app_icon, audio_devices, backdrop, config, error_toast, feedback, fix_learning, history, mic_warmup, overlay_thread, packaging, palette, pill, settings, settings_speech, try_it_now, updater, winter
 from .keynames import friendly as _friendly_key_name
 
 log = logging.getLogger(__name__)
@@ -242,13 +242,28 @@ _SECTION_IMAGE = (40, 40)
 _section_image = None
 
 
+# Over the winter village the page's own color isn't drawn (backdrop.py), so
+# corner pixels blended with that color would show as dark or white specks.
+_over_village = False
+
+
+def _finish_round(img, size, outer):
+    """A rounded shape, drawn large on nothing, at its real size on `outer`."""
+    img = img.resize(size, Image.LANCZOS)
+    if _over_village:
+        img.putalpha(img.getchannel("A").point(lambda a: 0 if a < 110 else min(255, a + 70)))
+    base = Image.new("RGBA", size, outer)
+    base.alpha_composite(img)
+    return base
+
+
 def _draw_section_glyph(canvas, card, edge):
     scale = 4
     w, h = _SECTION_IMAGE[0] * scale, _SECTION_IMAGE[1] * scale
-    img = Image.new("RGBA", (w, h), canvas)
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     ImageDraw.Draw(img).rounded_rectangle(
         (0, 0, w - 1, h - 1), radius=10 * scale, fill=card, outline=edge, width=scale)
-    return img.resize(_SECTION_IMAGE, Image.LANCZOS)
+    return _finish_round(img, _SECTION_IMAGE, canvas)
 
 
 def _apply_section_glyph(style, canvas, card, edge):
@@ -273,11 +288,11 @@ _round_images = {}  # element name -> [photo per state]
 def _draw_round(outer, fill, edge, radius, size=40, edge_width=1):
     scale = 4
     s = size * scale
-    img = Image.new("RGBA", (s, s), outer)
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, s - 1, s - 1), radius=radius * scale, fill=fill,
                         outline=edge or fill, width=edge_width * scale)
-    return img.resize((size, size), Image.LANCZOS)
+    return _finish_round(img, (size, size), outer)
 
 
 def _apply_round(style, element, layout_name, states, radius, children, outer,
@@ -401,7 +416,12 @@ def _draw_nav_glyphs(sidebar, hover, chosen, edge, bar):
     w, h = _NAV_IMAGE[0] * scale, _NAV_IMAGE[1] * scale
     out = []
     for fill in (sidebar, hover, chosen):
-        img = Image.new("RGBA", (w, h), sidebar)
+        if fill == sidebar:
+            # Exactly the sidebar's color, to the last corner pixel: over the
+            # winter village only that very color isn't drawn.
+            out.append(Image.new("RGBA", _NAV_IMAGE, sidebar))
+            continue
+        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         if fill == chosen:
             d.rounded_rectangle((0, 0, w - 1, h - 1), radius=7 * scale, fill=fill,
@@ -410,7 +430,7 @@ def _draw_nav_glyphs(sidebar, hover, chosen, edge, bar):
                                 radius=2 * scale, fill=bar)
         else:
             d.rounded_rectangle((0, 0, w - 1, h - 1), radius=7 * scale, fill=fill)
-        out.append(img.resize(_NAV_IMAGE, Image.LANCZOS))
+        out.append(_finish_round(img, _NAV_IMAGE, sidebar))
     return out
 
 
@@ -662,8 +682,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.root.minsize(720, 460)
         # The winter look (winter.py): decided once, when Settings opens.
         self._winter = winter.active()
-        self._view = None
-        self._view_shown = None
+        self._backdrop = None
         self._icons = {}
         self._apply_theme()
 
@@ -672,15 +691,13 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # is gridded into the same cell and raised when chosen, so the
         # window sizes to the largest page and doesn't jump on a switch.
         self._build_sidebar()
-        if self._winter:
-            # The window picture, on the right of every page.
-            self._view = tk.Canvas(self.root, width=winter.VIEW_WIDTH, height=1,
-                                   highlightthickness=0, bd=0, bg=self._bg)
-            self._view.pack(side="right", fill="y")
-            self._view.bind("<Configure>", lambda e: self._draw_view())
         content = ttk.Frame(self.root, style="Canvas.TFrame")
         content.pack(side="left", fill="both", expand=True)
         self._content = content
+        if self._winter:
+            # The snowy village behind the sidebar and every page.
+            self._backdrop = backdrop.Backdrop(self.root, self._side, content)
+            self._backdrop.recolor(*self._backdrop_look)
 
         # The Save bar is packed first, at the bottom, so it always shows;
         # the page above it scrolls when the screen is too short for it
@@ -793,15 +810,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._fit_scroll()
         self.root.update_idletasks()
         # Too wide for this screen (1366x768 at 125% is 1093 wide here):
-        # the window picture goes, and if that isn't enough the side-by-side
-        # columns go back to one above the other.
+        # the side-by-side columns go back to one above the other.
         if self.root.winfo_reqwidth() + 16 > right - left:
-            if self._view is not None:
-                self._view.pack_forget()
-                self.root.update_idletasks()
-            if self.root.winfo_reqwidth() + 16 > right - left:
-                self._stack_columns()
-                self._remeasure()
+            self._stack_columns()
+            self._remeasure()
         w = self.root.winfo_reqwidth()
         h = self.root.winfo_reqheight() + frame
         x = left + max(0, (right - left - w) // 2)
@@ -814,20 +826,6 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._page_min_w, self._page_h = self._measure_speech()
         self._fit_scroll()
         self.root.update_idletasks()
-
-    def _draw_view(self):
-        """The window picture at the canvas's present height and theme."""
-        view = self._view
-        if view is None:
-            return
-        height = view.winfo_height()
-        dark = self._effective_theme() == "dark"
-        if height < 100 or (height, dark) == self._view_shown:
-            return
-        self._view_shown = (height, dark)
-        self._view_photo = ImageTk.PhotoImage(winter.draw(winter.VIEW_WIDTH, height, dark))
-        view.delete("all")
-        view.create_image(0, 0, image=self._view_photo, anchor="nw")
 
     def _stack_columns(self):
         """The side-by-side columns (Audio & Output, About) one above the
@@ -913,7 +911,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
     def _build_sidebar(self):
         # The side padding is the margin around each item's highlight
         # (2026-10-30, user: highlights "less wide").
-        side = ttk.Frame(self.root, style="Sidebar.TFrame", padding=(16, 18, 16, 12))
+        side = self._side = ttk.Frame(self.root, style="Sidebar.TFrame",
+                                      padding=(16, 18, 16, 12))
         side.pack(side="left", fill="y")
         ttk.Label(side, text=APP_NAME, style="SidebarTitle.TLabel").pack(
             anchor="w", padx=(12, 32))
@@ -1084,6 +1083,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
     def _apply_theme(self):
         # clam in both modes: the native vista theme draws tabs itself and
         # ignores color styling, and the active tab must stand out.
+        global _over_village
+        _over_village = self._winter
         style = ttk.Style(self.root)
         if style.theme_use() != "clam":
             style.theme_use("clam")
@@ -1096,6 +1097,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
         frosty = self._winter and pal is palette.PALETTES[palette.DEFAULT]
         if frosty:
             pal = {**pal, **winter.PALETTE, **winter.ACCENTS[mode]}
+        plain_muted = pal[mode]["muted"]
+        if self._winter:
+            pal = {**pal, mode: {**pal[mode],
+                                 "muted": winter.on_card(plain_muted, pal[mode]["fg"])}}
         m = pal[mode]
         bg, fg, field, raised = m["bg"], m["fg"], m["field"], m["raised"]
         border, hover, title = m["border"], m["hover"], m["title"]
@@ -1124,6 +1129,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # fill of a button on a card.
         surfaces = palette.speech_colors(pal, mode, winter.SPEECH[mode] if frosty else None)
         canvas, card = bg, surfaces["card"]
+        # Muted text on the page itself, not on a card.
+        page_muted = winter.on_scene(plain_muted, fg) if self._winter else muted
+        surfaces["page_muted"] = page_muted
         field, ring = surfaces["soft"], surfaces["ring"]
         inset = pill._mix(field, raised, 0.45)
         edge = card
@@ -1140,8 +1148,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.configure("Sidebar.TFrame", background=sidebar)
         style.configure("SidebarTitle.TLabel", background=sidebar, foreground=fg,
                         font=(fonts["display"], 14))
-        style.configure("SidebarMuted.TLabel", background=sidebar, foreground=muted)
-        style.configure("Nav.TLabel", foreground=muted, padding=(16, 7))
+        style.configure("SidebarMuted.TLabel", background=sidebar, foreground=page_muted)
+        style.configure("Nav.TLabel", foreground=page_muted, padding=(16, 7))
         style.map("Nav.TLabel", foreground=[("selected", fg), ("active", fg), ("focus", fg)],
                   font=[("selected", (semi, 10))])
         _apply_nav_glyphs(style, sidebar, nav_hover, nav_chosen,
@@ -1155,7 +1163,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.configure("Sub.TLabel", font=(semi, 10))
         style.configure("TSeparator", background=edge)
         # Speech page: the muted line under the title, small capitals headings.
-        style.configure("CanvasMuted.TLabel", background=canvas, foreground=muted)
+        style.configure("CanvasMuted.TLabel", background=canvas, foreground=page_muted)
         style.configure("Cap.TLabel", foreground=muted, font=(semi, 8))
         # Boxes inside a section (the model cards, the dictation example):
         # a slightly tinted panel with a hairline edge.
@@ -1347,9 +1355,9 @@ class _SettingsWindow(settings_speech.SpeechTab):
                   lightcolor=[("active", muted)], darkcolor=[("active", muted)])
         if hasattr(self, "_scroll_canvas"):
             self._scroll_canvas.configure(bg=bg)
-        if self._view is not None:
-            self._view.configure(bg=bg)
-            self._draw_view()
+        self._backdrop_look = (dark, canvas, sidebar)
+        if self._backdrop is not None:
+            self._backdrop.recolor(*self._backdrop_look)
         if hasattr(self, "feedback_text"):
             self.feedback_text.configure(
                 bg=field, fg=fg, insertbackground=fg,
@@ -1379,7 +1387,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
             style.configure(name, background=background, foreground=foreground, font=font)
 
         label("SpeechHead.TLabel", page, fg, (semi, 11))
-        label("Note.TLabel", page, muted, (text, 9))
+        label("Note.TLabel", page, c["page_muted"], (text, 9))
         label("Online.TLabel", page, netb, (semi, 10))
         label("Need.TLabel", page, c["ring"], (semi, 10))
         label("DialogHead.TLabel", page, fg, (semi, 12))

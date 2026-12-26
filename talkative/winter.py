@@ -1,19 +1,20 @@
 """The winter look of the Settings window, 1 December to the last day of
-February: the default scheme shows teal and coral, and a window onto a
-snowy street (night in the dark theme, day in the light one) sits on the
-right of every page. Other schemes keep their colors. Nothing is saved:
-the season is decided when Settings opens.
+February: the default scheme shows teal and coral, and every page lies on
+a blurred snowy village (night in the dark theme, day in the light one) with
+snow falling over it (backdrop.py puts it there and moves the snow). Other
+schemes keep their colors. Nothing is saved: the season is decided when
+Settings opens.
 
-Design: docs/mockups/speech_winter_window.html.
+Until 2026-12-26 the village was a window picture on the right; the user:
+"looks like a new window completely".
 """
 
 import datetime
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw, ImageFilter
 
-# Width of the window picture.
-VIEW_WIDTH = 230
-_SCALE = 3  # drawn this much larger, then downsampled
+_SCALE = 2  # drawn this much larger, then downsampled
+_BLUR = 2.8  # pixels of the finished picture
 
 
 def active(today=None):
@@ -27,10 +28,10 @@ PALETTE = {
     "label": "Blue",
     "light": dict(bg="#f4f8f8", fg="#142629", field="#ffffff", raised="#dfe9ea",
                   border="#b2c8ca", hover="#cfdfe0", title="#b83a22", muted="#47605f",
-                  side="#e4eded"),
+                  side="#f6dcd6"),
     "dark": dict(bg="#16282c", fg="#eef6f5", field="#1c3237", raised="#233b41",
                  border="#3d5c63", hover="#2f5058", title="#ff8f78", muted="#afc6c8",
-                 side="#112023"),
+                 side="#3a1820"),
 }
 # The accent differs between the two themes (dark text on the dark theme's
 # lighter coral).
@@ -41,14 +42,18 @@ ACCENTS = {
 # The Speech page's surfaces (palette.speech_colors).
 SPEECH = {
     "light": dict(card="#e8f0f0", pick="#f8d9cf", quiet="#dfe9ea", soft="#ffffff"),
-    "dark": dict(card="#1c3237", pick="#2f5058", quiet="#233b41", soft="#2f5058"),
+    "dark": dict(card="#0f2127", pick="#2f5058", quiet="#233b41", soft="#2f5058"),
 }
 
+# The village is drawn in these, then moved toward the page's color
+# ("fade"), so the text on it stays readable (palette_contrast_test.py).
 _SCENE = {
-    "dark": dict(s1="#14343f", s2="#4d8088", h="#0f262d", h2="#1d414a", sn="#e6f1f2",
-                 sh="#b4ced3", lit="#ffd58a", fr="#eee6d8", fr2="#c9bda8"),
-    "light": dict(s1="#86c3d0", s2="#e2f2f2", h="#a4503c", h2="#c97a5c", sn="#ffffff",
-                  sh="#cfe2e6", lit="#fff0c4", fr="#fffdf8", fr2="#d8d0c0"),
+    "dark": dict(s1="#0d2a38", s2="#8a3f4c", ridge="#1d4a53", ridge2="#163b42",
+                 h="#6b3a34", h2="#264c56", sn="#6d929b", sh="#365c66", ground="#41666f", lit="#d99f4e",
+                 tree="#17493f", bulbs=("#ff8f78", "#ffd58a", "#ff5a4a"), fade=0.46),
+    "light": dict(s1="#b4dbe4", s2="#fbc9bf", ridge="#b5d3d6", ridge2="#9cc5c6",
+                  h="#d88a72", h2="#e5ab90", sn="#ffffff", sh="#d9e9ec", ground="#ffffff", lit="#fff0b8",
+                  tree="#6fa898", bulbs=("#e0573c", "#ffd873", "#c8321f"), fade=0.52),
 }
 
 
@@ -74,108 +79,138 @@ def _path(start, *parts):
 
 
 class _Scene:
-    """Draws in the mockup's 280 x 660 units, filling the picture from the
-    bottom up (the sky is cut at the top, or the sides are, as needed)."""
+    """Draws in the finished picture's pixels, from the bottom up: y is the
+    height above the bottom edge, so the ground stays put in any window."""
 
     def __init__(self, width, height, colors):
         self.c = colors
-        self.w, self.h = width * _SCALE, height * _SCALE
-        self.s = max(self.w / 280, self.h / 660)
-        self.dx = (self.w - 280 * self.s) / 2
-        self.dy = self.h - 660 * self.s
-        self.img = Image.new("RGB", (self.w, self.h), colors["s1"])
+        self.w, self.h = width, height
+        self.img = Image.new("RGB", (width * _SCALE, height * _SCALE), colors["s1"])
         self.d = ImageDraw.Draw(self.img)
 
     def pt(self, p):
-        return (self.dx + p[0] * self.s, self.dy + p[1] * self.s)
+        return (p[0] * _SCALE, (self.h - p[1]) * _SCALE)
 
     def poly(self, points, fill):
         self.d.polygon([self.pt(p) for p in points], fill=self.c.get(fill, fill))
 
-    def rect(self, x, y, w, h, fill, radius=0):
-        box = self.pt((x, y)) + self.pt((x + w, y + h))
-        self.d.rounded_rectangle(box, radius=radius * self.s, fill=self.c.get(fill, fill))
+    def rect(self, x, y, w, h, fill):
+        """`y` is the bottom edge."""
+        self.d.rectangle(self.pt((x, y + h)) + self.pt((x + w, y)),
+                         fill=self.c.get(fill, fill))
 
     def circle(self, x, y, r, fill):
-        self.d.ellipse(self.pt((x - r, y - r)) + self.pt((x + r, y + r)),
+        self.d.ellipse(self.pt((x - r, y + r)) + self.pt((x + r, y - r)),
                        fill=self.c.get(fill, fill))
 
     def sky(self):
-        top, bottom = (Image.new("RGB", (1, 1), self.c[k]).getpixel((0, 0))
-                       for k in ("s1", "s2"))
-        for y in range(self.h):
-            t = y / max(1, self.h - 1)
-            self.d.line([(0, y), (self.w, y)], fill=tuple(
+        top, bottom = (ImageColor.getrgb(self.c[k]) for k in ("s1", "s2"))
+        height = self.h * _SCALE
+        for y in range(height):
+            # The red glow is at its full by the ridge, not behind the snow.
+            t = min(1.0, y / (height * 0.62)) ** 1.3
+            self.d.line([(0, y), (self.w * _SCALE, y)], fill=tuple(
                 round(a + (b - a) * t) for a, b in zip(top, bottom)))
 
+    def land(self, heights, fill):
+        """Rolling ground through `heights`, evenly spaced across the width."""
+        step = self.w / (len(heights) - 1)
+        mids = [((i + 0.5) * step, (a + b) / 2)
+                for i, (a, b) in enumerate(zip(heights, heights[1:]))]
+        curves = [((i * step, heights[i]), mids[i]) for i in range(1, len(mids))]
+        self.poly(_path((0, 0), (0, heights[0]), mids[0], *curves,
+                        (self.w, heights[-1]), (self.w, 0)), fill)
+
+    def firs(self, base, size, fill):
+        """A line of far-off firs along the ridge."""
+        x, i = -10, 0
+        while x < self.w + 20:
+            h = size * (0.7 + 0.3 * ((i * 7) % 5) / 4)
+            foot = base + 10 * ((i * 3) % 4) / 3
+            self.poly([(x - h * 0.24, foot - 30), (x, foot + h), (x + h * 0.24, foot - 30)], fill)
+            x += size * (0.30 + 0.22 * ((i * 5) % 3))
+            i += 1
+
     def house(self, x, y, w, h, fill):
-        self.poly([(x, y), (x, y - h), (x + w / 2, y - h - w * 0.5), (x + w, y - h),
+        roof = w * 0.42
+        self.poly([(x, y), (x, y + h), (x + w / 2, y + h + roof), (x + w, y + h),
                    (x + w, y)], fill)
-        self.poly(_path(
-            (x - 7, y - h + 5), (x + w / 2, y - h - w * 0.5 - 9), (x + w + 7, y - h + 5),
-            ((x + w * 0.8, y - h + 3), (x + w / 2, y - h - w * 0.5 + 12)),
-            ((x + w * 0.2, y - h + 3), (x - 7, y - h + 5))), "sn")
-        for row in range(int(h // 48)):
+        self.rect(x + w * 0.70, y + h + roof * 0.35, w * 0.11, roof * 0.6, fill)
+        self.poly([(x - 8, y + h - 4), (x + w / 2, y + h + roof + 9), (x + w + 8, y + h - 4),
+                   (x + w + 2, y + h - 9), (x + w / 2, y + h + roof - 7), (x - 2, y + h - 9)],
+                  "sn")
+        for row in range(int(h // 34)):
             for col in range(2):
-                self.rect(x + w * (0.2 + col * 0.38), y - h + 14 + row * 46, w * 0.22, 26,
-                          "lit", radius=2)
+                self.rect(x + w * (0.18 + col * 0.40), y + h - 32 - row * 34, w * 0.22, 19,
+                          "lit")
 
-    def tree(self, x, y, h, fill):
-        for i in range(3):
-            top = y - h + i * h * 0.24
-            w = h * (0.17 + i * 0.09)
-            base = top + h * 0.42
-            self.poly(_path((x, top), (x + w, base), ((x, base + h * 0.05), (x - w, base))),
-                      fill)
-            self.poly(_path(
-                (x, top), (x + w * 0.52, top + h * 0.22),
-                ((x + w * 0.2, top + h * 0.17), (x, top + h * 0.23)),
-                ((x - w * 0.25, top + h * 0.16), (x - w * 0.52, top + h * 0.22))), "sn")
+    def tree(self, x, y, h, lights=False):
+        for i in range(4):
+            top = y + h * (1 - i * 0.19)
+            half = h * (0.13 + i * 0.075)
+            foot = top - h * 0.36
+            self.poly(_path((x, top), (x + half, foot), ((x, foot - h * 0.06), (x - half, foot))),
+                      "tree")
+            self.poly(_path((x, top), (x + half * 0.5, top - h * 0.18),
+                            ((x, top - h * 0.12), (x - half * 0.5, top - h * 0.18))), "sn")
+        if lights:
+            for i in range(17):
+                row = i % 4
+                across = ((i * 37) % 100) / 50 - 1
+                self.circle(x + across * h * (0.09 + row * 0.07), y + h * (0.74 - row * 0.19),
+                            h * 0.021, self.c["bulbs"][i % 3])
+            self.circle(x, y + h * 1.02, h * 0.045, "lit")
 
 
-def draw(width, height, dark):
-    """The picture, `width` x `height` pixels."""
+def _toward(a, b, t):
+    a, b = ImageColor.getrgb(a), ImageColor.getrgb(b)
+    return "#%02x%02x%02x" % tuple(round(p * (1 - t) + q * t) for p, q in zip(a, b))
+
+
+def on_card(muted, fg):
+    """Muted text on a card in winter: stronger than on a plain page."""
+    return _toward(muted, fg, 0.4)
+
+
+def on_scene(muted, fg):
+    """Muted text that lies on the village itself: stronger still."""
+    return _toward(muted, fg, 0.75)
+
+
+def draw(width, height, dark, page, side, side_width):
+    """The village behind the whole window, `width` x `height` pixels, toned
+    toward the `page` color; the left `side_width` pixels, under the page
+    names, toward `side`."""
     colors = _SCENE["dark" if dark else "light"]
     scene = _Scene(width, height, colors)
     scene.sky()
-    scene.house(150, 470, 96, 130, "h2")
-    scene.house(12, 490, 112, 150, "h")
-    scene.house(216, 500, 100, 110, "h")
-    scene.poly(_path((0, 476), ((90, 456), (160, 480)), ((230, 504), (280, 474)),
-                     (280, 660), (0, 660)), "sh")
-    scene.poly(_path((0, 520), ((120, 490), (280, 530)), (280, 660), (0, 660)), "sn")
-    scene.tree(74, 566, 120, "#24564c")
-    scene.rect(198, 396, 6, 156, "#1b2a2c")
-    scene.poly([(190, 368), (212, 368), (208, 398), (194, 398)], "lit")
-    scene.poly(_path((186, 370), ((201, 350), (216, 370))), "sn")
-    for i in range(46):
-        scene.circle((i * 83) % 280, (i * 137) % 520 + 14, 1.4 + i % 3, "sn")
+    scene.land([200, 250, 190, 270, 230, 290, 210], "ridge")
+    scene.firs(170, 105, "ridge2")
+    scene.land([95, 125, 100, 130, 105, 120], "sh")
+    right = width - side_width
+    for at, base, w, h, fill in ((0.02, 62, 92, 74, "h2"), (0.17, 48, 104, 60, "h"),
+                                 (0.40, 60, 88, 70, "h2"), (0.55, 46, 112, 62, "h"),
+                                 (0.79, 60, 96, 80, "h2"), (0.91, 44, 108, 64, "h")):
+        scene.house(side_width + at * right, base, w, h, fill)
+    for at, base, h in ((0.135, 44, 84), (0.33, 40, 110), (0.50, 46, 78), (0.72, 40, 116)):
+        scene.tree(side_width + at * right, base, h)
+    scene.land([52, 34, 46, 26, 40, 30, 48], "ground")
+    scene.tree(side_width * 0.52, 56, 122, lights=True)
+    img = scene.img.resize((width, height), Image.LANCZOS)
+    img = img.filter(ImageFilter.GaussianBlur(_BLUR))
+    page, side = ImageColor.getrgb(page), ImageColor.getrgb(side)
+    out = Image.blend(img, Image.new("RGB", img.size, page), colors["fade"])
+    panel = img.crop((0, 0, side_width, height))
+    out.paste(Image.blend(panel, Image.new("RGB", panel.size, side), colors["fade"] + 0.12),
+              (0, 0))
+    return out
 
-    # The window frame, in the picture's own size so it is never cut off.
-    d, W, H, k = scene.d, scene.w, scene.h, scene.w / 280
-    fr, fr2, sn = colors["fr"], colors["fr2"], colors["sn"]
-    edge, bar = 14 * k, 5 * k
-    sill, ledge = H - 52 * k, H - 28 * k
-    middle = round(H * 0.46)
-    for box in ((0, 0, W, 16 * k), (0, 0, edge, H), (W - edge, 0, W, H),
-                (W / 2 - bar, 0, W / 2 + bar, sill), (0, middle - bar, W, middle + bar)):
-        d.rectangle(box, fill=fr)
-    d.rectangle((W / 2 + bar, 16 * k, W / 2 + bar + 3 * k, middle - bar), fill=fr2)
-    d.rectangle((W / 2 + bar, middle + bar, W / 2 + bar + 3 * k, sill), fill=fr2)
-    d.rectangle((edge, middle + bar, W - edge, middle + bar + 3 * k), fill=fr2)
 
-    def pile(points):
-        d.polygon([(x * k, y) for x, y in points], fill=sn)
-
-    # Snow on the sill and in the corners of the upper panes.
-    s = sill
-    pile(_path((14, s), (14, s - 36 * k), ((50, s - 24 * k), (74, s - 8 * k)),
-               ((104, s + 2 * k), (135, s))))
-    pile(_path((145, s), ((200, s - 4 * k), (226, s - 20 * k)),
-               ((246, s - 38 * k), (266, s - 42 * k)), (266, s)))
-    m = middle - bar
-    pile(_path((14, m), (14, m - 24 * k), ((34, m - 8 * k), (62, m))))
-    pile(_path((266, m), (266, m - 30 * k), ((246, m - 8 * k), (212, m))))
-    d.rectangle((0, sill - 2 * k, W, ledge), fill=fr)
-    d.rectangle((0, ledge, W, H), fill=fr2)
-    return scene.img.resize((width, height), Image.LANCZOS)
+def flake(size, opacity):
+    """A soft snowflake, `size` pixels across, with a transparent edge."""
+    big = Image.new("L", (size * 8, size * 8), 0)
+    ImageDraw.Draw(big).ellipse((8, 8, size * 8 - 8, size * 8 - 8), fill=round(255 * opacity))
+    alpha = big.filter(ImageFilter.GaussianBlur(size * 0.9)).resize((size, size), Image.LANCZOS)
+    out = Image.new("RGBA", (size, size), "#ffffff")
+    out.putalpha(alpha)
+    return out
