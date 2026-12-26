@@ -67,6 +67,11 @@ new_sqlite_classes = ["UsageStore"]
 [[migrations]]
 tag = "v5"
 new_sqlite_classes = ["DailyCounter"]
+
+# Its own step: Cloudflare won't delete a class the live Worker still uses,
+# so v5 went live first, with the old class still in worker.js.
+[[migrations]]
+tag = "v6"
 deleted_classes = ["QuotaCounter"]
 
 # Set these secrets once, per environment, before deploying:

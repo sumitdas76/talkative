@@ -234,7 +234,7 @@ function quotaExceeded() {
 // Named QuotaCounter until 2026-12-26: its counters got no delete timer
 // unless they were used in a second period, and the per-address ones have
 // a new name every day, so those stayed for good. Deleting the old class
-// (wrangler.toml, migration v5) removes everything it had kept.
+// (wrangler.toml, migration v6) removes everything it had kept.
 const COUNTER_KEPT_MS = 2 * 86400 * 1000;
 
 export class DailyCounter extends DurableObject {
