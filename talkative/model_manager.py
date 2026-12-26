@@ -69,6 +69,13 @@ MODELS = {
         "languages": ("us_english",),
         "min_ram_gb": 0,  # the default: always offered
         "label": "Canary",
+        # The Speech page's card: title, one line, an example, and the
+        # measured wait after 10 s of speech (six-core CPU, 2026-12-26:
+        # median 0.93 s and 0.77 s on two clips).
+        "card_title": "Small and light",
+        "card_line": "Good with accents. Right for most people.",
+        "card_sample": "Can we move the meeting to Friday?",
+        "wait_10s": "About 1 s",
         "tagline": "Fast and light",
         "approx": "about 0.2 GB",
         "download_gb": 0.2,
@@ -95,6 +102,12 @@ MODELS = {
         "languages": ("us_english", "italian", "portuguese", "dutch"),
         "min_ram_gb": 7,
         "label": "Best",
+        "card_title": "Names and terms",
+        # Not "the words in your Auto Text list": those reach the model only
+        # with ENABLE_RECOGNITION_BIAS, off by default. Names on screen do.
+        "card_line": "Listens for names already on your screen.",
+        "card_sample": "Send it to Ananya and Payel.",
+        "wait_10s": "About 1 s",  # measured 0.76 s
         "tagline": "Fast and accurate",
         "approx": "about 0.7 GB",
         "download_gb": 0.7,
@@ -145,6 +158,10 @@ MODELS = {
         "languages": ("hindi",),
         "min_ram_gb": 5.5,
         "label": "Hindi - Fast",
+        "card_title": "Mostly Hindi",
+        "card_line": "Hindi with a few English words.",
+        "card_sample": "कल शाम को घर आ जाना।",
+        "wait_10s": "Under 1 s",  # measured 0.30 s
         "tagline": "",
         "approx": "about 0.7 GB",
         "download_gb": 0.7,
@@ -167,6 +184,10 @@ MODELS = {
         "languages": ("hindi",),
         "min_ram_gb": 11,
         "label": "Hindi - Accurate",
+        "card_title": "Hinglish",
+        "card_line": "Hindi and English in one sentence.",
+        "card_sample": "Client को बोलो design ready है।",
+        "wait_10s": "About 2.5 s",  # measured 1.63 s and 2.23 s
         "tagline": "",
         "approx": "about 0.9 GB",
         "download_gb": 0.9,
@@ -538,14 +559,29 @@ def adopt(size):
         pass
 
 
-def delete(size):
+def can_delete(size, in_use=()):
+    """Whether voice model `size` may be deleted: not one in use (`in_use`,
+    a size or several: the chosen one and the loaded one) and not the last
+    voice model on the PC."""
+    protected = {in_use} if isinstance(in_use, str) else set(in_use)
+    if size in protected:
+        return False
+    return any(i["size"] != size and is_downloaded(i["size"]) for i in MODELS.values())
+
+
+def delete(size, in_use=()):
+    """Delete voice model `size`; False, with nothing touched, when
+    can_delete says no."""
+    if not can_delete(size, in_use):
+        return False
     repo = _repo_dir(size)
     if repo is None:
-        return
+        return True
     if engine(size) == "maya":
         llama_engine.remove_model(repo)  # the engine too, unless "S1-mini" needs it
     else:
         shutil.rmtree(repo, ignore_errors=True)
+    return True
 
 
 def folder_mb(path):
