@@ -46,12 +46,14 @@ BULLET = "• "
 _MARKER = re.compile(
     r"(?P<lead>^|[.!?:;,]\s*|\n\s*)(?:and\s+)?"
     r"(?P<marker>first\s+of\s+all"
-    r"|(?:first|second|third|fourth|fifth|sixth)\s+point(?=\s*[,.:])"
+    r"|(?:first|second|third|fourth|fifth|sixth|[1-6](?:st|nd|rd|th))\s+point"
+    r"(?=\s*[,.:;\u2026]|\s+[-\u2013]\s)"
     r"|(?:point|number|step)\s+(?:[a-z]+|\d+)"
     r"|[1-9](?:st|nd|rd|th)|[a-z]+)"
     # "Step 1. Open settings.": the marker's own full stop.
-    r"(?P<comma>\s*[,:]|(?:(?<=\d)|(?<=one)|(?<=two)|(?<=three)|(?<=four)"
-    r"|(?<=five)|(?<=point))\s*\.)?(?=\s)",
+    # "First point; ...", "First point - ...", "First point... ...".
+    r"(?P<comma>\s*[,:]|(?<=point)(?:\s*[;\u2026]|\s*\.+|\s+[-\u2013])"
+    r"|(?:(?<=\d)|(?<=one)|(?<=two)|(?<=three)|(?<=four)|(?<=five))\s*\.)?(?=\s)",
     re.IGNORECASE,
 )
 
@@ -77,8 +79,11 @@ def _marker_value(marker):
     m = marker.lower().split()
     if m[:3] == ["first", "of", "all"]:
         return 1
-    if len(m) == 2 and m[1] == "point" and m[0] in _ORDINAL:
-        return _ORDINAL[m[0]]
+    if len(m) == 2 and m[1] == "point":
+        if m[0] in _ORDINAL:
+            return _ORDINAL[m[0]]
+        if re.fullmatch(r"[1-9](?:st|nd|rd|th)", m[0]):
+            return int(m[0][0])
     if len(m) == 2:
         tail = m[1]
         if tail.isdigit():
@@ -193,6 +198,35 @@ def _ordered_run(found):
 
 _JOINERS = {"and", "or", "nor", "to", "vs", "versus", "plus"}
 
+# A marker that was "Nth point" with its punctuation ("First point,").
+_POINT_MARKER = re.compile(
+    r"\b(?:\w+(?:st|nd|rd|th|ly)|first|second|third)\s+point\b", re.IGNORECASE)
+_BARE_ORDINAL = re.compile(
+    r"(?:and\s+)?(?:first|second|third|fourth|fifth|sixth|[1-6](?:st|nd|rd|th))",
+    re.IGNORECASE)
+# "point out", "point the camera": "point" is what to do, not the marker.
+_POINT_VERB = _NOT_AN_ITEM | {
+    "out", "the", "it", "this", "these", "those", "a", "an", "your", "my", "our",
+    "his", "her", "their", "them", "him", "me", "us", "toward", "towards",
+}
+
+
+def _drop_point(text, run, items):
+    """"First point, hire. Second point sell." -> the comma was missed the
+    second time, so the second item still starts "point". Dropped only when
+    another marker of this list proves "Nth point" is the marker: a list of
+    point guards keeps the word."""
+    if not any(_POINT_MARKER.search(text[a:b]) for a, b, _ in run):
+        return items
+    out = []
+    for (start, end, _), item in zip(run, items):
+        m = re.match(r"\s*point[ \t]+(?=([A-Za-z']+))", item, re.IGNORECASE)
+        if (m and m.group(1).lower() not in _POINT_VERB
+                and _BARE_ORDINAL.fullmatch(text[start:end].strip())):
+            item = item[m.end():]
+        out.append(item)
+    return out
+
 _SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z])")
 
 
@@ -217,6 +251,7 @@ def format_bullets(text):
     for k, (start, end, _) in enumerate(run):
         stop = run[k + 1][0] if k + 1 < len(run) else len(text)
         items.append(text[end:stop])
+    items = _drop_point(text, run, items)
 
     # The last item ends at its first sentence when the others were single
     # sentences; what follows is a closing remark, typed after the list.
