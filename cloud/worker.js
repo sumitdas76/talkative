@@ -231,18 +231,24 @@ function quotaExceeded() {
 // check-and-increment, and it's fast (a few ms) because the object lives
 // near where it was first used. Storage stays one small record per
 // install: the day rolls the count over rather than adding a new key.
-export class QuotaCounter extends DurableObject {
+// Named QuotaCounter until 2026-12-26: its counters got no delete timer
+// unless they were used in a second period, and the per-address ones have
+// a new name every day, so those stayed for good. Deleting the old class
+// (wrangler.toml, migration v5) removes everything it had kept.
+const COUNTER_KEPT_MS = 2 * 86400 * 1000;
+
+export class DailyCounter extends DurableObject {
   // `day` is any period key: "2026-11-23" for daily caps, "2026-11-23T14:05"
   // for per-minute ones.
   async take(day, limit) {
-    const rec = (await this.ctx.storage.get("rec")) || { day, count: 0 };
+    const rec = (await this.ctx.storage.get("rec")) || { day: null, count: 0 };
     if (rec.day !== day) {
       rec.day = day;
       rec.count = 0;
       // Counters delete themselves two days after their last new period,
-      // so nothing per address or install is kept longer than that
-      // (neutral QA 2026-11-23; they used to stay forever).
-      await this.ctx.storage.setAlarm(Date.now() + 2 * 86400 * 1000);
+      // the first one included, so nothing per address or install is kept
+      // longer than that (PRIVACY.md).
+      await this.ctx.storage.setAlarm(Date.now() + COUNTER_KEPT_MS);
     }
     if (rec.count >= limit) {
       return { ok: false, count: rec.count };
@@ -364,17 +370,41 @@ export class DiagStore extends DurableObject {
     this.ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS diag (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
       "ts TEXT NOT NULL, install TEXT NOT NULL, data TEXT NOT NULL, audio BLOB)");
+    // Reports stored before the timer existed (2026-12-26) get one too.
+    ctx.blockConcurrencyWhile(async () => {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.schedule();
+    });
+  }
+
+  // Wake up when the oldest report turns DIAG_DAYS_KEPT days old. Without
+  // this, old reports only went when a new one arrived.
+  async schedule() {
+    const oldest = this.ctx.storage.sql.exec("SELECT MIN(ts) AS ts FROM diag").one().ts;
+    if (oldest) {
+      await this.ctx.storage.setAlarm(
+        Math.max(Date.now() + 1000, Date.parse(oldest) + DIAG_DAYS_KEPT * 86400000));
+    }
+  }
+
+  dropOld() {
+    const cutoff = new Date(Date.now() - DIAG_DAYS_KEPT * 86400000).toISOString();
+    this.ctx.storage.sql.exec("DELETE FROM diag WHERE ts <= ?", cutoff);
+  }
+
+  async alarm() {
+    this.dropOld();
+    await this.schedule();
   }
 
   async add(install, data, audio) {
-    const cutoff = new Date(Date.now() - DIAG_DAYS_KEPT * 86400000).toISOString();
-    this.ctx.storage.sql.exec("DELETE FROM diag WHERE ts < ?", cutoff);
+    this.dropOld();
     this.ctx.storage.sql.exec(
       "DELETE FROM diag WHERE id NOT IN (SELECT id FROM diag ORDER BY id DESC LIMIT ?)",
       DIAG_MAX_ROWS - 1);
     this.ctx.storage.sql.exec(
       "INSERT INTO diag (ts, install, data, audio) VALUES (?, ?, ?, ?)",
       new Date().toISOString(), install, data, audio);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.schedule();
   }
 
   async list(since, install) {

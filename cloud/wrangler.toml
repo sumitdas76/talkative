@@ -15,14 +15,14 @@ compatibility_date = "2024-09-23"
 [ai]
 binding = "AI"
 
-# Per-install daily quota counter (worker.js's QuotaCounter). Replaced the
+# Per-install daily quota counter (worker.js's DailyCounter). Replaced the
 # old QUOTA KV namespace (id da428417d9474fd790660e43f10bd272, now unused;
 # its keys expire on their own within 2 days) on 2026-09-25 because KV's
 # per-colo read caching made the count wildly inaccurate. SQLite-backed
 # class = available on the Workers free plan.
 [[durable_objects.bindings]]
 name = "QUOTA_DO"
-class_name = "QuotaCounter"
+class_name = "DailyCounter"
 
 [[migrations]]
 tag = "v1"
@@ -61,6 +61,13 @@ class_name = "UsageStore"
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["UsageStore"]
+
+# 2026-12-26: the old counters never deleted themselves (see worker.js).
+# Removing their class deletes all of them; today's counts start again.
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["DailyCounter"]
+deleted_classes = ["QuotaCounter"]
 
 # Set these secrets once, per environment, before deploying:
 #   wrangler secret put SHARED_SECRET
