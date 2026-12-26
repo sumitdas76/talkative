@@ -397,6 +397,20 @@ def check_layout():
            f"{len(tabs)} tabs" + (f", PROBLEM: {probs}" if probs else ""))
 
 
+def check_settings_design():
+    """W16/W17: the Speech page and the other Settings pages."""
+    for check_id, name, script in (
+            ("W16", "Settings > Speech: card states, delete rules, one window size, seasons",
+             "speech_winter_test.py"),
+            ("W17", "Settings pages: same keys saved, diagnostic question, keyboard, page heights",
+             "settings_pages_test.py")):
+        code, out = run_py([script], ROOT / "tools", timeout=200)
+        passed = len(re.findall(r"^PASS ", out, re.M))
+        bad = re.findall(r"^FAIL (.*)$", out, re.M)
+        record(check_id, name, "PASS" if code == 0 and passed and not bad else "FAIL",
+               f"{passed} passed" + (f", FAIL: {bad}" if bad else ""))
+
+
 def check_voice_engines(exe):
     """D54: a real transcription with each downloaded Local voice model in
     the EXE (`--transcribe-file`): a voice engine missing from the build
@@ -524,6 +538,7 @@ def main():
     check_text_rules()
     if not a.no_gui:
         check_layout()
+        check_settings_design()
         check_tray()
         _script_check("W4", "Tray Microphone/Headphones submenus list devices", "tray_devices_test.py", 60)
         _script_check("D12", "Overlapping pastes keep the user's clipboard", "clipboard_race_test.py", 90)
