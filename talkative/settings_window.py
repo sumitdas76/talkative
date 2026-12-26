@@ -1280,7 +1280,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                         lightcolor=field, darkcolor=field)
         style.configure("Treeview.Heading", background=field, foreground=muted,
                         lightcolor=field, darkcolor=field, bordercolor=field,
-                        relief="flat", padding=(8, 4), font=(semi, 9))
+                        relief="flat", padding=(2, 4), font=(semi, 9))
         style.map("Treeview.Heading", background=[("active", surfaces["quiet"])],
                   lightcolor=[("active", surfaces["quiet"])],
                   darkcolor=[("active", surfaces["quiet"])])
@@ -1523,8 +1523,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.var_autostart = tk.BooleanVar(value=config.START_WITH_WINDOWS)
         self.var_theme = tk.StringVar(value=config.THEME)
         start = self._section(f, None, first=True)
-        row = self._setting_row(start, "Start with Windows",
-                                f"Open {APP_NAME} when you sign in to Windows.")
+        row = self._setting_row(start, "Start with Windows")
         ttk.Checkbutton(row, variable=self.var_autostart,
                         style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
 
@@ -1532,10 +1531,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
         look.columnconfigure(1, weight=1)
 
         def add_row(row, title):
+            gap = (0 if row == 0 else 12, 0)
             ttk.Label(look, text=title).grid(row=row, column=0, sticky="w",
-                                             pady=1, padx=(0, 24))
+                                             pady=gap, padx=(0, 24))
             cell = ttk.Frame(look)
-            cell.grid(row=row, column=1, sticky="w", pady=1)
+            cell.grid(row=row, column=1, sticky="w", pady=gap)
             return cell
 
         seg, _ = self._segmented(
@@ -1556,6 +1556,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 command=self._theme_changed)
             chip.pack(side="left", padx=(0, 8))
             chip.bind("<Return>", lambda e, b=chip: b.invoke())
+        # Why "Blue" is teal and coral in winter (winter.py).
+        self._winter_note = ttk.Label(chips, style="Muted.TLabel",
+                                      text="Winter colors until the end of February")
+        self._show_winter_note()
         # Listening animation (2026-11-23, user request): each choice with a
         # small drawing of it in the scheme's line color; picking one plays
         # it at the bottom of the screen for a few seconds.
@@ -1573,6 +1577,12 @@ class _SettingsWindow(settings_speech.SpeechTab):
             self._listen_style_changed)
         seg.pack()
 
+    def _show_winter_note(self):
+        if self._winter and self.var_scheme.get() == palette.DEFAULT:
+            self._winter_note.pack(side="left", padx=(8, 0))
+        else:
+            self._winter_note.pack_forget()
+
     def _listen_style_changed(self):
         """Applies at once (like the color scheme) and plays a preview;
         saved with Save and apply."""
@@ -1582,6 +1592,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
     def _theme_changed(self):
         config.THEME = self.var_theme.get()
         config.COLOR_SCHEME = self.var_scheme.get()
+        self._show_winter_note()
         # A cross-fade (2026-11-23, user: the switch "looks very jagged"):
         # a picture of the window as it was covers it while every control
         # restyles underneath, then fades out. Without a picture (it
