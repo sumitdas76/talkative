@@ -13,6 +13,8 @@ Prints a PASS/FAIL/SKIP table and exits 1 if anything failed. Offline:
 no Groq or Worker requests (prose is scored on classification only).
 Needs a desktop session for the window checks.
 """
+import shutil
+import atexit
 import argparse
 import json
 import os
@@ -41,6 +43,33 @@ def record(check_id, name, status, detail=""):
     print(f"  {status:4}  {check_id:3} {name}" + (f" -- {detail}" if detail else ""), flush=True)
 
 
+def _test_home():
+    """A throwaway LOCALAPPDATA for the test scripts, with the real models
+    folder linked in: the gate must never save over the real settings
+    (2026-12-26). Made once, removed at exit; only the link goes, never
+    the models."""
+    global _home
+    if _home is None:
+        _home = Path(tempfile.mkdtemp(prefix="talkative_gate_"))
+        (_home / "Talkative").mkdir()
+        models = Path(os.environ["LOCALAPPDATA"]) / "Talkative" / "models"
+        link = _home / "Talkative" / "models"
+        if models.is_dir():
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(models)],
+                           check=True, capture_output=True)
+
+        def clean():
+            if link.exists():
+                os.rmdir(link)
+            shutil.rmtree(_home, ignore_errors=True)
+
+        atexit.register(clean)
+    return str(_home)
+
+
+_home = None
+
+
 def run_py(args, cwd, timeout=600):
     """A hung test is a FAIL for its row, not the end of the gate
     (2026-11-23: settings_layout.py hung and the whole run crashed on
@@ -50,7 +79,8 @@ def run_py(args, cwd, timeout=600):
         # (F6 reported "0 passed" after 14/14, 2026-12-07).
         p = subprocess.run([PY, "-u", *args], cwd=cwd, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout,
-                           env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8",
+                                    LOCALAPPDATA=_test_home()))
     except subprocess.TimeoutExpired as exc:
         partial = exc.stdout or ""
         if isinstance(partial, bytes):
@@ -377,7 +407,7 @@ def check_voice_engines(exe):
     bad = re.findall(r"^FAIL  (.*)$", out, re.M)
     status = "FAIL" if code or bad else ("PASS" if passed else "SKIP")
     detail = f"transcribed: {passed}" + (f", not downloaded: {skipped}" if skipped else "")
-    record("D54", "Local voice models transcribe in the EXE (Fast, Best)", status,
+    record("D54", "Local voice models transcribe in the EXE (Canary, Best)", status,
            detail + (f", FAIL: {bad}" if bad else ""))
 
 
