@@ -42,7 +42,7 @@ APP_NAME = "Talkative"
 GROQ_KEYS_URL = "https://console.groq.com/keys"
 
 # The line under the page title.
-_LOCAL_LINE = "Your voice never leaves this PC. No internet needed."
+_LOCAL_LINE = "Your voice stays on this PC. No internet needed."
 _GROQ_LINE = "Online: your voice is sent to Groq."
 _DIAG_LINE = ("Your voice becomes text on this PC. Diagnostic data is on, so "
               "recordings are sent to the developer.")
@@ -103,6 +103,7 @@ class SpeechTab:
                                 variable=self.var_speech_service, style="Seg.TRadiobutton",
                                 command=self._local_lang_picked)
             b.pack(side="left")
+            b.bind("<Return>", lambda e, b=b: b.invoke())
             self.lang_buttons[i] = b
 
     def _local_lang_picked(self, _event=None):
@@ -265,6 +266,7 @@ class SpeechTab:
 
         for widget in [box] + [w for w, _ in parts if not isinstance(w, ttk.Radiobutton)]:
             widget.bind("<Button-1>", click)
+        radio.bind("<Return>", lambda e: radio.invoke())
         radio.bind("<FocusIn>", lambda e: box.state(["focus"]))
         radio.bind("<FocusOut>", lambda e: box.state(["!focus"]))
 
@@ -339,7 +341,7 @@ class SpeechTab:
         body = ttk.Frame(net, style="NetIn.TFrame")
         body.grid(row=0, column=1, sticky="w")
         # A strut: the strip keeps one height in every state.
-        ttk.Frame(net, style="NetIn.TFrame", width=1, height=60).grid(row=0, column=3)
+        ttk.Frame(net, style="NetIn.TFrame", width=1, height=65).grid(row=0, column=3)
 
         top = ttk.Frame(body, style="NetIn.TFrame")
         top.grid(row=0, column=0, sticky="w")
@@ -444,7 +446,8 @@ class SpeechTab:
         elif saved:
             status = "A key is saved, turned off. Your voice stays on this PC."
         else:
-            status = "Your voice leaves this PC. Needs your own free key."
+            status = ("Sends your voice, your word list and a little text before the "
+                      "cursor to Groq in the US. Needs your own free key.")
         self.groq_status.config(text=status)
 
     def _groq_check(self):
