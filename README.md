@@ -1,6 +1,7 @@
 # Talkative
 
-Hold-to-talk dictation for Windows, ready the moment you install it.
+Private dictation for Windows. Hold a key, speak, let go. Your voice stays
+on your PC unless you choose otherwise.
 
 **Free · Open source · Windows 10/11 · Works offline**
 
@@ -19,15 +20,26 @@ way.
 
 ## Privacy
 
-Talkative turns speech into text on your PC. Your audio and what you
-dictate never leave it, unless you add your own Groq key for online
-English dictation or choose to send diagnostic data. After
-the one-time voice model download it works with no internet connection.
+Talkative turns speech into text on your PC, in English and Hindi. There
+is no account, and by default no server hears you. Once the voice model is
+downloaded, you can switch off your Wi-Fi and keep dictating.
+
+Your voice leaves the PC only if you choose one of these, and both start
+switched off:
+
+- online English dictation with your own Groq key (this also sends a
+  little of the text before the cursor)
+- diagnostic data, to help fix a problem
+
+If you are updating from a version before 1.3.28 that worked online,
+dictation stays online until the voice model has downloaded.
 
 Dictation history, if you turn it on in Settings > General, is stored only
 on your PC. The app checks GitHub about once an hour for updates (nothing
-about you is sent), sends one anonymous usage count a day only if you say
-yes during setup, and Send feedback in Settings > General sends a message only
+about you is sent). Setup asks whether it may send an anonymous usage
+count once a day; the box starts unticked. If you installed Talkative
+before 1.4.0, the count may already be on; the switch is in
+Settings > About. Send feedback in Settings > General sends a message only
 when you click Send.
 
 Every network request, what's in it and where it goes are listed in the

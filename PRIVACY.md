@@ -11,7 +11,8 @@ sent that isn't described here.
 Talkative has no accounts, no ads and no tracking across apps or sites.
 During setup it asks whether it may send one anonymous usage count a
 day, with no ID in it (see "Anonymous usage count" below); the box starts
-unticked. The only diagnostics are the ones you can choose to send
+unticked. If you installed Talkative before 1.4.0, the count may already
+be on. The only diagnostics are the ones you can choose to send
 (below).
 
 
@@ -72,8 +73,8 @@ In Settings > Speech you can add your own free Groq key, for English
 dictation only. While it is on, each English dictation sends straight
 from your PC to Groq (https://groq.com/privacy-policy/), in the US: the
 recording, the vocabulary list from your personal dictionary (only if
-one is in use) and, optionally, up to 400 characters of the text before
-the cursor. Nothing passes through any Talkative server. Groq says it
+one is in use) and up to 400 characters of the text before the cursor,
+which helps spell names. Password boxes are never read. Nothing passes through any Talkative server. Groq says it
 doesn't keep customer data by default, but may log it for up to 30 days
 to check errors or abuse, and does not train on it. It has a zero data
 retention setting at
@@ -166,8 +167,8 @@ reports already sent are deleted when their 30 days are up, or sooner if
 you ask through Send feedback.
 
 
-Anonymous usage count (off unless you turn it on)
--------------------------------------------------
+Anonymous usage count (new installs: off unless you turn it on)
+---------------------------------------------------------------
 
 Setup asks for this with an unticked box. Until version 1.4.0 it was on
 unless you turned it off; if you installed Talkative before then, it
@@ -188,8 +189,8 @@ knows how many people use it. Exactly this is sent, nothing more:
   (so weekly and monthly users can be counted without any ID).
 
 No identifier of any kind is sent: not your install ID, not a code,
-not a hash. Nothing in it can be traced back to you or your PC, and the
-server keeps only totals (for example "120 copies used on 3 December").
+not a hash. The server keeps totals (for example "120 copies used on
+3 December"), plus the short-lived address counter described next.
 Your network address is not stored; a daily
 count is filed under a scrambled form of it (secret key, new each day,
 deleted two days later), to allow at most
@@ -220,8 +221,27 @@ All of these are in %LOCALAPPDATA%\Talkative. The uninstaller offers to
 delete that folder.
 
 
+Your choices and rights
+-----------------------
+
+- Diagnostic data and, on new installs, the usage count are sent only
+  with your permission. Switch either off at any time in
+  Settings > About.
+- You can ask for a copy of your diagnostic reports, or for them to be
+  deleted. Send your diagnostic ID (Settings > About) with the request.
+- You can also complain to your local data protection authority.
+- Talkative's server runs on Cloudflare, feedback goes through
+  FormSubmit and Groq is in the US, so data you choose to send may be
+  handled outside your country.
+- Talkative is not aimed at children. Please don't turn on diagnostic
+  data if you are under 18. Groq requires its users to be 18 or older.
+
+
 Contact
 -------
+
+Talkative is made by Sumit Das, an individual in India, who is
+responsible for the data described here.
 
 Questions: open an issue at https://github.com/sumitdas76/talkative/issues,
 or use Send feedback in Settings > General.

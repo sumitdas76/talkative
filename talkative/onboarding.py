@@ -70,23 +70,23 @@ def _texts(kind, info, notes):
             f"Talkative will use about {memory} of memory.",
         ]
     elif kind == "move":
-        title = "Talkative now works on your PC"
+        title = "Talkative is moving to this PC"
         lines = [
-            "From this version, your voice is turned into text on this PC, not "
-            "online. It works without internet, and your voice and text never "
-            "leave this PC.",
             f"Talkative is downloading the {info['label']} voice model "
-            f"({info['download_gb']} GB, one time). Until it's ready, dictation "
-            "works as before.",
+            f"({info['download_gb']} GB, one time). Until that finishes, "
+            "dictation still goes online as before.",
+            "After that, your voice is turned into text on this PC and works "
+            "without internet. It stays here unless you use your own Groq key "
+            "or send diagnostic data.",
             f"Talkative will use about {memory} of memory.",
         ]
     else:
         title = "Setting up Talkative on this PC"
         lines = [
-            "Talkative turns your voice into text on this PC. Your voice and "
-            "text never leave it.",
-            f"It needs a one-time {info['download_gb']} GB download of the "
-            f"{info['label']} voice model. No internet is needed after that.",
+            "Talkative turns your voice into text on this PC, not on a server. "
+            "Your voice stays here unless you turn on an online option later.",
+            f"It needs one {info['download_gb']} GB download, the voice model. "
+            "After that you can dictate with the internet off.",
             f"Talkative will use about {memory} of memory.",
         ]
     return title, lines + list(notes)
