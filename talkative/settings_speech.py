@@ -12,7 +12,8 @@ PC, and the memory it all uses. A model this PC is too small for gets one
 line instead of a card (model_manager.offered).
 
 At the bottom, English only and optional: the user's own Groq key
-(groq_direct.py).
+(groq_direct.py). Only one of the two sections, offline and online, is
+unfolded at a time, so the window stays short.
 
 The model cards, the grammar switch, the Hindi style and the Groq key act
 at once; a language picked in the list is saved with Save, or with the
@@ -102,12 +103,18 @@ class SpeechTab:
         card.pack(fill="x")
         self._local_head = ttk.Frame(card)
         self._local_head.pack(fill="x")
+        ttk.Label(self._local_head, text="Offline, on this PC",
+                  style="Section.TLabel").pack(side="left")
+        # Only while folded: the model in use, and the way back.
+        self._offline_sum = ttk.Label(self._local_head, text="", style="Muted.TLabel")
+        self.offline_fold = ttk.Button(self._local_head, text="Show",
+                                       command=self._groq_toggle)
         # What the chosen model still needs (an empty frame when nothing).
         slot = ttk.Frame(card)
         slot.pack(fill="x")
         self.local_status = ttk.Label(slot, text="", wraplength=_WRAP, justify="left")
         self._local_status_shown = None
-        models = ttk.Frame(card)
+        models = self._offline_body = ttk.Frame(card)
         models.pack(fill="x")
         self._build_groq(f)  # first: _build_models starts the poll
         self._build_models(models)
@@ -265,7 +272,7 @@ class SpeechTab:
         self._groq_result = ""
         self._groq_clear = False  # empty the entry after a saved key
         self._groq_state = None
-        self._groq_open = bool(config.GROQ_KEY_DPAPI)
+        self._groq_open = False
         self._groq_slot = ttk.Frame(f, style="Canvas.TFrame")
         self._groq_slot.pack(fill="x")
         box = self._groq_box = ttk.Frame(f, style="Section.TFrame",
@@ -274,6 +281,8 @@ class SpeechTab:
         head.pack(fill="x")
         ttk.Label(head, text="Online with your own Groq key (optional)",
                   style="Section.TLabel").pack(side="left")
+        self._groq_on = ttk.Label(head, text="", style="Muted.TLabel")
+        self._groq_on.pack(side="left", padx=(12, 0))
         self.groq_fold = ttk.Button(head, command=self._groq_toggle)
         self.groq_fold.pack(side="right")
 
@@ -325,11 +334,40 @@ class SpeechTab:
             self._groq_slot.configure(width=1, height=1)
             intro = _OFFLINE_INTRO
         self._intro.config(text=intro)
+        self._fold_offline()
+
+    def _fold_offline(self):
+        """Fold the offline section to one line while the online one is
+        open, and unfold it otherwise. What dictation still needs
+        (local_status) stays visible either way."""
+        fold = self._groq_open and self.var_speech_service.get() == "us_english"
+        if fold:
+            tier = model_manager.tier_for_size(config.MODEL_SIZE)
+            self._offline_sum.config(
+                text=f"{model_manager.MODELS[tier]['label']} voice model" if tier else "")
+        if fold == (not self._offline_body.winfo_manager()):
+            return
+        if fold:
+            self._offline_body.pack_forget()
+            self._local_notes.pack_forget()
+            self._offline_sum.pack(side="left", padx=(12, 0))
+            self.offline_fold.pack(side="right")
+        else:
+            self._offline_sum.pack_forget()
+            self.offline_fold.pack_forget()
+            self._local_notes.pack(side="right")
+            self._offline_body.pack(fill="x")
 
     def _groq_toggle(self):
+        """Either section's button: open the other one."""
         self._groq_open = not self._groq_open
         self._groq_state = None
         self._render_groq()
+        self._fold_offline()
+        # The button just pressed may be gone; keep the keyboard's place.
+        self.groq_fold.focus_set()
+        self._scroll_canvas.yview_moveto(0)
+        self.root.update_idletasks()
         self._fit_scroll()
 
     def _render_groq(self):
@@ -345,6 +383,8 @@ class SpeechTab:
             self._groq_body.pack(fill="x")
         else:
             self._groq_body.pack_forget()
+        self._groq_on.config(text="On" if saved and config.USE_OWN_GROQ_KEY
+                             and not groq_direct.refused() else "")
         if self._groq_clear:
             self._groq_clear = False
             self.var_groq_key.set("")
@@ -473,7 +513,7 @@ class SpeechTab:
         self.ram_label = ttk.Label(f, text="", wraplength=640)
         self._ram_text = None
 
-        notes = ttk.Frame(self._local_head)
+        notes = self._local_notes = ttk.Frame(self._local_head)
         notes.pack(side="right")
         self.storage_label = ttk.Label(notes, style="Muted.TLabel", text="")
         self.storage_label.pack(side="left")
