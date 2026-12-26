@@ -5,13 +5,16 @@ import threading
 import time
 
 import pyperclip
-from pynput.keyboard import Controller, Key
+from pynput.keyboard import Controller, Key, KeyCode
 
 from . import config, paste_target, screen_context
 
 log = logging.getLogger(__name__)
 
 _controller = Controller()
+# The V key itself, not the character "v": a Hindi, Russian or Greek layout
+# has no "v", so Ctrl+"v" pasted nothing there.
+_V_KEY = KeyCode.from_vk(0x56)
 _paste_lock = threading.Lock()
 
 # --- Win32 clipboard, every format -----------------------------------------
@@ -73,14 +76,20 @@ class _Open:
 
 
 def _set(fmt, data):
+    """Put one format on the open clipboard; False when it didn't get there."""
     h = _kernel32.GlobalAlloc(_GMEM_MOVEABLE, max(len(data), 1))
     if not h:
-        return
+        return False
     p = _kernel32.GlobalLock(h)
+    if not p:
+        _kernel32.GlobalFree(h)
+        return False
     ctypes.memmove(p, data, len(data))
     _kernel32.GlobalUnlock(h)
     if not _user32.SetClipboardData(fmt, h):
         _kernel32.GlobalFree(h)
+        return False
+    return True
 
 
 def _save_clipboard():
@@ -125,7 +134,8 @@ def _restore_clipboard(saved):
 def _put_private_text(text):
     with _Open():
         _user32.EmptyClipboard()
-        _set(_CF_UNICODETEXT, (text + "\0").encode("utf-16-le"))
+        if not _set(_CF_UNICODETEXT, (text + "\0").encode("utf-16-le")):
+            raise OSError("could not put the text on the clipboard")
         for name, data in _PRIVATE:
             _set(_user32.RegisterClipboardFormatW(name), data)
 
@@ -223,8 +233,8 @@ def _restore_delay(text):
 
 def _send_paste():
     _controller.press(Key.ctrl)
-    _controller.press("v")
-    _controller.release("v")
+    _controller.press(_V_KEY)
+    _controller.release(_V_KEY)
     _controller.release(Key.ctrl)
 
 
@@ -315,7 +325,13 @@ def insert_text(text, take_back=0, append_space=None, press_enter=None,
         except Exception:
             log.warning("Could not put the text on the clipboard privately; "
                         "using plain copy", exc_info=True)
-            pyperclip.copy(text)
+            try:
+                pyperclip.copy(text)
+            except Exception:
+                # The text never reached the clipboard: nothing to paste.
+                # The caller says it wasn't typed.
+                _put_back(previous)
+                raise
 
         started = time.time()
         mods, up = _wait_modifiers_up()
