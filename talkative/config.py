@@ -531,12 +531,13 @@ DEBUG_AUDIO_KEEP = 30
 # MUST default False; the user turns it on in Settings > About and
 # confirms what is sent.
 SEND_DIAGNOSTICS = False
-# Anonymous usage count (usage_ping.py): on by default and disclosed in
-# PRIVACY.md (user's decision, 2026-11-23); off switch in Settings > About.
+# Anonymous usage count (usage_ping.py): off unless the user ticks it in the
+# setup window (user's decision, 2026-12-26) or in Settings > About. Installs
+# set up before 1.4.0 keep it on (settings.load_into_config).
 # No identifier is sent. The rest is the check-in's own bookkeeping: the
 # UTC day / ISO week / month of the last check-in, whether the first-run
 # setup finished since (a new install), and dictations since then.
-USAGE_COUNT = True
+USAGE_COUNT = False
 USAGE_LAST_DAY = ""
 USAGE_LAST_WEEK = ""
 USAGE_LAST_MONTH = ""

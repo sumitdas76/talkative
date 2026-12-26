@@ -26,8 +26,8 @@ the one-time voice model download it works with no internet connection.
 
 Dictation history, if you turn it on in Settings > General, is stored only
 on your PC. The app checks GitHub about once an hour for updates (nothing
-about you is sent), sends one anonymous usage count a day that you can
-turn off, and Send feedback in Settings > General sends a message only
+about you is sent), sends one anonymous usage count a day only if you say
+yes during setup, and Send feedback in Settings > General sends a message only
 when you click Send.
 
 Every network request, what's in it and where it goes are listed in the

@@ -388,7 +388,10 @@ class TalkativeApp:
             config.MODEL_SIZE = size
             if not config.ONBOARDING_DONE:
                 config.ONBOARDING_DONE = True
-                settings.save({"onboarding_done": True})
+                # The usage answer too, even an untouched "no" (see
+                # settings.load_into_config).
+                settings.save({"onboarding_done": True,
+                               "usage_count": config.USAGE_COUNT})
                 usage_ping.mark_new_install()
                 usage_ping.send_soon()
                 threading.Thread(target=self._probe_mic, daemon=True).start()

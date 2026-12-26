@@ -215,6 +215,12 @@ def load_into_config(path=None):
         setattr(config, attr, value)
         applied[key] = value
 
+    # Before 1.4.0 the usage count was on by default and only saved with
+    # Settings: an install set up then keeps it on. Setup now saves the
+    # answer together with onboarding_done, so new installs never match.
+    if "usage_count" not in data and data.get("onboarding_done") is True:
+        config.USAGE_COUNT = True
+
     hotkey = _parse_hotkey(data.get("hotkey"))
     if hotkey is not None:
         config.HOTKEY = hotkey

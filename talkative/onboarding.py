@@ -27,7 +27,7 @@ several tk.Tk() roots across threads crashed the app).
 
 import threading
 
-from . import app_icon, config, hardware, model_manager, overlay_thread
+from . import app_icon, config, hardware, model_manager, overlay_thread, settings
 
 _lock = threading.Lock()
 _window = None
@@ -92,6 +92,25 @@ def _texts(kind, info, notes):
     return title, lines + list(notes)
 
 
+def _usage_question(tk, ttk, body):
+    """The one optional question of a new install, unticked. A click saves
+    at once, so closing the window can't lose the answer."""
+    var = tk.BooleanVar(body, value=config.USAGE_COUNT)
+
+    def picked():
+        config.USAGE_COUNT = var.get()
+        settings.save({"usage_count": config.USAGE_COUNT})
+
+    box = ttk.Checkbutton(body, text="Send an anonymous usage count (optional)",
+                          variable=var, command=picked)
+    box.pack(anchor="w", pady=(14, 2))
+    box.var = var  # Tk doesn't keep it alive
+    ttk.Label(body, wraplength=440, justify="left", style="Muted.TLabel",
+              text="Once a day: the version, how it was installed, and roughly how "
+                   "many dictations. No ID and nothing you say. You can change "
+                   "this in Settings, then About.").pack(anchor="w")
+
+
 def _build(overlay, kind, status, on_retry, notes, on_hide):
     global _window
     try:
@@ -127,6 +146,9 @@ def _build(overlay, kind, status, on_retry, notes, on_hide):
         bar.pack(fill="x", pady=(8, 4))
         state_label = ttk.Label(body, text="", wraplength=440, justify="left")
         state_label.pack(anchor="w")
+
+        if kind == "first":
+            _usage_question(tk, ttk, body)
 
         buttons = ttk.Frame(root, padding=(20, 12, 20, 16))
         buttons.pack(fill="x")

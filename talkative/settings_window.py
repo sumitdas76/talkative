@@ -1956,8 +1956,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
                  + feedback.install_id()[:8],
         ).pack(anchor="w", pady=(4, 0))
 
-        # Anonymous usage count (usage_ping.py): on by default and disclosed
-        # (user's decision, 2026-11-23); no identifier is sent.
+        # Anonymous usage count (usage_ping.py): asked in the setup window,
+        # off unless ticked; no identifier is sent.
         count = self._section(right, "Anonymous usage count")
         self.var_usage = tk.BooleanVar(value=config.USAGE_COUNT)
         row = self._setting_row(

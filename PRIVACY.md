@@ -1,7 +1,7 @@
 Talkative Privacy Policy
 ========================
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 Talkative is a free, open-source Windows dictation app. This page lists
 every way it talks to the internet, what is sent, and how to turn it
@@ -9,9 +9,10 @@ off. The source code in this repository is the reference: nothing is
 sent that isn't described here.
 
 Talkative has no accounts, no ads and no tracking across apps or sites.
-It sends one anonymous usage count a day, with no ID in it (see
-"Anonymous usage count" below; you can turn it off). The only
-diagnostics are the ones you can choose to send (below).
+During setup it asks whether it may send one anonymous usage count a
+day, with no ID in it (see "Anonymous usage count" below); the box starts
+unticked. The only diagnostics are the ones you can choose to send
+(below).
 
 
 Speech stays on your PC
@@ -165,10 +166,14 @@ reports already sent are deleted when their 30 days are up, or sooner if
 you ask through Send feedback.
 
 
-Anonymous usage count (on unless you turn it off)
+Anonymous usage count (off unless you turn it on)
 -------------------------------------------------
 
-Once a day, Talkative tells Talkative's server
+Setup asks for this with an unticked box. Until version 1.4.0 it was on
+unless you turned it off; if you installed Talkative before then, it
+stays as you had it, and the switch is in Settings > About.
+
+While it is on, once a day, Talkative tells Talkative's server
 (Cloudflare) that one copy of Talkative was used, so the maintainer
 knows how many people use it. Exactly this is sent, nothing more:
 

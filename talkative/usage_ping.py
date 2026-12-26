@@ -1,8 +1,9 @@
 """Anonymous usage count (Backlog usage-count, 2026-11-23; PRIVACY.md
 "Anonymous usage count").
 
-On by default and disclosed, not asked (user's decision, 2026-11-23); the
-off switch is in Settings > About (config.USAGE_COUNT). No identifier of
+Asked in the setup window, unticked (user's decision, 2026-12-26); also a
+switch in Settings > About (config.USAGE_COUNT). Installs from before 1.4.0,
+when it was on by default, keep it on until switched off. No identifier of
 any kind is sent -- no install ID, no hash, no random code -- so the count
 can't be tied to an install or a person. Instead the check-in carries
 flags that let the Worker count exactly:
