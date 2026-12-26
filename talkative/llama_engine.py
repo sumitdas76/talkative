@@ -354,13 +354,17 @@ class Server:
                 env = _child_env()
                 # In the environment, not the command line.
                 env["LLAMA_API_KEY"] = self._key
+                # One step above normal: on a PC with every core busy, its
+                # threads otherwise wait for each other until the request
+                # times out (33 s, against 2.6 s; 2026-12-26).
                 self._proc = subprocess.Popen(
                     [str(engine_dir() / "llama-server.exe"), *args,
                      "--host", "127.0.0.1", "--port", str(self._port),
                      "--no-ui", "--no-slots"],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
-                    env=env)
+                    stderr=subprocess.DEVNULL, env=env,
+                    creationflags=(subprocess.CREATE_NO_WINDOW
+                                   | subprocess.ABOVE_NORMAL_PRIORITY_CLASS))
                 self._job = _kill_with_us(self._proc)
                 end = time.time() + timeout
                 while time.time() < end and self.loaded() and epoch == self._epoch:
