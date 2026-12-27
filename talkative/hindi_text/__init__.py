@@ -50,7 +50,7 @@ _EN_YOU = re.compile(
 _CAPITAL_DAYS = frozenset("""monday tuesday wednesday thursday friday saturday sunday january february april
 june july august september october november december
 indian chinese american japanese english hindi nifty sensex british french spanish italian swedish african australian
-indians american islam christian bible olympic wikipedia twitter skype tesla honda toyota yamaha nissan boeing ford
+indians american islam christian bible olympic olympics android wikipedia twitter skype tesla honda toyota yamaha nissan boeing ford
 mercedes pepsi nokia samsung bitcoin linux photoshop instagram facebook google paytm flipkart amazon microsoft
 paris washington london dubai bangkok myanmar ireland iceland finland norway denmark poland switzerland mexico texas
 florida boston california houston toronto sydney melbourne kenya uganda rwanda sudan lebanon zimbabwe cuba cyprus malta
