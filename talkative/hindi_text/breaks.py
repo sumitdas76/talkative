@@ -79,12 +79,18 @@ _DID = _set("किया किए किये")
 _SUBJECT = _set("मैं हम तुम आप तू वो वह ये यह")
 _MINE = _set("मेरा मेरी")
 _SOMETIMES = plain("कभी")
+_ALSO = (plain("साथ"), plain("ही"))
+# "... थी इसलिए मुझे देर हो गई" is one sentence; after this many words and a
+# pause "इसलिए" starts the next.
+_SO = plain("इसलिए")
+_SO_WORDS = 8
 _TIMES = _set("सुबह शाम रात दोपहर")
 
 # A clause opened by one of these: the next finite verb ends that clause, not
 # the sentence.
 _RELATIVE = _set("जो जब अगर यदि जैसे जैसा जहाँ जितना जितनी जितने जिस जिसने जिसको जिसे जिसका जिसकी जिसके "
                  "जैसे-जैसे जैसेजैसे जिन जिन्होंने जिन्हें हालाँकि चूँकि यद्यपि")
+_LIKE = _set("जैसे जैसा")
 # ...unless its other half has already come ("जब ... तो").
 _PARTNER = _set("तो तब")
 _OTHER_HALF = _set("वो वह वे उस उसे उसको उसका उसकी उसके उसने उन उन्हें उनको उनका उनकी उनके उन्होंने "
@@ -125,7 +131,8 @@ def _open_clause(part):
     """True when part's last verb belongs to a relative or conditional clause."""
     waiting = False
     for i, p in enumerate(part[:-1]):
-        if p in _RELATIVE:
+        # "SIP जैसे terms": "like", which opens nothing
+        if p in _RELATIVE and not (p in _LIKE and i and not _finite(part, i - 1)):
             waiting = True
         elif p in _PARTNER or (waiting and _finite(part, i) and not _finite(part, i + 1)):
             waiting = False
@@ -166,6 +173,8 @@ def _opens(ps, i):
     p, rest = ps[i], len(ps) - i
     if _leads(ps, i):
         return True
+    if (p, *ps[i + 1:i + 2]) == _ALSO:  # "साथ ही investment करने से पहले ..."
+        return rest > 4 and ps[i + 2] not in _NEVER_NEXT
     if p == _SOMETIMES:  # "... निकल जाता है। कभी कभी हमें ...", not "... है कभी कभी"
         return rest > 4 and ps[i + 1] == p
     if p in _SUBJECT:
@@ -191,7 +200,8 @@ def positions(ps, paused=()):
             if i - start >= 2 and len(ps) - i > 3:
                 commas.append(i)
             continue
-        if (after in _NEVER_NEXT and not _leads(ps, i + 1)) or i - start < 2 or len(ps) - i < 3:
+        so = after == _SO and i in paused and i + 1 - start >= _SO_WORDS
+        if (after in _NEVER_NEXT and not so and not _leads(ps, i + 1)) or i - start < 2 or len(ps) - i < 3:
             continue
         if not (i in paused or _opens(ps, i + 1)):
             continue
@@ -226,7 +236,7 @@ def near(text, silences, speech):
     ends, said = [], 0
     for i in range(len(words) - 1):
         said += sizes[i]
-        if _may_end(ps, i) and ps[i + 1] not in _NEVER_NEXT:
+        if _may_end(ps, i) and (ps[i + 1] == _SO or ps[i + 1] not in _NEVER_NEXT):
             ends.append((said / total * speech, i))
     out = set()
     for at, length in silences:

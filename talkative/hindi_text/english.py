@@ -155,6 +155,9 @@ _PARK_BEFORE = _set("पास ही यहाँ वहाँ बाहर स
 _CHECK_IN_BEFORE = _set("कितने कब का के की टाइम")
 
 
+_AWAITED = _set("रहता रहेगा था है")
+
+
 def two_readings(words):
     """Words whose English or Hindi reading depends on their neighbours.
     "latin" means the English word, locked alone means the Hindi one."""
@@ -187,7 +190,13 @@ def two_readings(words):
         elif p == plain("बिल"):
             _fixed(w, latin=None if all_words & _HOLE_ABOUT else "bill")
         elif p == plain("वेट"):  # "वेट करो", but "वेट कम करो"
-            _fixed(w, latin="wait" if after in _WAIT_AFTER else "weight")
+            # "Sunday का वेट सभी को रहता है"
+            rest = [x.p for x in words[i + 1:i + 6]]
+            awaited = before == plain("का") and any(
+                a == plain("को") and b in _AWAITED for a, b in zip(rest, rest[1:]))
+            _fixed(w, latin="wait" if after in _WAIT_AFTER or awaited else "weight")
+        elif p == plain("रीजन"):  # "इसका रीज़न", but "इस रीजन में"
+            _fixed(w, latin="region" if after == plain("में") else "reason")
         elif p == plain("पार"):
             # "गाड़ी ... पास ही पार कर दी": a car is parked; a road is crossed
             parked = (before in _PARK_BEFORE and after in _WAIT_AFTER and all_words & _VEHICLE
