@@ -12,7 +12,7 @@
 करण=Karan; किशन=Kishan; कृष्ण=Krishna; कृष्णा=Krishna; गोपाल=Gopal; गोविंद=Govind; हरीश=Harish; जगदीश=Jagdish
 नितिन=Nitin; नीरज=Neeraj; पंकज=Pankaj; प्रकाश=Prakash; प्रदीप=Pradeep; संदीप=Sandeep; कुलदीप=Kuldeep
 गुरप्रीत=Gurpreet; हरप्रीत=Harpreet; मनप्रीत=Manpreet; जसप्रीत=Jaspreet; सिमरन=Simran; नवजोत=Navjot
-सचिन=Sachin; सौरभ=Saurabh; सौरव=Sourav; गौरव=Gaurav; विकास=Vikas; विवेक=Vivek; विक्रम=Vikram; विशाल=Vishal
+सचिन=Sachin; सौरभ=Saurabh; सौरव=Sourav; गौरव=Gaurav; विवेक=Vivek; विक्रम=Vikram; विशाल=Vishal
 विनोद=Vinod; विपिन=Vipin; वैभव=Vaibhav; शुभम=Shubham; सिद्धार्थ=Siddharth; हर्ष=Harsh; यश=Yash; ऋषि=Rishi
 कार्तिक=Kartik; निखिल=Nikhil; प्रतीक=Prateek; रजत=Rajat; रवि=Ravi; शशि=Shashi; शिखा=Shikha; सलमान=Salman
 इमरान=Imran; आमिर=Aamir; शाहरुख़=Shahrukh; फ़ातिमा=Fatima; आयशा=Ayesha; ज़ैनब=Zainab; अली=Ali; अहमद=Ahmed
@@ -41,6 +41,7 @@
 सिद्धू=Sidhu; अंसारी=Ansari; क़ुरैशी=Qureshi; शेख़=Sheikh; डिसूज़ा=D'Souza; फ़र्नांडिस=Fernandes
 
 [place]
+न्यूयॉर्क=New York; न्यूयार्क=New York; बेगूसराय=Begusarai; जौनपुर=Jaunpur; आज़मगढ़=Azamgarh; आजमगढ़=Azamgarh; मलेशिया=Malaysia; स्पेन=Spain; रशिया=Russia
 भारत=Bharat; इंडिया=India; दिल्ली=Delhi; मुंबई=Mumbai; कोलकाता=Kolkata; चेन्नई=Chennai; बेंगलुरु=Bengaluru
 बेंगलुरू=Bengaluru; बैंगलोर=Bangalore; हैदराबाद=Hyderabad; अहमदाबाद=Ahmedabad; पुणे=Pune; सूरत=Surat; जयपुर=Jaipur
 लखनऊ=Lucknow; कानपुर=Kanpur; नागपुर=Nagpur; इंदौर=Indore; ठाणे=Thane; भोपाल=Bhopal; पटना=Patna; वडोदरा=Vadodara
@@ -64,6 +65,7 @@
 हिंदी=Hindi; हिन्दी=Hindi; अंग्रेज़ी=angrezi; हिंदुस्तान=Hindustan
 
 [brand]
+स्विग्गी=Swiggy; स्वेग्गी=Swiggy; वीवो=Vivo
 अमेज़न=Amazon; अमेज़ॉन=Amazon; फ़्लिपकार्ट=Flipkart; पेटीएम=Paytm; ज़ोमैटो=Zomato; ज़ोमेटो=Zomato; स्विगी=Swiggy
 ओला=Ola; उबर=Uber; जियो=Jio; एयरटेल=Airtel; वोडाफ़ोन=Vodafone; गूगल=Google; व्हाट्सऐप=WhatsApp
 व्हाट्सएप=WhatsApp; वॉट्सऐप=WhatsApp; वाट्सएप=WhatsApp; व्हाट्सप्प=WhatsApp; फ़ेसबुक=Facebook; फेसबुक=Facebook

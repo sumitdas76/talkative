@@ -194,6 +194,7 @@ def convert(text, style="devanagari"):
     if isinstance(text, breaks.Paused):
         pauses = breaks.keys(unicodedata.normalize("NFC", text), text.pauses)
     text = _SPLIT_RE.sub(r"\1", to_devanagari(unicodedata.normalize("NFC", text)).strip())
+    text = text.replace(chr(0x93E) + chr(0x945), chr(0x949))  # "ॉ" typed as two signs
     text = _EN_KNOW.sub("know", _EN_YOU.sub("you", _EN_I.sub("I", text)))
     if not _DEVANAGARI.search(text):
         return _english_only(text, style)
@@ -241,7 +242,7 @@ def _end_mark(line, sentence, style):
     if len(sentence) < 2:
         return line
     ps = [w.p for w in sentence]
-    if punctuate.exclaims(ps):
+    if punctuate.exclaims(ps) or punctuate.unfinished(ps):
         return line
     if punctuate.is_question(ps) or sentence[0].latin in _ASKING:
         return line + "?"

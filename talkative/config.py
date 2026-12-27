@@ -284,6 +284,11 @@ CLOUD_RETRY_DELAYS = (2.0, 6.0)
 # one hangs until its timeout instead of failing fast -- so stay short.
 CLOUD_CONN_MAX_IDLE = 50.0
 FALLBACK_IDLE_SECONDS = 300
+# Hinglish's numbers are checked by Mostly Hindi (hindi_text/number_check.py).
+# Both stay in memory, so only on a PC with this much of it and, when it
+# loads, this much free beyond what the second model takes.
+NUMBER_CHECK_RAM_GB = 14
+NUMBER_CHECK_SPARE_MB = 1500
 # The main loop naps 0.2 s; a nap this much longer means the PC slept, and
 # app._on_resume() resets the hotkey hook, key state and audio.
 RESUME_GAP_SECONDS = 10

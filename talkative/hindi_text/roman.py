@@ -62,7 +62,7 @@ COMMON = _pairs("""
 नफ़रत=nafrat तारीफ़=tareef मुफ़्त=muft हफ़्ता=hafta इज़्ज़त=izzat ज़िम्मेदारी=zimmedari ज़बरदस्त=zabardast
 ज़िद=zid ज़ोर=zor ज़हर=zahar ज़माना=zamana बुज़ुर्ग=buzurg गुज़ारा=guzaara मेज़=mez तेज़=tez जहाज़=jahaaz
 मंज़िल=manzil नज़दीक=nazdeek अंदाज़=andaaz मज़ेदार=mazedaar दर्ज़ी=darzi मज़ा=maza ज़रिए=zariye
-फ़ुरसत=fursat पूँछ=poonch दूँ=doon
+फ़ुरसत=fursat पूँछ=poonch दूँ=doon एवं=evam राज्य=rajya राज्यों=rajyon राष्ट्र=rashtra राष्ट्रीय=rashtriya कार्य=karya प्याज=pyaaz प्याज़=pyaaz तनख्वाह=tankhwah तनख़्वाह=tankhwah
 """)
 
 _CONS = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहळ",
@@ -109,9 +109,16 @@ def _units(word):
     return units
 
 
+def _said_a(before, last):
+    """"rajya", "vishwa", "kshetra", "rashtriya": here the last a is said."""
+    if last[0] == "y" and before[1] == "I":
+        return True
+    return before[1] == "" and (last[0] in ("y", "v") or (last[0] == "r" and before[0] in ("t", "d")))
+
+
 def _drop_silent_a(units):
     n = len(units)
-    if n > 1 and units[-1][1] is None and not units[-1][2]:
+    if n > 1 and units[-1][1] is None and not units[-1][2] and not _said_a(units[-2], units[-1]):
         units[-1][1] = ""
     # "matlab", "jaanwar", "bartan": of two middle a's the first is silent.
     if (n == 4 and units[3][1] == "" and units[0][1] != "" and units[1][1] is None and not units[1][2]

@@ -17,7 +17,8 @@ from .articles import fix_articles
 from .bullets import BULLET, format_bullets
 from .numbers import format_numbers, restore_spoken_point
 from .dictionary import apply_dictionary, vocabulary_prompt
-from . import focus_check, hotwords
+from . import focus_check, hardware, hotwords
+from .hindi_text import number_check
 from .focus_check import is_focus_editable
 from .keynames import friendly as friendly_key
 from .self_correction import apply_self_corrections
@@ -506,6 +507,9 @@ class TalkativeApp:
             if self.transcriber is _CLOUD_TRANSCRIBER:
                 self.transcriber = None
                 self._load_model_async()
+            else:
+                # The other Hindi model may have been downloaded or deleted.
+                threading.Thread(target=self._ready_number_check, daemon=True).start()
             # Also on a plain save in Local: the Optimize Narration switch
             # may have changed (load and unload are both idempotent).
             threading.Thread(target=self._load_grammar, daemon=True).start()
@@ -541,6 +545,7 @@ class TalkativeApp:
                 model_manager.migrate_from_hf_cache()
                 self._warn_low_memory(config.MODEL_SIZE)
                 model = self._load_voice_model(config.MODEL_SIZE)
+                self._ready_number_check(model)
                 # Loading takes seconds (longer on slow PCs). If the user
                 # switched to Cloud meanwhile, drop the model instead of
                 # installing it over Cloud -- that left the tray saying
@@ -607,7 +612,9 @@ class TalkativeApp:
             ok = False
             try:
                 self._warn_low_memory(size)
-                self.transcriber = make_transcriber(size)
+                model = make_transcriber(size)
+                self._ready_number_check(model)
+                self.transcriber = model
                 config.MODEL_SIZE = size
                 values = {"model_size": size}
                 # The model of the other language, to go back to.
@@ -1376,6 +1383,7 @@ class TalkativeApp:
         if groq_used or groq_why:
             note = "own Groq key" if groq_used else f"Groq key not used: {groq_why}"
             info = f"{info}, {note}" if info else note
+        used_fast = False
         try:
             if groq_used:
                 text, on_screen = groq_text, groq_screen
@@ -1395,6 +1403,7 @@ class TalkativeApp:
                     why = "The speech model couldn't transcribe it."
                 self._not_typed(f"{why} Nothing was typed. Please try again.")
                 return
+            used_fast = True
             info = f"{info}, Accurate failed, used Fast" if info else \
                 "Accurate failed, used Fast"
         if on_screen and screen_context.suspect(text, len(audio) / config.SAMPLE_RATE):
@@ -1436,6 +1445,10 @@ class TalkativeApp:
             # none of the English stages, then the dictionary.
             after_fillers = after_corrections = after_collapse = text
             text = hindi_text.convert(text, config.HINDI_STYLE)
+            if model_manager.engine(size) == "maya" and not used_fast:
+                text, note = self._check_numbers(audio, text)
+                if note:
+                    info = f"{info}, {note}" if info else note
             after_grammar = text
             grammar_secs = 0.0
             grammar_used_local = False
@@ -1615,6 +1628,50 @@ class TalkativeApp:
             logging.getLogger(__name__).warning("Hindi - Fast couldn't transcribe either: %s", exc)
             return None
 
+    _number_model = None
+
+    def _ready_number_check(self, voice=None):
+        """Keep Hindi - Fast loaded beside Hindi - Accurate, for
+        _check_numbers, or let it go when it isn't wanted. Called only where
+        no one is dictating: onnxruntime freezes the whole program for over
+        a second while it opens a model, and a recording would lose that
+        much speech (measured 2026-12-27)."""
+        fast = model_manager.MODELS["hindi_fast"]["size"]
+        size = getattr(voice or self.transcriber, "size", "")
+        with self._fallback_lock:
+            if (self._cloud_active() or model_manager.engine(size) != "maya"
+                    or not model_manager.is_downloaded(fast)):
+                self._number_model = None
+                return
+            need = model_manager.MODELS["hindi_fast"]["ram_mb"] + config.NUMBER_CHECK_SPARE_MB
+            free = hardware.free_ram_mb()
+            if (self._number_model is not None or self._recording
+                    or not hardware.fits(config.NUMBER_CHECK_RAM_GB) or (free and free < need)):
+                return
+            try:
+                self._number_model = make_transcriber(fast)
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).warning("Hindi - Fast didn't load to check numbers: %s", exc)
+
+    def _check_numbers(self, audio, text):
+        """Hinglish text with its numbers as Hindi - Fast hears them
+        (number_check.py). Returns (text, note for the log). Never loads the
+        model itself and never loses the text."""
+        model = self._number_model
+        if model is None or not number_check.has_number(text):
+            return text, ""
+        if not model_manager.is_downloaded(model.size):  # deleted in Settings
+            self._number_model = None
+            return text, ""
+        try:
+            other = hindi_text.convert(model.transcribe(audio, config.SAMPLE_RATE),
+                                       config.HINDI_STYLE)
+            checked = number_check.agree(text, other)
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Numbers couldn't be checked: %s", exc)
+            return text, ""
+        return checked, "number corrected" if checked != text else "numbers checked"
+
     def _second_model(self, audio, size):
         """Best heard nothing: try Canary, if it is on the PC and types the
         language (Canary itself returns nothing for audio with no speech).
@@ -1702,6 +1759,8 @@ class TalkativeApp:
         None when it isn't downloaded or won't load, or while an update
         swaps it."""
         size = size or config.MODEL_SIZE
+        if getattr(self._number_model, "size", None) == size:
+            return self._number_model  # already there, checking numbers
         if self._swapping or not model_manager.is_downloaded(size):
             return None
         with self._fallback_lock:
@@ -1727,7 +1786,7 @@ class TalkativeApp:
         import gc
 
         with self._fallback_lock:
-            self._fallback = None
+            self._fallback = self._number_model = None
             if self._fallback_timer is not None:
                 self._fallback_timer.cancel()
                 self._fallback_timer = None

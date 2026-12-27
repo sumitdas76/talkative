@@ -4,6 +4,8 @@ full stop nor a question mark. A question is one only when the words say so;
 everything else gets a full stop.
 """
 
+import itertools
+
 from .roman import plain
 
 
@@ -41,6 +43,9 @@ def is_question(ps):
         return before in _NA_AFTER or before.endswith((plain("गा"), plain("गी"), plain("गे")))
     if _asks_you(ps):
         return True
+    # "क्या क्या दिक्कत है": what all
+    if any(a == b == _KYA for a, b in itertools.pairwise(ps)) and not set(ps) & _REPORTED:
+        return True
     # "कौन कौन आया" asks once
     asks = [i for i, p in enumerate(ps) if p in _ASKS and not (i and ps[i - 1] == p)]
     if len(asks) == 1 and not (set(ps) & _REPORTED):
@@ -68,6 +73,14 @@ def _asks_you(ps):
 def exclaims(ps):
     """"क्या बात है" may be praise or a question: it gets no mark."""
     return ps == [_KYA, plain("बात"), plain("है")]
+
+
+# A dictation that stops here isn't over: "घर जाना है लेकिन".
+_UNFINISHED = _set("कि लेकिन मगर परंतु और या क्योंकि अगर यदि ताकि ने के")
+
+
+def unfinished(ps):
+    return ps[-1] in _UNFINISHED
 
 
 _OPENING = {(plain(a), plain(b)) for a, b in (("जी", "हाँ"), ("जी", "नहीं"), ("ए", "जी"))}

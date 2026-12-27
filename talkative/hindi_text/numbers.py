@@ -188,7 +188,7 @@ _MINUTE = _words("मिनट")
 MONTHS = _words("जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर सितम्बर अक्टूबर अक्तूबर नवंबर नवम्बर "
                 "दिसंबर दिसम्बर")
 _DATE = _words("तारीख़ तारीख")
-_UNITS = _words("किलो किलोमीटर किलोग्राम ग्राम लीटर मिलीलीटर एमएल जीबी एमबी डिग्री इंच फ़ीट फुट सेंटीमीटर")
+_UNITS = _words("kg किलो किलोमीटर किलोग्राम ग्राम लीटर मिलीलीटर एमएल जीबी एमबी डिग्री इंच फ़ीट फुट सेंटीमीटर")
 _BHK = _words("बीएचके BHK")
 _YEAR_WORD = _words("साल सन वर्ष")
 _NUMBER_WORD = _words("नंबर")
@@ -385,6 +385,27 @@ def _big_money(words):
         words[i].every, words[i].locked = "₹" + figure, True
 
 
+def _several(ps):
+    """Lengths of the numbers in "दो हज़ार दो दो हज़ार पाँच" (2002 2005): two
+    or more, each 1000 or over, and only one way to read them. Else None."""
+    ways = [[] for _ in range(len(ps) + 1)]
+    ways[0] = [()]
+    for end in range(1, len(ps) + 1):
+        for start in range(end):
+            number = parse(ps[start:end]) if ways[start] else None
+            if number and number[0] >= 1000 and number[0].denominator == 1:
+                ways[end] += [w + (end - start,) for w in ways[start]][:3]
+    return ways[-1][0] if len(ways[-1]) == 1 and len(ways[-1][0]) > 1 else None
+
+
+def _kilos(words):
+    """"दो के जी" -> "दो kg"."""
+    for i in range(len(words) - 2, 0, -1):
+        if (words[i].p == plain("के") and words[i + 1].p == plain("जी") and joined(words[i], words[i + 1])
+                and joined(words[i - 1], words[i]) and (words[i - 1].p in _NUMBERISH or _is_digits(words, i - 1))):
+            merge(words, i, 2, "kg")
+
+
 def _convert(words, start, end):
     """Rewrite the run of number words words[start:end]; returns where to
     carry on."""
@@ -394,9 +415,16 @@ def _convert(words, start, end):
     money = after in _MONEY
     # "हज़ार रुपये" is ₹1,000 only when nothing before it could be its count:
     # not "कई हज़ार रुपये", nor a number the model misspelled.
-    number = parse(ps, lone_scale=money and (
+    number = parse(ps, lone_scale=(money or after in _UNITS) and (
         not start or not joined(words[start - 1], words[start]) or before in _BEFORE_LONE))
     if number is None:
+        lengths = _several(ps)
+        if lengths:
+            at = end
+            for length in reversed(lengths):
+                at -= length
+                _convert(words, at, at + length)
+            return start + len(lengths)
         # half a phone number in digits and half in words is worse than none
         english = before in _EN_DIGITS or after in _EN_DIGITS
         digits = None if english else _digit_string(ps)
@@ -506,6 +534,7 @@ def _clock(words):
 def format_numbers(words):
     _grouped(words)
     _clock(words)
+    _kilos(words)
     _months(words)
     _latin_scales(words)
     _english_ones(words)

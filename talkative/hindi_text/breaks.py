@@ -74,6 +74,8 @@ _OPEN = _set("मैंने हमने उन्होंने उसने
              "मुझे हमें उसे उसको उन्हें उनको आपको तुम्हें तुमको मुझको हमको "
              "उसके उसकी इसके इसकी उनके उनकी इनके इनकी इसमें उसमें इससे उससे "
              "वहाँ इस इन इसीलिए please प्लीज़ धन्यवाद")
+# "मिल जाएगी मुझे वापस", "चाहिए आपको अभी": these also trail their verb.
+_TO_WHOM = _set("मुझे हमें उसे उसको उन्हें उनको आपको तुम्हें तुमको मुझको हमको")
 _DID = _set("किया किए किये")
 # A subject may also trail its sentence ("अच्छा है ये"), so more must follow.
 _SUBJECT = _set("मैं हम तुम आप तू वो वह ये यह")
@@ -188,7 +190,7 @@ def _opens(ps, i):
     if p in _SUBJECT:
         return rest > 2 and not (p in _POINTS_BACK and _COMPLEMENT & set(ps[i + 1:i + 6]))
     if p in _OPEN:
-        return rest > 1
+        return rest > (3 if p in _TO_WHOM else 1)
     if p in _MINE and rest > 3 and ps[i + 1] == plain("एक"):  # "मेरा एक दोस्त"
         return True
     if rest > 2 and ps[i + 1] == plain("ने"):
