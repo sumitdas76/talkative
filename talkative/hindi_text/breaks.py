@@ -92,7 +92,7 @@ _RELATIVE = _set("जो जब अगर यदि जैसे जैसा �
                  "जैसे-जैसे जैसेजैसे जिन जिन्होंने जिन्हें हालाँकि चूँकि यद्यपि")
 _LIKE = _set("जैसे जैसा")
 # ...unless its other half has already come ("जब ... तो").
-_PARTNER = _set("तो तब")
+_PARTNER = _set("तो तब उतना उतनी उतने")
 _OTHER_HALF = _set("वो वह वे उस उसे उसको उसका उसकी उसके उसने उन उन्हें उनको उनका उनकी उनके उन्होंने "
                    "वहाँ वही वैसे वैसा उतना उतनी उतने इसलिए मैं हम")
 # "मुझे लगता है हम पहुँच जाएँगे": what follows belongs to the verb.
@@ -106,8 +106,14 @@ _JOINERS = _set("लेकिन मगर परंतु")
 _POINTS_BACK = _set("यह ये वह वो ऐसा")
 
 
+# "मान लीजिए किसी company का ...": opens a sentence, never ends one.
+_SUPPOSE = {(plain("मान"), p) for p in _set("लीजिए लीजिये लो लें")}
+
+
 def _finite(ps, i):
     p = ps[i]
+    if i and (ps[i - 1], p) in _SUPPOSE:
+        return False
     if p in _COPULA or p in _PAST or p in _POLITE or _FUTURE.search(p):
         return True
     return p in _BARE and i > 0 and ps[i - 1] in _ROOTS
@@ -173,6 +179,8 @@ def _opens(ps, i):
     p, rest = ps[i], len(ps) - i
     if _leads(ps, i):
         return True
+    if rest > 3 and (p, ps[i + 1]) in _SUPPOSE:
+        return True
     if (p, *ps[i + 1:i + 2]) == _ALSO:  # "साथ ही investment करने से पहले ..."
         return rest > 4 and ps[i + 2] not in _NEVER_NEXT
     if p == _SOMETIMES:  # "... निकल जाता है। कभी कभी हमें ...", not "... है कभी कभी"
@@ -216,8 +224,10 @@ def positions(ps, paused=()):
 
 
 # How far from the measured spot a pause's verb may be, in seconds of speech:
-# further when the pause is long and the verb is one of the sure ones.
+# further when a new clause clearly follows, or when the pause is long and the
+# verb is one of the sure ones.
 _NEAR_SECONDS = 0.6
+_NEAR_SURE = 0.9
 _LONG_PAUSE = 0.7
 _NEAR_LONG_PAUSE = 1.5
 
@@ -230,8 +240,8 @@ def near(text, silences, speech):
     the nearest verb a sentence can end on, and nowhere if none is close."""
     words = text.split()
     ps = [plain(w.strip(".,?!" + _DANDA)) for w in words]
-    # a digit is a word when spoken
-    sizes = [len(w) + 1 + 3 * sum(c.isdigit() for c in w) for w in words]
+    # a digit is a word when spoken, a nought is not ("300000")
+    sizes = [len(w) + 1 + sum(-1 if c == "0" else 3 for c in w if c.isdigit()) for w in words]
     total = sum(sizes)
     ends, said = [], 0
     for i in range(len(words) - 1):
@@ -241,8 +251,12 @@ def near(text, silences, speech):
     out = set()
     for at, length in silences:
         away, i = min(((abs(end - at), i) for end, i in ends), default=(1e9, 0))
-        sure = length >= _LONG_PAUSE and ends and _finite(ps, i)
-        if away <= (_NEAR_LONG_PAUSE if sure else _NEAR_SECONDS):
+        reach = _NEAR_SECONDS
+        if ends and _finite(ps, i):
+            reach = _NEAR_LONG_PAUSE if length >= _LONG_PAUSE else _NEAR_SURE
+        if ends and _opens(ps, i + 1):
+            reach = _NEAR_LONG_PAUSE
+        if away <= reach:
             out.add(i)
     return out
 

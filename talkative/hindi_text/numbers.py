@@ -190,7 +190,7 @@ _NUMBER_WORD = _words("नंबर")
 _IDIOM_AFTER = _words("आने आना")
 _BEFORE_LONE = _words("लगभग क़रीब करीब तकरीबन सिर्फ़ केवल बस कुल पूरे मात्र और या तो भी ही "
                       "मुझे मुझको उसे उसको उन्हें आपको तुम्हें हमें मेरे उसके उनके आपके तुम्हारे हमारे इसके "
-                      "को के का की से में ने पर")
+                      "को के का की से में ने पर पास बढ़कर घटकर")
 _DECIMAL = re.compile(r"[0-9]+\.[0-9]+")
 _POINT = _words("पॉइंट पोइंट")
 
@@ -329,6 +329,29 @@ def _figure(words, i):
     return shown if re.fullmatch(r"[0-9]{1,2}|[0-9]+\.[0-9]+", shown) else ""
 
 
+_EN_ONES = {plain(w): h for w, h in (x.split("=") for x in (
+    "वन=एक टू=दो थ्री=तीन फोर=चार फ़ोर=चार फाइव=पाँच फ़ाइव=पाँच सिक्स=छह सेवन=सात एट=आठ ऐट=आठ नाइन=नौ टेन=दस "
+    "one=एक two=दो three=तीन four=चार five=पाँच six=छह seven=सात eight=आठ nine=नौ ten=दस").split())}
+_LONG_UNITS = _UNITS | _words("किलोमीटर्स मीटर मीटर्स kilometers kilometres kilometer kilometre km meters metres लोग लोगों people")
+
+
+def _english_ones(words):
+    """"थ्री लाख": one English digit before a Hindi scale."""
+    for i in range(len(words) - 1):
+        w, before = words[i], words[i - 1].p if i else ""
+        if w.p in _EN_ONES and words[i + 1].p in _BIG and not w.done and before not in _EN_ONES \
+                and before not in _POINT and before != "point" and joined(w, words[i + 1]):
+            w.dev = _EN_ONES[w.p]
+
+
+def _long_digits(words):
+    """"300000 kilometers" -> 3,00,000. Only before a unit: elsewhere it may
+    be a PIN code."""
+    for i, w in enumerate(words):
+        if re.fullmatch(r"[1-9][0-9]{4,8}", w.dev) and not w.done and _next(words, i + 1) in _LONG_UNITS:
+            w.every, w.locked = _indian(int(w.dev)), True
+
+
 def _latin_scales(words):
     """"पाँच lakh": Maya writes some of these in English letters."""
     for i, w in enumerate(words[1:], 1):
@@ -446,6 +469,8 @@ def model_percents(words):
 def format_numbers(words):
     _months(words)
     _latin_scales(words)
+    _english_ones(words)
+    _long_digits(words)
     model_percents(words)
     i = 0
     while i < len(words):

@@ -96,6 +96,10 @@ _PHRASES = (
     ("ए जी", (("roman", "ae"), ("roman", "ji"))),
 )
 _JOINED = (
+    ("निफ्टी फिफ्टी", "latin", "Nifty 50"),
+    ("nifty fifty", "latin", "Nifty 50"),
+    ("पीई रेशियो", "latin", "PE ratio"),
+    ("p e ratio", "latin", "PE ratio"),
     ("ई रिक्शा", "latin", "e-rickshaw"),
     ("वाई फाई", "latin", "WiFi"),
     ("यू टर्न", "latin", "U-turn"),
@@ -157,6 +161,11 @@ _CHECK_IN_BEFORE = _set("कितने कब का के की टाइ�
 
 _FEE_BEFORE = _set("प्रोसेसिंग लेट एनुअल एंट्री मंथली कोर्स जॉइनिंग मेंबरशिप कंसल्टेशन ट्यूशन एग्जाम "
                    "एप्लीकेशन रजिस्ट्रेशन प्लेटफॉर्म डिलीवरी एडमिशन processing late annual entry monthly")
+_PER_TIME = _set("सेकंड सेकेंड सेकण्ड second आवर अवर hour")
+_PER_BEFORE = _set("अर्निंग अर्निंग्स इनकम कॉस्ट प्राइस रुपये रुपए earning earnings income cost price")
+_PER_EACH = _set("शेयर पर्सन मंथ ईयर डे share person month year day")
+_SPACE = _set("सनलाइट सन मून स्पेस यूनिवर्स सैटेलाइट प्लैनेट ऑर्बिट sunlight sun moon space universe satellite planet orbit")
+_DEBT_AFTER = _set("इंस्ट्रूमेंट इंस्ट्रूमेंट्स फंड फंड्स फ़ंड फ़ंड्स मार्केट instruments instrument fund funds market")
 _AWAITED = _set("रहता रहेगा था है")
 
 
@@ -197,6 +206,14 @@ def two_readings(words):
             awaited = before == plain("का") and any(
                 a == plain("को") and b in _AWAITED for a, b in zip(rest, rest[1:]))
             _fixed(w, latin="wait" if after in _WAIT_AFTER or awaited else "weight")
+        elif p == plain("पर"):  # "किलोमीटर पर सेकेंड", "अर्निंग्स पर शेयर"
+            if (after in _PER_TIME and after2 not in _set("हैंड hand")) or (before in _PER_BEFORE and after in _PER_EACH):
+                _fixed(w, latin="per")
+        elif p == plain("अर्थ"):  # "अर्थ" is also "meaning"
+            if after in _set("तक पर से") and all_words & _SPACE:
+                _fixed(w, latin="earth")
+        elif p == plain("डेट") and after in _DEBT_AFTER:
+            _fixed(w, latin="debt")
         elif p == plain("फी"):  # "प्रोसेसिंग फी"; alone it may be "per"
             if before in _FEE_BEFORE:
                 _fixed(w, latin="fee")
@@ -281,7 +298,7 @@ def _sure(word, found):
 
 
 # "टू" and "द" after these, and "इस" before them, are English.
-_TO_AFTER = _set("equal equivalent going come coming trying supposed want have has need up according due back")
+_TO_AFTER = _set("subject equal equivalent going come coming trying supposed want have has need up according due back")
 _IS_BEFORE = _set("equal equivalent")
 
 

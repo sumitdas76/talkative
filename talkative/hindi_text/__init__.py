@@ -49,10 +49,10 @@ _EN_YOU = re.compile(
     rf"|(?<!\S)यू(?= (?:are|{_I_VERBS})\b)")
 _CAPITAL_DAYS = frozenset("""monday tuesday wednesday thursday friday saturday sunday january february april
 june july august september october november december
-indian chinese american japanese english hindi""".split())
+indian chinese american japanese english hindi nifty sensex""".split())
 # Maya writes these small.
 _CAPITAL_FORMS = {"usa": "USA", "uk": "UK", "uae": "UAE", "india": "India", "covid": "Covid",
-                  **{w: w.upper() for w in "emi sip gst upi otp lic ppf nps itr tds kyc atm".split()}}
+                  **{w: w.upper() for w in "emi sip gst upi otp lic ppf nps itr tds kyc atm eps roi ipo etf gdp".split()}}
 _TENS = {lexicon.loan_key(w): 10 * n for n, names in enumerate((
     "ट्वेंटी twenty", "थर्टी thirty", "फोर्टी फॉर्टी forty", "फिफ्टी फ़िफ़्टी fifty", "सिक्सटी sixty",
     "सेवंटी सेवेंटी seventy", "एटी एट्टी eighty", "नाइंटी नाइन्टी ninety"), 2) for w in names.split()}
