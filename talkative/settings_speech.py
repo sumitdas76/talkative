@@ -54,6 +54,7 @@ _LANGUAGE_NAMES = {"us_english": "English", "hindi": "Hindi"}
 
 # Hindi's output styles (hindi_text): (id, label), and the sentence each is
 # shown with, converted by the same rules that type a dictation.
+_HINDI_BETA = "Hindi is in beta and mishears some words. Read the text over before you send it."
 _HINDI_STYLES = (("roman", "English letters"), ("devanagari", "Hindi letters"),
                  ("mixed", "Mixed"))
 _HINDI_EXAMPLE = "कल की मीटिंग 5:30 बजे है।"
@@ -99,7 +100,8 @@ class SpeechTab:
         seg.pack(side="right")
         self.lang_buttons = {}
         for i in self._languages:
-            b = ttk.Radiobutton(seg, text=languages.LABELS[i], value=i,
+            label = languages.LABELS[i] + (" (beta)" if i in languages.BETA else "")
+            b = ttk.Radiobutton(seg, text=label, value=i,
                                 variable=self.var_speech_service, style="Seg.TRadiobutton",
                                 command=self._local_lang_picked)
             b.pack(side="left")
@@ -298,6 +300,8 @@ class SpeechTab:
             example.pack(anchor="w", pady=(2, 0))
             self._clickable(card, parts, radio)
             self._style_cards[style] = (card, parts, radio)
+        ttk.Label(box, text=_HINDI_BETA, style="CanvasMuted.TLabel").grid(
+            row=2, column=0, columnspan=3, sticky="w", pady=(10, 0))
         self._paint_hindi()
 
     def _paint_hindi(self):

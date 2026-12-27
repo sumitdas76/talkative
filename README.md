@@ -20,7 +20,7 @@ way.
 
 ## Privacy
 
-Talkative turns speech into text on your PC, in English and Hindi. There
+Talkative turns speech into text on your PC, in English and Hindi (beta). There
 is no account, and by default no server hears you. Once the voice model is
 downloaded, you can switch off your Wi-Fi and keep dictating.
 
@@ -68,8 +68,8 @@ click **More info → Run anyway**. No administrator rights are needed.
   - **English:** 0.2 GB of disk and about 0.9 GB of memory. The larger
     **Names and terms** model needs 0.7 GB of disk and about 1.6 GB of
     memory.
-  - **Mostly Hindi:** 0.7 GB of disk and about 1 GB of memory.
-  - **Hinglish** (optional): 0.9 GB of disk and about 1.4 GB of
+  - **Mostly Hindi** (beta): 0.7 GB of disk and about 1 GB of memory.
+  - **Hinglish** (beta, optional): 0.9 GB of disk and about 1.4 GB of
     memory.
   - Optional grammar polish (Optimize Narration) is a separate download.
 

@@ -45,6 +45,7 @@ _LIST = [
 
 IDS = [row[0] for row in _LIST]
 LABELS = {row[0]: row[1] for row in _LIST}
+BETA = {"hindi"}  # marked "(beta)" in Settings (user's decision, 2026-12-27)
 _CODE = {row[0]: row[2] for row in _LIST}
 _PROMPT = {row[0]: row[3] for row in _LIST}
 NAMES = {"hi": "Hindi", "pt": "Portuguese", "it": "Italian", "nl": "Dutch"}
