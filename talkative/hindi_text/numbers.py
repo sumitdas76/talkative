@@ -150,6 +150,11 @@ _SMALL_TABLE = """
 74 चौहतर
 75 पचहतर पिछहत्तर पिछत्तर पिचत्तर पचत्तर पछत्तर पिचहतर
 76 छियत्तर छिहतर
+15 पंदरा
+21 एककीस इककीस
+31 एकत्तीस एकतीस
+40 चालिस
+94 चौरानवें
 78 अठत्तर अट्ठहत्तर अठहतर अट्ठतर
 """
 
@@ -466,7 +471,41 @@ def model_percents(words):
             _replace(words, i, i + 2, w.dev + "%")
 
 
+def _grouped(words):
+    """"40 000", "3 20 000": one number Maya wrote in groups. Only when the
+    last group is 000, so two numbers side by side stay two."""
+    i = 0
+    while i < len(words):
+        end = i + 1
+        if re.fullmatch(r"[1-9][0-9]{0,2}", words[i].dev):
+            while end < len(words) and joined(words[end - 1], words[end]) and re.fullmatch(r"[0-9]{2,3}", words[end].dev):
+                end += 1
+                if words[end - 1].dev == "000" and not (
+                        end < len(words) and joined(words[end - 1], words[end]) and words[end].dev == "000"):
+                    break
+            if end > i + 1 and words[end - 1].dev == "000":
+                _replace(words, i, end, _indian(int("".join(w.dev for w in words[i:end]))))
+                end = i + 1
+            else:
+                end = i + 1
+        i = end
+
+
+def _clock(words):
+    """"ग्यारह पैंतीस बजे", "11 25 बजे" -> 11:35. "दस ग्यारह बजे" is around ten."""
+    for i in range(len(words) - 3, -1, -1):
+        pair = [int(w.dev) if w.dev.isascii() and w.dev.isdigit() else SMALL.get(w.p) for w in words[i:i + 2]]
+        if None in pair or words[i + 2].p not in _BAJE or any(w.done for w in words[i:i + 2]) \
+                or not joined(words[i], words[i + 1]) or not joined(words[i + 1], words[i + 2]):
+            continue
+        before = i and joined(words[i - 1], words[i]) and words[i - 1].p in _NUMBERISH
+        if 1 <= pair[0] <= 12 and 15 <= pair[1] <= 59 and not before:
+            _replace(words, i, i + 2, f"{pair[0]}:{pair[1]:02d}")
+
+
 def format_numbers(words):
+    _grouped(words)
+    _clock(words)
     _months(words)
     _latin_scales(words)
     _english_ones(words)

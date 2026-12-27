@@ -333,7 +333,7 @@ def _years(words):
         # "twenty thirty" and "nineteen twenty" may be a range: a year word decides
         ranged = (century == 19 and second == 20) or (century == 20 and second >= 30 and not second % 10)
         if (alone and after not in _NOT_YEAR and not (end < len(words) and words[end].every == "BHK")
-                and (not ranged or after in _YEAR_CUE or before in _YEAR_CUE)):
+                and (not ranged or after in _YEAR_CUE or before in _YEAR_CUE or _after(words, end + 1) == plain("दशक"))):
             _write(words, i, end, str(century * 100 + second))
             i += 1
             continue
