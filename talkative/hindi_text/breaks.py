@@ -234,6 +234,19 @@ def near(text, silences, speech):
     return out
 
 
+def own_marks(text):
+    """Maya writes some of its full stops as a lone "l" ("करना चाहिए l हर दिन").
+    The text without those that follow a verb, and the indexes of the words
+    they came after. Any other "l" ("size l चाहिए") stays."""
+    words, marked = [], set()
+    for word in text.split():
+        if word == "l" and words and _may_end([plain(w) for w in words], len(words) - 1):
+            marked.add(len(words) - 1)
+        else:
+            words.append(word)
+    return " ".join(words), marked
+
+
 def raw_pauses(words, pauses):
     """The Word objects the speaker paused after. `pauses` are (plain word,
     nth time it is said), so the words the rules merged don't shift them."""

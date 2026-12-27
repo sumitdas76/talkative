@@ -179,9 +179,9 @@ class MayaTranscriber:
         for part in parts:
             if part.size < RATE * MIN_SECONDS:
                 continue
-            text = to_devanagari(self._piece(part))
+            text, marked = breaks.own_marks(to_devanagari(self._piece(part)))
             silences, speech = speech_pieces.pauses(part, RATE, PAUSE_SECONDS)
-            paused |= {len(words) + i for i in breaks.near(text, silences, speech)}
+            paused |= {len(words) + i for i in marked | breaks.near(text, silences, speech)}
             words += text.split()
             # pieces are cut in the longest pause
             if words and len(parts) > 1:
