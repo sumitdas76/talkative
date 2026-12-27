@@ -155,6 +155,8 @@ _PARK_BEFORE = _set("पास ही यहाँ वहाँ बाहर स
 _CHECK_IN_BEFORE = _set("कितने कब का के की टाइम")
 
 
+_FEE_BEFORE = _set("प्रोसेसिंग लेट एनुअल एंट्री मंथली कोर्स जॉइनिंग मेंबरशिप कंसल्टेशन ट्यूशन एग्जाम "
+                   "एप्लीकेशन रजिस्ट्रेशन प्लेटफॉर्म डिलीवरी एडमिशन processing late annual entry monthly")
 _AWAITED = _set("रहता रहेगा था है")
 
 
@@ -195,6 +197,9 @@ def two_readings(words):
             awaited = before == plain("का") and any(
                 a == plain("को") and b in _AWAITED for a, b in zip(rest, rest[1:]))
             _fixed(w, latin="wait" if after in _WAIT_AFTER or awaited else "weight")
+        elif p == plain("फी"):  # "प्रोसेसिंग फी"; alone it may be "per"
+            if before in _FEE_BEFORE:
+                _fixed(w, latin="fee")
         elif p == plain("रीजन"):  # "इसका रीज़न", but "इस रीजन में"
             _fixed(w, latin="region" if after == plain("में") else "reason")
         elif p == plain("पार"):

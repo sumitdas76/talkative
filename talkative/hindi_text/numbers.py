@@ -319,6 +319,44 @@ def _months(words):
             w.dev = month
 
 
+_LATIN_SCALES = {"lakh": "लाख", "lakhs": "लाख", "crore": "करोड़", "crores": "करोड़"}
+_BIG = _words("लाख करोड़")
+
+
+def _figure(words, i):
+    """The digits word i will be written as ("5", "1.67"), else ""."""
+    shown = words[i].every or words[i].dev if 0 <= i < len(words) else ""
+    return shown if re.fullmatch(r"[0-9]{1,2}|[0-9]+\.[0-9]+", shown) else ""
+
+
+def _latin_scales(words):
+    """"पाँच lakh": Maya writes some of these in English letters."""
+    for i, w in enumerate(words[1:], 1):
+        scale = _LATIN_SCALES.get(w.dev.lower())
+        if scale and joined(words[i - 1], w) and (
+                words[i - 1].p in _NUMBERISH or _figure(words, i - 1)
+                or (words[i - 1].p in _MONEY and _figure(words, i - 2))):
+            w.dev = scale
+
+
+def _big_money(words):
+    """"1.67 लाख रुपये" with the figure already in digits: "₹1.67 लाख". Also
+    "6.67 रुपये लाख", as a model may order it, unless more money follows."""
+    for i in range(len(words) - 3, -1, -1):
+        figure = _figure(words, i)
+        if not figure or not joined(words[i], words[i + 1]) or not joined(words[i + 1], words[i + 2]):
+            continue
+        a, b = words[i + 1], words[i + 2]
+        if a.p in _BIG and b.p in _MONEY:
+            a.post = b.post
+        elif a.p in _MONEY and b.p in _BIG and _next(words, i + 3) not in _MONEY:
+            a.dev, a.post = b.dev, b.post
+        else:
+            continue
+        del words[i + 2]
+        words[i].every, words[i].locked = "₹" + figure, True
+
+
 def _convert(words, start, end):
     """Rewrite the run of number words words[start:end]; returns where to
     carry on."""
@@ -407,6 +445,7 @@ def model_percents(words):
 
 def format_numbers(words):
     _months(words)
+    _latin_scales(words)
     model_percents(words)
     i = 0
     while i < len(words):
@@ -430,3 +469,4 @@ def format_numbers(words):
                 and joined(words[end - 1], words[end]):
             end += 1
         i = _convert(words, i, end)
+    _big_money(words)
