@@ -49,7 +49,13 @@ _EN_YOU = re.compile(
     rf"|(?<!\S)यू(?= (?:are|{_I_VERBS})\b)")
 _CAPITAL_DAYS = frozenset("""monday tuesday wednesday thursday friday saturday sunday january february april
 june july august september october november december
-indian chinese american japanese english hindi nifty sensex""".split())
+indian chinese american japanese english hindi nifty sensex british french spanish italian swedish african australian
+indians american islam christian bible olympic wikipedia twitter skype tesla honda toyota yamaha nissan boeing ford
+mercedes pepsi nokia samsung bitcoin linux photoshop instagram facebook google paytm flipkart amazon microsoft
+paris washington london dubai bangkok myanmar ireland iceland finland norway denmark poland switzerland mexico texas
+florida boston california houston toronto sydney melbourne kenya uganda rwanda sudan lebanon zimbabwe cuba cyprus malta
+ukraine madrid hiroshima osaka kyoto moscow manchester cambridge oxford harvard wimbledon hollywood hitler trump clinton
+stalin lenin shakespeare einstein newton darwin churchill obama""".split())
 # Maya writes these small.
 _CAPITAL_FORMS = {"usa": "USA", "uk": "UK", "uae": "UAE", "india": "India", "covid": "Covid",
                   **{w: w.upper() for w in "emi sip gst upi otp lic ppf nps itr tds kyc atm eps roi ipo etf gdp".split()}}

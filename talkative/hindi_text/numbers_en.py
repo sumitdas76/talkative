@@ -7,8 +7,9 @@ stays as spoken; a wrong number is the worst failure.
 """
 
 from . import numbers
+from .lexicon import loan_key
 from .roman import plain
-from .tokens import joined
+from .tokens import joined, merge
 
 
 def _values(names, devanagari):
@@ -35,6 +36,21 @@ _SCALES = {plain(k): v for k, v in (("hundred", 100), ("हंड्रेड", 
                                      ("हन्ड्रेड", 100), ("हंड्रड", 100), ("हन्ड्रड", 100))}
 
 
+# Other spellings a model uses, matched loosely (short and long vowels, nukta).
+_SPELLED = {loan_key(w): spoken for spoken, names in (x.split("=") for x in (
+    "इलेवन=इलेवेन,एलेवन,इलेभेन ट्वेल्व=ट्वेल्भ थर्टीन=थर्टिन फिफ्टीन=फिफ्टिन,फिफ्टीन सिक्सटीन=सिक्सटिन,सिक्स्टीन "
+    "सेवनटीन=सेवनटिन,सेवेंटीन,सेवंटीन एटीन=एट्टीन नाइनटीन=नाइनटिन,नाइन्टीन,नायन्टीन,नाइंटीन ट्वेंटी=ट्वेंटि,ट्वंटी,ट्वेनटी "
+    "थर्टी=थर्टि,थर्ट्टी फोर्टी=फोर्टि,फॉर्टी फिफ्टी=फिफ्टि सिक्सटी=सिक्सटि,सिक्स्टी सेवेंटी=सेवंटी,सेवन्टी "
+    "एटी=एट्टी,एइटी नाइंटी=नाइन्टी,नायंटी,नायन्टी,नाइनटि").split()) for w in names.split(",")}
+
+
+def _spellings(words):
+    """The number names in the one spelling the rules below know."""
+    for w in words:
+        if not w.done and not w.dev.isascii() and w.p not in _EN:
+            w.dev = _SPELLED.get(loan_key(w.dev), w.dev)
+
+
 def _set(text):
     return {plain(w) for w in text.split()}
 
@@ -48,20 +64,24 @@ _HOMOPHONES = _set("टू फोर")
 # Counted things: digits from ten up.
 _COUNTED = _set("month months year years day days week weeks hour hours minute minutes second seconds people "
                 "मंथ मंथ्स ईयर ईयर्स इयर इयर्स डे डेज़ वीक वीक्स आवर्स मिनट मिनट्स सेकंड सेकंड्स पीपल "
-                "महीने महीना साल दिन हफ़्ते घंटे लोग")
+                "महीने महीना साल सालों वर्ष वर्षों वर्षीय दिन दिनों हफ़्ते घंटे लोग लोगों "
+                "countries country students employees kilometers kilometres")
 # "point ... one year" may be "point ..., in one year" with the "in" lost, and
 # the same for "two years": such a number stays in words.
 _TIMED = _COUNTED | _set("times बार टाइम्स ईयर्स")
 # After a singular (or a Hindi noun, which doesn't say), "twenty one" may be
 # "twenty" and "one year".
 _SINGULAR = _set("year month day week hour minute second ईयर इयर मंथ डे वीक आवर")
-_HINDI_UNIT = _set("साल महीने महीना दिन हफ़्ते घंटे लोग बार")
+_HINDI_UNIT = _set("साल वर्ष महीने महीना दिन हफ़्ते घंटे लोग बार")
 _FOR = plain("फॉर")
 _JOB = _set("job जॉब duty ड्यूटी shift शिफ्ट office ऑफिस ऑफ़िस")
 _PHONE = _set("आईफोन iphone iPhone आईपैड ipad iPad")
 _MODEL = {plain(k): v for k, v in (("प्रो", "Pro"), ("मैक्स", "Max"), ("प्लस", "Plus"), ("मिनी", "mini"))}
 _TIMES = {plain(k): v for k, v in (("डबल", 2), ("ट्रिपल", 3), ("double", 2), ("triple", 3))}
 _CUE = _set("number नंबर नम्बर otp ओटीपी pin पिन code कोड flat फ्लैट room रूम extension एक्सटेंशन")
+_HINDI = {}
+for _name, _n in numbers.SMALL.items():
+    _HINDI.setdefault(_n, _name)
 _SPOKEN = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 _YEAR_CUE = _set("में साल year सन in जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर")
 # After these, "twenty twenty" is the cricket format or a count, not a year.
@@ -320,6 +340,38 @@ def _years(words):
         i = end
 
 
+_OLD_YEAR_BEFORE = _set("सन year") | numbers.MONTHS
+
+
+def _old_years(words):
+    """"सन फिफ्टीन ट्वेंटी सेवन" is 1527: only when a year word or a month
+    stands before it, and nothing else that counts around it."""
+    i = 1
+    while i + 1 < len(words):
+        century = _EN.get(words[i].p.lower()) if _kind(words[i]) == "en" else None
+        end = _run(words, i)
+        rest = _whole([w.p.lower() for w in words[i + 1:end]]) if century in range(11, 19) and end > i + 1 else None
+        if rest and 10 <= rest < 100 and joined(words[i - 1], words[i]) \
+                and words[i - 1].p.lower() in _OLD_YEAR_BEFORE and _after(words, end) not in _NOT_YEAR | _POINT:
+            _write(words, i, end, str(century * 100 + rest))
+        i += 1
+
+
+def _tens_before_scale(words):
+    """"फिफ्टी हज़ार" is पचास हज़ार: the Hindi rules write it from there."""
+    i = 0
+    while i < len(words):
+        end = _run(words, i)
+        if end > i and _kind(words[i]) == "en" and _after(words, end) in numbers.SCALES \
+                and _after(words, end) != plain("सौ") and not (
+                    i and joined(words[i - 1], words[i]) and (_kind(words[i - 1]) or words[i - 1].p.lower() in _POINT)):
+            value = _whole([w.p.lower() for w in words[i:end]])
+            if value and 10 <= value < 100:
+                merge(words, i, end - i, _HINDI[value])
+                end = i + 1
+        i = max(end, i + 1)
+
+
 def _cued(words, start):
     """A word shortly before says a number to copy follows."""
     k = start - 1
@@ -386,6 +438,8 @@ def _digit_runs(words):
 
 
 def format_english(words):
+    _spellings(words)
+    _tens_before_scale(words)
     _office_hours(words)
     _phone_models(words)
     i = 0
@@ -397,6 +451,7 @@ def format_english(words):
                 continue
         i += 1
     _years(words)
+    _old_years(words)
     _digit_runs(words)
     i = 0
     while i < len(words):

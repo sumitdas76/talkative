@@ -5,7 +5,7 @@ words with two readings (पेन: pen or pain), names, and loanwords.
 # ruff: noqa: SIM905  (word lists read better as one string)
 
 from . import forms, lexicon, sounds
-from .numbers import SMALL
+from .numbers import SCALES, SMALL
 from .roman import plain
 from .tokens import merge, phrase_at
 
@@ -167,6 +167,9 @@ _PER_EACH = _set("शेयर पर्सन मंथ ईयर डे share 
 _SPACE = _set("सनलाइट सन मून स्पेस यूनिवर्स सैटेलाइट प्लैनेट ऑर्बिट sunlight sun moon space universe satellite planet orbit")
 _DEBT_AFTER = _set("इंस्ट्रूमेंट इंस्ट्रूमेंट्स फंड फंड्स फ़ंड फ़ंड्स मार्केट instruments instrument fund funds market")
 _AWAITED = _set("रहता रहेगा था है")
+_COUNT = set(SMALL) | set(SCALES) | _set("आधा ढाई डेढ़ कितने कुछ प्रति per")
+_TRACKED = _set("आईडी आइडी नंबर लिंक स्टेटस नम्बर id number link status")
+_TRACKED_BEFORE = _set("ऑर्डर पार्सल लाइव जीपीएस शिपमेंट कूरियर एक्सपेंस टाइम order parcel live gps shipment courier expense time")
 
 
 def two_readings(words):
@@ -206,6 +209,13 @@ def two_readings(words):
             awaited = before == plain("का") and any(
                 a == plain("को") and b in _AWAITED for a, b in zip(rest, rest[1:]))
             _fixed(w, latin="wait" if after in _WAIT_AFTER or awaited else "weight")
+        elif p == plain("ट्रैकिंग"):  # "ट्रैकिंग आईडी"; otherwise people go trekking
+            _fixed(w, latin="tracking" if after in _TRACKED or before in _TRACKED_BEFORE else "trekking")
+        elif p == plain("ग्राम"):  # "200 ग्राम"; "ग्राम पंचायत" is a village's
+            weighed = i and (words[i - 1].dev.isdigit() or words[i - 1].every or words[i - 1].p in _COUNT)
+            _fixed(w, latin="gram" if weighed else None)
+        elif p in (plain("एडवाइज़"), plain("एडवाइस")):
+            _fixed(w, latin="advise" if after in _WAIT_AFTER else "advice")
         elif p == plain("पर"):  # "किलोमीटर पर सेकेंड", "अर्निंग्स पर शेयर"
             if (after in _PER_TIME and after2 not in _set("हैंड hand")) or (before in _PER_BEFORE and after in _PER_EACH):
                 _fixed(w, latin="per")
