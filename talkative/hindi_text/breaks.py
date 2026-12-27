@@ -78,6 +78,7 @@ _DID = _set("किया किए किये")
 # A subject may also trail its sentence ("अच्छा है ये"), so more must follow.
 _SUBJECT = _set("मैं हम तुम आप तू वो वह ये यह")
 _MINE = _set("मेरा मेरी")
+_SOMETIMES = plain("कभी")
 _TIMES = _set("सुबह शाम रात दोपहर")
 
 # A clause opened by one of these: the next finite verb ends that clause, not
@@ -165,6 +166,8 @@ def _opens(ps, i):
     p, rest = ps[i], len(ps) - i
     if _leads(ps, i):
         return True
+    if p == _SOMETIMES:  # "... निकल जाता है। कभी कभी हमें ...", not "... है कभी कभी"
+        return rest > 4 and ps[i + 1] == p
     if p in _SUBJECT:
         return rest > 2 and not (p in _POINTS_BACK and _COMPLEMENT & set(ps[i + 1:i + 6]))
     if p in _OPEN:
