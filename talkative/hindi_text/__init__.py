@@ -239,9 +239,16 @@ def _end_mark(line, sentence, style):
         return line
     if punctuate.is_question(ps) or sentence[0].latin in _ASKING:
         return line + "?"
-    if style == "roman" or not _DEVANAGARI.search(line):
+    if style == "roman" or not _DEVANAGARI.search(line) or _english_sentence(line):
         return line + "."
     return line + _DANDA
+
+
+def _english_sentence(line):
+    """An English sentence with a Hindi word or two in it."""
+    shown = line.split()
+    hindi = sum(bool(_DEVANAGARI.search(w)) for w in shown)
+    return len(shown) >= 5 and hindi * 5 <= len(shown) and not _DEVANAGARI.search(shown[-1])
 
 
 # The first word of an English question ("Can you send me the report?").

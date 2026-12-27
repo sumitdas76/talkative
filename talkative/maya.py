@@ -23,7 +23,9 @@ from pathlib import Path
 import numpy as np
 
 from . import hardware, llama_engine, model_manager, speech_pieces
+from .hindi_text import breaks
 from .hindi_text.script import to_devanagari
+from .sravaani import PAUSE_SECONDS
 
 MODEL = "maya-q8.gguf"
 MMPROJ = "mmproj-q8.gguf"
@@ -173,5 +175,15 @@ class MayaTranscriber:
             parts = [p for p in parts if speech_pieces.has_speech(p, RATE)]
         if not self._server.loaded() and not self._start():
             raise MayaError("the engine couldn't start")
-        texts = [self._piece(p) for p in parts if p.size >= RATE * MIN_SECONDS]
-        return to_devanagari(" ".join(t for t in texts if t))
+        words, paused = [], set()
+        for part in parts:
+            if part.size < RATE * MIN_SECONDS:
+                continue
+            text = to_devanagari(self._piece(part))
+            silences, speech = speech_pieces.pauses(part, RATE, PAUSE_SECONDS)
+            paused |= {len(words) + i for i in breaks.near(text, silences, speech)}
+            words += text.split()
+            # pieces are cut in the longest pause
+            if words and len(parts) > 1:
+                paused.add(len(words) - 1)
+        return breaks.Paused(" ".join(words), paused)
