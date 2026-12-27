@@ -12,6 +12,7 @@ that would still fit are listed in english_sounds_hindi.txt.
 
 import functools
 import json
+import re
 import unicodedata
 from pathlib import Path
 
@@ -105,7 +106,16 @@ def heard(word):
     return squeeze(skeleton, slots)
 
 
-def _slot_cost(written, said):
+# For a word that is no known Hindi word: how the voice model bends English
+# vowels ("मल्टीपल", "मेन्टेन", "अफिस").
+_FITS_LOOSE = {
+    "@": ("349", "i1I85"), "a": ("349", "i125"), "A": ("14", "2539"), "j": ("Ii3", "y"), "Q": ("uUw", "9"),
+    "X": ("15", ""), "i": ("Ii3", "y1"), "I": ("yiI", "3"), "u": ("uU", "3w"), "e": ("8e3", "i2yI"),
+    "E": ("28", "e3"), "o": ("w5", "1Uu"), "O": ("56w", "1"),
+}
+
+
+def _slot_cost(written, said, table=_FITS):
     """How badly the vowels `written` fit the English vowels `said` (None: not
     at all)."""
     if not written:
@@ -113,7 +123,7 @@ def _slot_cost(written, said):
             return 0
         return len(said) if all(v in _WEAK for v in said) else None
     best = None
-    fits, loose = _FITS.get(written[0], ("", ""))
+    fits, loose = table.get(written[0], ("", ""))
     options = []
     if said and said[0] in fits:
         options.append((0, 1, 1))
@@ -126,19 +136,19 @@ def _slot_cost(written, said):
     if said and said[0] in _WEAK:
         options.append((1, 0, 1))
     for cost, w, v in options:
-        rest = _slot_cost(written[w:], said[v:])
+        rest = _slot_cost(written[w:], said[v:], table)
         if rest is not None and (best is None or cost + rest < best):
             best = cost + rest
     return best
 
 
-def cost(slots, pattern):
+def cost(slots, pattern, table=_FITS):
     """`pattern`: the English vowels, slot by slot, split by "."."""
     total = 0
     for i, (written, said) in enumerate(zip(slots, pattern.split("."))):
         if not i and said and not written:  # a word's first vowel is always written
             return None
-        c = _slot_cost(written, said)
+        c = _slot_cost(written, said, table)
         if c is None:
             return None
         total += c
@@ -148,6 +158,12 @@ def cost(slots, pattern):
 @functools.cache
 def _table():
     return json.loads((DATA_DIR / "english_sounds.json").read_text(encoding="utf-8"))
+
+
+@functools.cache
+def vocabulary():
+    """The common English words of the table, plurals and "-ing" forms too."""
+    return frozenset(entry.split(":")[0] for line in _table().values() for entry in line.split())
 
 
 @functools.cache
@@ -171,4 +187,64 @@ def matches(word, table=None):
         c = cost(slots, pattern)
         if c is not None and c <= (2 if len(skeleton) > 2 else 1) and (best is None or (c, rank) < best[:2]):
             best = (c, rank, english, len(skeleton))
+    return best
+
+
+@functools.cache
+def _hindi():
+    text = (DATA_DIR / "hindi_words.txt").read_text(encoding="utf-8")
+    return frozenset(line for line in text.splitlines() if not line.startswith("#"))
+
+
+_ENDINGS = sorted("""ों ें ियाँ ियां ियों ाएँ ाएं ाओं ुओं ूँगा ूंगा ूँगी ूंगी ेंगे ेगा ेगी ोगे ोगी ता ती ते ना ने नी
+कर के ा ी े ो ूँ ूं िए िये इए एँ एं ऊँ ऊं या यी ये ए ई ओ""".split(), key=len, reverse=True)
+
+
+@functools.lru_cache(4096)
+def is_hindi(word):
+    """True for a known Hindi word, or a form of one ("ख़रीदूँगी")."""
+    from .lexicon import loan_key
+
+    if loan_key(word) in _hindi():
+        return True
+    for end in _ENDINGS:
+        stem = word[:-len(end)]
+        if word.endswith(end) and len(stem) >= 2 and any(
+                loan_key(stem + more) in _hindi() for more in ("", "ा", "ी", "ना", "ता")):
+            return True
+    return False
+
+
+# The voice model's habits with English words ("फ्याक्टर", "नेगेटिभ", "मिटिङ").
+_HABITS = [(re.compile(a), b) for a, b in (
+    ("([क-ह])\u094dया(?=[क-ह])", r"\1ै"), ("ङ\u094d?ग?$", "ंग"), ("ङ\u094d?", "ं"), ("[ञण]", "न"), ("भ", "व"),
+    ("छ", "च"), ("ृ", "\u094dरि"), ("\u0901", "\u0902"), ("(?<![जफडढ])\u093c", ""), ("\u094d$", ""))]
+_ALSO = [(re.compile(a), b) for a, b in (
+    ("सन(?=\u094d?स?$|ल)", "शन"), ("एक\u094dज", "एग\u094dज"), ("एक\u094dज", "एक\u094dस"), ("स(?=िव|िय)", "श"))]
+
+
+def spellings(word):
+    """`word` without the voice model's habits: the usual ways to write it."""
+    s = unicodedata.normalize("NFD", word)
+    for habit, instead in _HABITS:
+        s = habit.sub(instead, s)
+    return dict.fromkeys([s] + [a.sub(b, s) for a, b in _ALSO])
+
+
+@functools.lru_cache(4096)
+def nearest(word):
+    """Like matches(), for a word that is not Hindi: its vowels may be bent
+    further. None when nothing English is near."""
+    best = None
+    for form in spellings(word):
+        found = heard(form)
+        if not found or len(found[0]) < 3:
+            continue
+        skeleton, slots = found
+        size = len(skeleton)
+        for rank, entry in enumerate(_table().get(skeleton, "").split()):
+            english, pattern = entry.split(":")
+            c = cost(slots, pattern, _FITS_LOOSE)
+            if c is not None and c <= min(size - 2, 3) and (best is None or (c, rank) < best[:2]):
+                best = (c, rank, english, size)
     return best

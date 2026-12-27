@@ -42,7 +42,7 @@
 
 [place]
 न्यूयॉर्क=New York; न्यूयार्क=New York; बेगूसराय=Begusarai; जौनपुर=Jaunpur; आज़मगढ़=Azamgarh; आजमगढ़=Azamgarh; मलेशिया=Malaysia; स्पेन=Spain; रशिया=Russia
-भारत=Bharat; इंडिया=India; दिल्ली=Delhi; मुंबई=Mumbai; कोलकाता=Kolkata; चेन्नई=Chennai; बेंगलुरु=Bengaluru
+भारत=Bharat; दिल्ली=Delhi; मुंबई=Mumbai; कोलकाता=Kolkata; चेन्नई=Chennai; बेंगलुरु=Bengaluru
 बेंगलुरू=Bengaluru; बैंगलोर=Bangalore; हैदराबाद=Hyderabad; अहमदाबाद=Ahmedabad; पुणे=Pune; सूरत=Surat; जयपुर=Jaipur
 लखनऊ=Lucknow; कानपुर=Kanpur; नागपुर=Nagpur; इंदौर=Indore; ठाणे=Thane; भोपाल=Bhopal; पटना=Patna; वडोदरा=Vadodara
 ग़ाज़ियाबाद=Ghaziabad; गाज़ियाबाद=Ghaziabad; लुधियाना=Ludhiana; आगरा=Agra; नासिक=Nashik; फ़रीदाबाद=Faridabad

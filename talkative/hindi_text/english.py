@@ -295,10 +295,51 @@ def compounds(words):
         a.latin, b.latin = first, second
 
 
+_ENDINGS = (("ेज" + chr(0x93C), "s"), ("ेस", "s"), (chr(0x94D) + "स", "s"), (chr(0x94D) + "ज" + chr(0x93C), "s"),
+            ("िंग", "ing"))
+
+
+def _with_ending(spelled):
+    """The list's word for `spelled`, or its plural or "-ing" form."""
+    known = lexicon.loan(spelled)
+    if known:
+        return known
+    for end, added in _ENDINGS:
+        stem = spelled.removesuffix(end)
+        word = stem != spelled and len(stem) > 3 and not sounds.is_hindi(stem) and lexicon.loan(stem)
+        if word and word.islower():
+            forms_of = (word + added, word.removesuffix("e") + added, word + word[-1] + added,
+                        word + "es", word.removesuffix("y") + "ies")
+            return next((f for f in (forms_of if added == "s" else forms_of[:3]) if f in sounds.vocabulary()), None)
+    return None
+
+
 def loans(words):
     for w in words:
         if not (w.done or w.locked):
             w.latin = lexicon.loan(w.dev)
+            if w.latin is None and not lexicon.is_protected(w.dev) and not sounds.is_hindi(w.dev):
+                w.latin = next((x for x in map(_with_ending, sounds.spellings(w.dev)) if x), None)
+    _pay(words)
+
+
+_PAID = _set("पर को से में बिल पैसे रुपये रुपए ईएमआई फीस किराया")
+_PAID_LATIN = frozenset("bill bills emi emis fees fee rent amount money loan loans tax taxes salary premium online cash".split())
+
+
+def _pay(words):
+    """"बिल पे करना", "time पर पे करना" (pay), not "घर पे करना" (at home);
+    and the credit score every bank asks for."""
+    for i in range(len(words) - 1):
+        a, b = words[i], words[i + 1]
+        if a.locked or not phrase_at(words, i, 2):
+            continue
+        before = words[i - 1] if i and phrase_at(words, i - 1, 2) else None
+        if a.dev == "पे" and not a.done and b.p in _KARNA and before and (
+                before.p in _PAID or (before.latin or before.dev).lower() in _PAID_LATIN):
+            a.latin = "pay"
+        elif a.dev.lower() in ("civil", "सिविल", "सिबिल") and (b.latin or b.dev).lower() == "score":
+            a.latin = "CIBIL"
 
 
 def _sure(word, found):
@@ -321,7 +362,7 @@ def _is_english(word):
 def by_sound(words):
     """Words the loan list doesn't have, found by how they sound. A short or
     loosely fitting one needs an English word beside it."""
-    found = {}
+    found, unknown = {}, set()
     for i, w in enumerate(words):
         # letter names ("आर सी सी") are spelling, not words
         if w.done or w.locked or lexicon.is_protected(w.dev) or w.p in sounds.hindi_words() or w.p in forms._LETTERS or w.dev in lexicon._UNSURE:
@@ -331,7 +372,14 @@ def by_sound(words):
             match = (match[0], match[1], _STRONG[w.p], match[3])
         if match:
             found[i] = match
-    sure = {i for i, m in found.items() if _sure(words[i], m)}
+        elif not sounds.is_hindi(w.dev):
+            # no Hindi word anyone knows: the English one it sounds like
+            match = sounds.nearest(w.dev)
+            if match:
+                found[i] = match
+                if match[0] <= match[3] - 4:
+                    unknown.add(i)
+    sure = unknown | {i for i, m in found.items() if _sure(words[i], m)}
     for i in sure:
         words[i].latin = found[i][2]
     # English spreads from word to word
