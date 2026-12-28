@@ -32,6 +32,7 @@ from . import (
     groq_direct,
     hindi_text,
     languages,
+    llama_engine,
     model_manager,
     secret_store,
     settings,
@@ -42,20 +43,27 @@ APP_NAME = "Talkative"
 GROQ_KEYS_URL = "https://console.groq.com/keys"
 
 # The line under the page title.
-# Settings text is label-like ("Offline", "Download", "Requires..."), not
+# Settings text is label-like ("Local", "Download", "Requires..."), not
 # conversational (user's decision, 2026-12-28).
-_LOCAL_LINE = "Status: Offline. Audio stays on this PC."
+_LOCAL_LINE = "Status: Local. Audio stays on this PC."
 _GROQ_LINE = "Status: Online. Audio is sent to Groq."
-_GROQ_PAUSED = "Status: Offline. Groq limit reached. Audio stays on this PC."
-_DIAG_LINE = ("Status: Offline. Diagnostic data is on: recordings are sent to "
+_GROQ_PAUSED = "Status: Local. Groq limit reached. Audio stays on this PC."
+_DIAG_LINE = ("Status: Local. Diagnostic data is on: recordings are sent to "
               "the developer.")
 # Beside the two section titles.
 _OFFLINE_NOTE = "Runs on this PC. No internet required. Unlimited."
 _OFFLINE_WAITS = "Backup. Used only when Groq is unavailable."
 _ONLINE_NOTE = "Runs on Groq servers. Requires internet and an API key."
 
-_WAIT_NOTE = "Text display: processing time for 10 seconds of speech."
-_GRAMMAR_TEXT = 'Optimize Narration: "S1-mini" by "Superwhisper". Runs on this PC. 0.5 GB.'
+# Under "Text display" on each card, after the model's own time.
+_WAIT_FOR = " for\n10 seconds of speech"
+# The model isn't named here (user, 2026-12-28); its licence wants the name
+# kept, so About > Credits, README and the notices file carry it.
+_GRAMMAR_TEXT = ("Runs on this PC. Download: 0.5 GB. Memory: "
+                 f"{model_manager.gb(model_manager.GRAMMAR_RAM_MB)}.")
+# What the engine really makes of these words (run through it, not made up).
+_GRAMMAR_EXAMPLE = ("Example: \u201csend it to ravi on monday no wait tuesday\u201d "
+                    "\u2192 \u201cSend it to Ravi on Tuesday.\u201d")
 # Groq's value among the voice radios; the others are model tiers.
 _GROQ = "groq"
 _LANGUAGE_NAMES = {"us_english": "English", "hindi": "Hindi"}
@@ -91,11 +99,11 @@ class SpeechTab:
         self._intro.pack(side="left", anchor="w")
         self._intro_state = None
 
-        self._offline_tag, self._offline_note = self._mode_head(f, "pc", "Offline")
+        self._offline_tag, self._offline_note = self._mode_head(f, "pc", "Local")
         self._build_models(f)
 
     def _mode_head(self, parent, icon, title, pady=(0, 8)):
-        """A section title, Offline or Online: (its Active / Inactive tag,
+        """A section title, Local or Online: (its Active / Inactive tag,
         the note beside it), filled in by _render_modes."""
         head = ttk.Frame(parent, style="Canvas.TFrame")
         head.pack(fill="x", pady=pady)
@@ -198,7 +206,7 @@ class SpeechTab:
         return f"{left} {'request' if left == 1 else 'requests'} left today"
 
     def _render_modes(self):
-        """The tags of the Offline and Online titles: one Active at a time."""
+        """The tags of the Local and Online titles: one Active at a time."""
         online = self._groq_in_use()
         if online:
             offline = ("Inactive", "PageOff.TLabel", _OFFLINE_WAITS)
@@ -505,12 +513,12 @@ class SpeechTab:
         elif self._groq_open:
             status = "Free key limit: about 100 requests per day."
         elif reached:
-            status = ("Offline model in use. Next Groq attempt in about "
+            status = ("Local model in use. Next Groq attempt in about "
                       f"{minutes} {'minute' if minutes == 1 else 'minutes'}.")
         elif near:
-            status = "At the limit, dictation switches to the offline model."
+            status = "At the limit, dictation switches to the local model."
         elif on:
-            status = "If Groq is unavailable, the offline model is used."
+            status = "If Groq is unavailable, the local model is used."
         elif saved:
             status = "API key saved. Select to use Groq."
         else:
@@ -595,7 +603,6 @@ class SpeechTab:
         cards.pack(fill="x")
         for col in (0, 1):
             cards.columnconfigure(col, weight=1, uniform="tile")
-        ttk.Label(f, text=_WAIT_NOTE, style="Note.TLabel").pack(anchor="w", pady=(6, 0))
 
         lower = self._lower = ttk.Frame(f, style="Canvas.TFrame")
         lower.pack(fill="x", pady=(14, 0))
@@ -649,22 +656,30 @@ class SpeechTab:
                             command=lambda t=tier, i=info: self._card_download(t, i))
         delete = ttk.Button(head, text="Delete", style="Soft.TButton",
                             command=lambda t=tier, i=info: self._model_delete(t, i))
-        line = self._part(parts, ttk.Label(box, text=info["card_line"], wraplength=360),
+        # The line, with Update beside it: neither the title row (Delete) nor
+        # the figures leave room for it. Same height with or without.
+        row = self._part(parts, ttk.Frame(box), "PickIn.TFrame")
+        row.pack(fill="x")
+        self._part(parts, ttk.Frame(row, width=1, height=30), "PickIn.TFrame").pack(side="left")
+        line = self._part(parts, ttk.Label(row, text=info["card_line"], wraplength=360),
                           "PickMuted.TLabel")
-        line.pack(anchor="w")
+        line.pack(side="left")
+        update = ttk.Button(row, text="Update", style="Get.TButton",
+                            command=lambda t=tier, i=info: self._card_download(t, i))
         sample = self._part(parts, ttk.Label(box, text=info["card_sample"], wraplength=360),
                             "PickSample.TLabel")
         if model_manager.is_hindi(info["size"]):
             sample.configure(font=(_HINDI_FONT, 13))
-        sample.pack(anchor="w", pady=(6, 0))
+        sample.pack(anchor="w", pady=(2, 0))
 
         # The three figures; while something is happening to the model, its
-        # progress takes their place. Same height either way.
+        # progress takes their place, with Cancel beside a download. Same
+        # height either way.
         mid = self._part(parts, ttk.Frame(box), "PickIn.TFrame")
         mid.pack(fill="x", pady=(8, 0))
         self._part(parts, ttk.Frame(mid, width=1, height=44), "PickIn.TFrame").pack(side="left")
         facts = self._part(parts, ttk.Frame(mid), "PickIn.TFrame")
-        figures = (("Text display", info["wait_10s"]),
+        figures = (("Text display", info["wait_10s"] + _WAIT_FOR),
                    ("Download", f"{info['download_gb']} GB"),
                    ("Memory", model_manager.gb(info["ram_mb"])))
         for i, (name, value) in enumerate(figures):
@@ -672,23 +687,24 @@ class SpeechTab:
                 self._part(parts, ttk.Frame(facts, width=1, height=34),
                            "PickLine.TFrame").grid(row=0, column=2 * i - 1, sticky="ns")
             cell = self._part(parts, ttk.Frame(facts), "PickIn.TFrame")
-            cell.grid(row=0, column=2 * i, sticky="w",
-                      padx=(0 if i == 0 else 14, 0 if i == 2 else 14))
+            cell.grid(row=0, column=2 * i, sticky="nw",
+                      padx=(0 if i == 0 else 10, 0 if i == 2 else 10))
             self._part(parts, ttk.Label(cell, text=name), "PickCap.TLabel").pack(anchor="w")
-            self._part(parts, ttk.Label(cell, text=value), "PickValue.TLabel").pack(anchor="w")
+            self._part(parts, ttk.Label(cell, text=value),
+                       "PickText.TLabel" if i == 0 else "PickValue.TLabel").pack(anchor="w")
         busy = self._part(parts, ttk.Frame(mid), "PickIn.TFrame")
         status = self._part(parts, ttk.Label(busy, wraplength=360), "PickText.TLabel")
         status.pack(anchor="w")
         bar = ttk.Progressbar(busy, mode="indeterminate", length=240)
         bar.pack(anchor="w", pady=(4, 0))
-        # Down here: the title row has no room for it beside Delete.
-        update = ttk.Button(mid, text="Update", style="Get.TButton",
-                            command=lambda t=tier, i=info: self._card_download(t, i))
+        cancel = ttk.Button(mid, text="Cancel", style="Soft.TButton",
+                            command=lambda t=tier, i=info: self._model_cancel(t, i))
         self._clickable(box, parts, radio)
         self._tiles[tier] = {
             "info": info, "box": box, "parts": parts, "radio": radio, "tag": tag,
             "facts": facts, "busy": busy, "status": status, "bar": bar,
-            "action": action, "delete": delete, "line": line, "update": update, "state": None, "look": None,
+            "action": action, "delete": delete, "line": line, "update": update,
+            "cancel": cancel, "state": None, "look": None,
         }
 
     # Model files nothing uses any more: a retired model, the grammar model
@@ -863,8 +879,10 @@ class SpeechTab:
         ttk.Label(head, text="Grammar check", style="SlimTitle.TLabel").pack(side="left")
         ttk.Label(head, text="Applies to", style="SlimMuted.TLabel").pack(
             side="left", padx=(14, 6))
-        for name in ("Offline", "Online"):
+        for name in ("Local", "Online"):
             ttk.Label(head, text=name, style="SlimTag.TLabel").pack(side="left", padx=(0, 6))
+        ttk.Label(body, text=_GRAMMAR_EXAMPLE, style="SlimMuted.TLabel").pack(
+            anchor="w", pady=(2, 0))
         line = ttk.Frame(body, style="SlimIn.TFrame")
         line.pack(anchor="w", pady=(2, 0))
         status = ttk.Label(line, text=_GRAMMAR_TEXT, style="SlimMuted.TLabel")
@@ -882,7 +900,7 @@ class SpeechTab:
         cancel = ttk.Button(buttons, text="Cancel", command=grammar_engine.cancel_download,
                             style="Slim.TButton")
         if not self._grammar_shown:
-            status.config(text="Optimize Narration: not enough memory on this PC.")
+            status.config(text="Not enough memory on this PC.")
         self._grammar_tile = {
             "cancel": cancel,
             "box": box, "status": status, "bar": bar, "switch": switch,
@@ -908,6 +926,8 @@ class SpeechTab:
         op = self._model_ops.get(tier)
         if op is not None:
             return op
+        if model_manager.downloading(size):
+            return "download"  # started before this window was opened
         # The app's own setup download (new install, or the move from
         # Cloud): shown as downloading, so nobody starts a second one.
         setting_up = getattr(self.model_controller, "setting_up", None)
@@ -954,11 +974,13 @@ class SpeechTab:
         # card, and the old files go on working until it is downloaded.
         update = (state in ("in_use", "not_in_use")
                   and model_manager.update_available(info["size"]))
-        look = (state, selected, backup, off, deletable, update)
+        cancel = state == "download" and model_manager.can_cancel(info["size"])
+        look = (state, selected, backup, off, deletable, update, cancel)
         if look == tile["look"]:
             return
         tile["look"] = look
-        for widget in (tile["tag"], tile["radio"], tile["action"], tile["delete"], tile["update"]):
+        for widget in (tile["tag"], tile["radio"], tile["action"], tile["delete"], tile["update"],
+                       tile["cancel"]):
             widget.pack_forget()
         tile["radio"].pack(side="right")
         if state == "in_use":
@@ -971,6 +993,8 @@ class SpeechTab:
             tile["delete"].pack(side="right", padx=(0, 10))
         if update:
             tile["update"].pack(side="right")
+        if cancel:
+            tile["cancel"].pack(side="right")
         tile["line"].config(text=info.get("update_line", "Update available.")
                             if update else info["card_line"])
         self._paint(tile["box"], tile["parts"], selected, off)
@@ -1033,7 +1057,7 @@ class SpeechTab:
                 pass  # the row goes back to Download
             except Exception as exc:
                 self._model_errors.append(
-                    f'Could not download "S1-mini" by "Superwhisper":\n{exc}'
+                    f"Could not download Grammar check:\n{exc}"
                 )
             finally:
                 self._grammar_op = None
@@ -1042,7 +1066,7 @@ class SpeechTab:
 
     def _grammar_delete(self):
         if not self._ask_delete(
-            'Delete Optimize Narration, "S1-mini" by "Superwhisper" (0.5 GB)?\n\n'
+            "Delete Grammar check (0.5 GB)?\n\n"
             "Dictation keeps working without it. You can download it again at any time."
         ) or self._grammar_op is not None:
             return
@@ -1119,12 +1143,15 @@ class SpeechTab:
 
     def _model_download(self, tier, info):
         self._model_ops[tier] = "download"
+        cancel = threading.Event()
 
         def work():
             ok = False
             try:
-                model_manager.download(info["size"])
-                ok = True
+                model_manager.download(info["size"], cancel=cancel)
+                ok = not cancel.is_set()  # pressed too late: it is here, but not switched to
+            except llama_engine.DownloadCancelled:
+                pass  # the card goes back to Download
             except Exception as exc:
                 self._model_errors.append(
                     f"Could not download “{info['card_title']}”:\n{exc}"
@@ -1144,6 +1171,19 @@ class SpeechTab:
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _model_cancel(self, tier, info):
+        """Stop this download. The model in use stays, also when this one was
+        picked to take over once it was here."""
+        model_manager.cancel_download(info["size"])
+        if self._use_after_download == tier:
+            self._use_after_download = None
+        if self._groq_off_after == tier:
+            self._groq_off_after = None
+        if self._language_after and self._language_after[0] == tier:
+            self._language_after = None
+        self._render_model_tile(tier)
+        self._show_download_progress(tier)
+
     def _show_download_progress(self, tier):
         """'Downloading… 37% (530 of 1446 MB)' and the bar's value, for a
         voice model `tier` or (None) the grammar model. Measured from the
@@ -1154,6 +1194,9 @@ class SpeechTab:
             needed = model_manager.GRAMMAR_DOWNLOAD_MB
         else:
             tile = self._tiles[tier]
+            if model_manager.cancelling(tile["info"]["size"]):
+                tile["status"].config(text="Cancelling…")
+                return
             done = model_manager.speech_download_mb(tile["info"]["size"])
             needed = tile["info"]["download_mb"]
         pct = model_manager.download_percent(done, needed)
@@ -1191,6 +1234,8 @@ class SpeechTab:
         self._language_after = (tier, service) if wanted else None
 
     def _card_download(self, tier, info):
+        if model_manager.downloading(info["size"]):
+            return
         # The model the language or the app is waiting for is used as soon
         # as it is here; any other is only downloaded.
         service = self.var_speech_service.get()
@@ -1201,7 +1246,7 @@ class SpeechTab:
         self._model_download(tier, info)
 
     def _voice_picked(self, tier, info):
-        if self._model_ops:
+        if self._model_ops or model_manager.downloading(info["size"]):
             return
         here = model_manager.is_downloaded(info["size"])
         groq = self._groq_chosen()

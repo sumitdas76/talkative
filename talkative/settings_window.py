@@ -1465,7 +1465,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                   darkcolor=[("focus", netb)])
         label("NetTitle.TLabel", net, nett, (semi, 12))
 
-        # The grammar strip, in its own colour: for Offline and Online alike.
+        # The grammar strip, in its own colour: for Local and Online alike.
         gram, gramb, gramt = c["gram"], c["gramb"], c["gramt"]
         frame("Slim.TFrame", "SumitSlimBox.background", [(None, gram, None)])
         style.configure("SlimIn.TFrame", background=gram)
@@ -2209,7 +2209,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                  "Hindi: SraVaani 1.0 by SPIRE Lab and ARTPARK, IISc (MIT), and "
                  "Maya Transcribe by Maya Research (Apache 2.0), both converted "
                  "to 8 bit.\n"
-                 'Optimize Narration: "S1-mini" by "Superwhisper".',
+                 'Grammar check: "S1-mini" by "Superwhisper".',
         ).pack(anchor="w")
 
     def _star_card(self, f):

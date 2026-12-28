@@ -794,7 +794,7 @@ class TalkativeApp:
             if self._no_model:
                 self.tray.notify(
                     "No speech model is installed. Open Settings, then the "
-                    "Speech page, to download one under Offline."
+                    "Speech page, to download one under Local."
                 )
             else:
                 self.tray.notify("Still loading the speech model, please wait...")
@@ -1573,7 +1573,7 @@ class TalkativeApp:
         except groq_direct.KeyRefused:
             if self._groq_refused_told != config.GROQ_KEY_DPAPI:
                 self._groq_refused_told = config.GROQ_KEY_DPAPI
-                self.tray.notify("Groq refused your key, so Talkative used the offline "
+                self.tray.notify("Groq refused your key, so Talkative used the local "
                                  "model. Check the key in Settings, Speech.")
             return None, "", "key refused"
         except groq_direct.KeyLimited as exc:
@@ -1596,7 +1596,7 @@ class TalkativeApp:
             left = groq_direct.left_today()
             self.tray.notify(f"Groq is close to today's limit: {left} "
                              f"{'request' if left == 1 else 'requests'} left. After that, "
-                             "Talkative goes on with the offline model.")
+                             "Talkative goes on with the local model.")
         if not text:
             return None, "", "empty answer"
         return text, screen, ""
@@ -1607,7 +1607,7 @@ class TalkativeApp:
         if self._groq_limit_told != today:
             self._groq_limit_told = today
             self.tray.notify("Your Groq limit is used up for now, so Talkative "
-                             "is using the offline model.")
+                             "is using the local model.")
 
     def _other_language(self, text, language):
         """Cleanup for a dictation in another language (languages.py):

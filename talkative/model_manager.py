@@ -77,7 +77,7 @@ MODELS = {
         "card_title": "Small and light",
         "card_line": "Recommended for most users. Supports accents.",
         "card_sample": "Can we move the meeting to Friday?",
-        "wait_10s": "About 1 s",
+        "wait_10s": "About 1 second",
         "tagline": "Fast and light",
         "approx": "about 0.2 GB",
         "download_gb": 0.2,
@@ -124,11 +124,12 @@ MODELS = {
         "label": "Best",
         "card_title": "Names and terms",
         # Not "the words in your Auto Text list": those reach the model only
-        # with ENABLE_RECOGNITION_BIAS, off by default. Names on screen do.
-        "card_line": "Recognizes names visible on the screen.",
+        # with ENABLE_RECOGNITION_BIAS, off by default. Names in the text
+        # before the cursor do (hotwords.terms).
+        "card_line": "Everything in Small and light. Also recognizes names.",
         "card_sample": "Send it to Ananya and Payel.",
         "update_line": "Update available. Fixes missing sentences.",
-        "wait_10s": "About 1 s",  # measured 0.76 s
+        "wait_10s": "About 1 second",  # measured 0.76 s
         "tagline": "Fast and accurate",
         "approx": "about 0.7 GB",
         "download_gb": 0.7,
@@ -182,7 +183,7 @@ MODELS = {
         "card_title": "Mostly Hindi",
         "card_line": "Hindi with some English words.",
         "card_sample": "कल शाम को घर आ जाना।",
-        "wait_10s": "Under 1 s",  # measured 0.30 s
+        "wait_10s": "Under 1 second",  # measured 0.30 s
         "tagline": "",
         "approx": "about 0.7 GB",
         "download_gb": 0.7,
@@ -208,7 +209,7 @@ MODELS = {
         "card_title": "Hinglish",
         "card_line": "Hindi and English in one sentence.",
         "card_sample": "Client को बोलो design ready है।",
-        "wait_10s": "About 2.5 s",  # measured 1.63 s and 2.23 s
+        "wait_10s": "About 2.5 seconds",  # measured 1.63 s and 2.23 s
         "tagline": "",
         "approx": "about 0.9 GB",
         "download_gb": 0.9,
@@ -539,15 +540,40 @@ def check_files(folder, files):
             if not (folder / name).is_file() or _sha256(folder / name) != want]
 
 
-def _download_sherpa(info, base=None):
+def _stop_if(cancel):
+    if cancel is not None and cancel.is_set():
+        raise llama_engine.DownloadCancelled("The download was cancelled.")
+
+
+def _progress_that_stops(cancel):
+    """The library has no way to stop a download, but it reports every piece
+    it gets to a progress bar: this one raises once `cancel` is set."""
+    from huggingface_hub import constants
+    from huggingface_hub.utils import tqdm
+
+    # Pieces of 10 MB would keep Cancel waiting on a slow connection.
+    constants.DOWNLOAD_CHUNK_SIZE = 1 << 20
+
+    class Progress(tqdm):
+        def update(self, n=1):
+            _stop_if(cancel)
+            return super().update(n)
+
+    return Progress
+
+
+def _download_sherpa(info, base=None, cancel=None):
     from huggingface_hub import snapshot_download
 
     d = sherpa_dir(info["size"], base)
     d.mkdir(parents=True, exist_ok=True)
     (d / VERIFIED_MARKER).unlink(missing_ok=True)
     snapshot_download(info["repo"], revision=info["revision"],
-                      allow_patterns=list(info["files"]), local_dir=str(d))
+                      allow_patterns=list(info["files"]), local_dir=str(d),
+                      tqdm_class=_progress_that_stops(cancel) if cancel else None)
+    _stop_if(cancel)
     bad = check_files(d, info["files"])
+    _stop_if(cancel)
     if bad:
         shutil.rmtree(d, ignore_errors=True)
         raise DownloadCheckFailed(
@@ -610,23 +636,80 @@ def apply_update(size, base=None):
     return True
 
 
-def download(size):
+# Voice models being downloaded now: size -> the event that cancels it, or
+# None for the setup's own download, which has no Cancel. Kept here, not in the
+# Settings window, so a window opened again still shows the download.
+_downloads = {}
+
+
+def downloading(size):
+    return size in _downloads
+
+
+def can_cancel(size):
+    cancel = _downloads.get(size)
+    return cancel is not None and not cancel.is_set()
+
+
+def cancelling(size):
+    cancel = _downloads.get(size)
+    return cancel is not None and cancel.is_set()
+
+
+def cancel_download(size):
+    cancel = _downloads.get(size)
+    if cancel is not None:
+        cancel.set()
+
+
+def download(size, cancel=None):
     """Blocking download into the app model folder (call from a worker
     thread). Raises on failure; a partial download is not reported as
     downloaded by is_downloaded (it checks for model.bin, or a sherpa
-    model's verified marker)."""
+    model's verified marker).
+
+    With `cancel` (a threading.Event), cancel_download(size) stops it: the
+    unfinished files are deleted and llama_engine.DownloadCancelled is raised. A
+    version already here is not touched by cancelling its update."""
+    updating = has_own_files(size) and update_available(size)
+    _downloads[size] = cancel
+    try:
+        _download(size, cancel)
+    except Exception as exc:
+        if cancel is None or not cancel.is_set():
+            raise
+        # Whatever stopped it (a dropped connection too), the user wanted out.
+        _discard_unfinished(size, updating)
+        raise llama_engine.DownloadCancelled("The download was cancelled.") from exc
+    finally:
+        _downloads.pop(size, None)
+
+
+def _discard_unfinished(size, updating):
+    if updating:
+        shutil.rmtree(sherpa_dir(size + UPDATE_SUFFIX), ignore_errors=True)
+    elif not has_own_files(size) or is_downloaded(size):
+        return
+    elif engine(size) == "maya":
+        llama_engine.remove_model(sherpa_dir(size))  # the engine too, unless "S1-mini" needs it
+    else:
+        shutil.rmtree(sherpa_dir(size), ignore_errors=True)
+
+
+def _download(size, cancel):
     if engine(size) == "maya":
         from . import maya
 
-        maya.download(sherpa_dir(size), MODELS[tier_for_size(size)]["files"], MAYA_BASE_URL)
+        maya.download(sherpa_dir(size), MODELS[tier_for_size(size)]["files"], MAYA_BASE_URL,
+                      cancel=cancel)
         return
     if has_own_files(size):
         info = pinned(size)
         if update_available(size):
-            _download_sherpa(dict(info, size=size + UPDATE_SUFFIX))
+            _download_sherpa(dict(info, size=size + UPDATE_SUFFIX), cancel=cancel)
             apply_update(size)
             return
-        _download_sherpa(info)
+        _download_sherpa(info, cancel=cancel)
         return
     from faster_whisper.utils import download_model
 
