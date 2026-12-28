@@ -545,12 +545,13 @@ def _icon(kind, color):
     else:
         # The outline of a cloud: its shape filled, then emptied again
         # slightly smaller; an arrow up inside.
-        for fill, t in ((color, 0), ((0, 0, 0, 0), 2.2)):
+        for fill, t in ((color, 0), ((0, 0, 0, 0), 2.6)):
             for cx, cy, r in ((9, 18, 8), (18, 12, 11), (27, 18, 8)):
                 d.ellipse(box(cx - r + t, cy - r + t, cx + r - t, cy + r - t), fill=fill)
             d.rectangle(box(9, 18, 27, 26 - t), fill=fill)
-        d.line(box(18, 22, 18, 13), fill=color, width=line)
-        d.line(box(14.5, 16, 18, 12.5, 21.5, 16), fill=color, width=line, joint="curve")
+        d.line(box(18, 22, 18, 13), fill=color, width=10)
+        d.line(box(14, 16.5, 18, 12.5, 22, 16.5), fill=color, width=10, joint="curve")
+        w, h = 24, 19  # level with the PC beside the other section title
     return img.resize((w, h), Image.LANCZOS)
 
 
@@ -570,11 +571,11 @@ _PAGES = ["Speech", "Auto Text", "Hotkeys", "Audio & Output", "General", "About"
 _ABOUT_WRAP = 370
 # The muted line under each page's title (Speech builds its own).
 _LINES = {
-    "Auto Text": f"Say the word on the left, and {APP_NAME} types the text on the right.",
-    "Hotkeys": "The key you use to talk.",
-    "Audio & Output": f"What {APP_NAME} hears you with, and where the text goes.",
-    "General": f"How {APP_NAME} starts, looks and remembers.",
-    "About": "Version, privacy and credits.",
+    "Auto Text": "Replaces a spoken word or phrase with the text you set.",
+    "Hotkeys": "Key and recording mode for dictation.",
+    "Audio & Output": "Microphone, playback device and text output.",
+    "General": "Startup, appearance, history and feedback.",
+    "About": "Version, updates, privacy and credits.",
 }
 
 
@@ -1518,6 +1519,12 @@ class _SettingsWindow(settings_speech.SpeechTab):
             style.layout(name, style.layout("NetTag.TLabel"))
             style.configure(name, background=under, foreground=c["netk"], font=(semi, 9),
                             padding=(8, 1))
+        # Active / Inactive beside the Speech page's section titles.
+        for name, source, ink in (("PageTag.TLabel", "Tag.TLabel", accent_fg),
+                                  ("PageOff.TLabel", "Backup.TLabel", fg)):
+            style.layout(name, style.layout(source))
+            style.configure(name, background=c["page"], foreground=ink, font=(semi, 9),
+                            padding=(8, 1))
         # The hotkey, large; and in its place while keys are awaited.
         style.configure("Key.TLabel", background=card, foreground=fg,
                         font=(fonts["display"], 18))
@@ -1685,16 +1692,16 @@ class _SettingsWindow(settings_speech.SpeechTab):
         box = self._section(f, None)
         self.fix_empty = ttk.Label(
             box, style="Muted.TLabel", wraplength=640,
-            text="No suggestions yet. When you correct a name or term Talkative "
-                 "typed, it's suggested here.",
+            text="No suggestions. Names and terms you correct after dictation "
+                 "appear here.",
         )
-        self.fix_head = ttk.Label(box, text="Suggested from your corrections",
+        self.fix_head = ttk.Label(box, text="Suggestions from your corrections",
                                   style="Section.TLabel")
         self.fix_tree = ttk.Treeview(
             box, columns=("heard", "typed", "times"), show="headings", height=2
         )
         self.fix_tree.heading("heard", text="Typed as", anchor="w")
-        self.fix_tree.heading("typed", text="You corrected it to", anchor="w")
+        self.fix_tree.heading("typed", text="Corrected to", anchor="w")
         self.fix_tree.heading("times", text="Times")
         self.fix_tree.column("heard", width=190)
         self.fix_tree.column("typed", width=270)
@@ -1766,11 +1773,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
         text = ttk.Frame(box)
         text.grid(row=0, column=0, sticky="w")
         self.var_history = tk.BooleanVar(value=config.ENABLE_HISTORY)
-        ttk.Label(text, text="Keep a history of what I've dictated",
+        ttk.Label(text, text="Dictation history",
                   style="Section.TLabel").pack(anchor="w")
         line = ttk.Frame(text)
         line.pack(anchor="w")
-        ttk.Label(line, text="Saved only on this device. Nothing is sent anywhere.",
+        ttk.Label(line, text="Stored only on this PC.",
                   style="Muted.TLabel").pack(side="left")
         self.history_status = ttk.Label(line, text="", style="Muted.TLabel")
         self.history_status.pack(side="left", padx=(8, 0))
@@ -1794,21 +1801,21 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.history_delete_btn.state(["!disabled"] if n else ["disabled"])
         self.history_status.config(
             text=(f"{n} saved dictation{'s' if n != 1 else ''}." if n
-                  else "Nothing saved."))
+                  else "No saved dictations."))
 
     def _history_delete(self):
         n = len(history.load())
         if not n or not messagebox.askyesno(
             "Delete history",
             f"Delete all {n} saved dictation{'s' if n != 1 else ''} from this "
-            "PC? This can't be undone.",
+            "PC? This cannot be undone.",
             parent=self.root,
         ):
             return
         if not history.clear():
             messagebox.showerror(
-                "Delete history", "The history couldn't be deleted: another program "
-                "may be using the file. Try again in a moment.", parent=self.root)
+                "Delete history", "History could not be deleted. The file may be open "
+                "in another program. Try again.", parent=self.root)
         self._history_refresh()
 
     def _open_history_viewer(self):
@@ -1821,14 +1828,14 @@ class _SettingsWindow(settings_speech.SpeechTab):
 
         ttk.Label(
             win, padding=(12, 10, 12, 4),
-            text="What you've dictated, most recent first.",
+            text="Dictations, most recent first.",
         ).pack(anchor="w")
 
         tree = ttk.Treeview(
             win, columns=("when", "text"), show="headings", height=10,
         )
         tree.heading("when", text="When")
-        tree.heading("text", text="What you said")
+        tree.heading("text", text="Text")
         tree.column("when", width=130)
         tree.column("text", width=320)
         tree.pack(fill="both", expand=True, padx=12, pady=4)
@@ -1837,7 +1844,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
             tree.delete(*tree.get_children())
             entries = list(reversed(history.load()))
             if not entries:
-                tree.insert("", "end", values=("", "No history yet."))
+                tree.insert("", "end", values=("", "No saved dictations."))
                 return
             for entry in entries:
                 tree.insert("", "end", values=(entry.get("time", ""), entry.get("text", "")))
@@ -1847,7 +1854,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         def clear():
             if messagebox.askyesno(
                 "Clear history", "Delete all saved dictation history? "
-                "This can't be undone."
+                "This cannot be undone."
             ):
                 history.clear()
                 refresh()
@@ -1880,15 +1887,15 @@ class _SettingsWindow(settings_speech.SpeechTab):
         )
         ttk.Frame(f, style="Canvas.TFrame", height=12).pack()
         self._mode_cards = self._choice_cards(f, self.var_hotkey_mode, [
-            ("hold", "Hold to talk", "Hold the key while you speak, then let go."),
+            ("hold", "Hold to talk", "Hold the key while speaking. Release to stop."),
             ("toggle", "Tap to talk",
-             "Tap to start, tap again to stop. Holding still works."),
+             "Tap to start. Tap again to stop. Holding also works."),
         ], wrap=270)
         ttk.Label(
             f, wraplength=620, style="Note.TLabel", justify="left",
-            text="Listening stops by itself after "
+            text="Maximum recording time: "
                  f"{config.TOGGLE_MAX_SECONDS // 60} minutes. Press Esc "
-                 "to cancel a dictation without typing it.",
+                 "to cancel a dictation.",
         ).pack(anchor="w", pady=(8, 0))
 
     def _show_hotkey(self, text, waiting=False):
@@ -1896,8 +1903,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.hotkey_label.config(text=text, style="KeyWait.TLabel" if waiting else "Key.TLabel")
         self.hotkey_btn.config(text="Listening…" if waiting else "Change")
         self.hotkey_hint.config(
-            text="Hold the key(s) you want, then let go." if waiting
-            else "Click Change, then hold the key(s) you want.")
+            text="Hold the new key or keys, then release." if waiting
+            else "Click Change, then hold the new key or keys.")
 
     def _capture_hotkey(self):
         if self._capturing:
@@ -1978,8 +1985,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._input_seen = config.INPUT_DEVICE
         ttk.Label(
             mic, wraplength=350, style="Muted.TLabel", justify="left",
-            text="If dictation hears nothing, the wrong microphone is "
-                 "selected. Takes effect from the next dictation.",
+            text="Select another microphone if no speech is detected. "
+                 "Applies from the next dictation.",
         ).pack(anchor="w", pady=(2, 0))
 
         out = self._section(right, None, first=True, grow=True)
@@ -1999,8 +2006,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.output_in_use.pack(anchor="w")
         ttk.Label(
             out, wraplength=350, style="Muted.TLabel", justify="left",
-            text="Talkative plays no sound. This switches the Windows "
-                 "playback device for every app, like the tray menu.",
+            text="Changes the Windows playback device for all apps.",
         ).pack(anchor="w", pady=(2, 0))
 
     def _mic_status(self):
@@ -2009,7 +2015,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         device = config.INPUT_DEVICE
         name = mic_warmup.device_key(device)
         if name is None:
-            return "In use now: no microphone found"
+            return "In use: no microphone found"
         long_names = [n for _, n in audio_devices.inputs()]
         name = next((n for n in long_names if n.startswith(name)), name)
         if device is None:
@@ -2018,15 +2024,15 @@ class _SettingsWindow(settings_speech.SpeechTab):
         measured = mic_warmup.measured_ms(device)
         if slow is not None:
             minutes = round(config.SLOW_MIC_KEEP_SECONDS / 60)
-            speed = (f"starts in {slow / 1000:.1f} s, so Talkative keeps it ready "
-                     f"for {minutes} minutes after each dictation")
+            speed = (f"start-up time {slow / 1000:.1f} s, kept ready for {minutes} "
+                     "minutes after each dictation")
         elif measured is not None:
-            speed = "starts instantly"
+            speed = "no start-up delay"
         elif mic_warmup.is_bluetooth(device):
-            speed = "Bluetooth, start-up speed not checked"
+            speed = "Bluetooth, start-up time not measured"
         else:
-            speed = "start-up speed not checked yet"
-        return f"In use now: {name}, {speed}."
+            speed = "start-up time not measured yet"
+        return f"In use: {name}, {speed}."
 
     def _refresh_devices(self):
         """Keep the "In use now" lines current while Settings is open
@@ -2044,7 +2050,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 self.mic_in_use.config(text=self._mic_status())
                 default = next((n for _, n, d in audio_devices.outputs() if d), None)
                 self.output_in_use.config(
-                    text=f"In use now: {default}." if default else "In use now: none found.")
+                    text=f"In use: {default}." if default else "In use: none found.")
         except Exception:
             logging.getLogger(__name__).debug("device refresh failed", exc_info=True)
         self.root.after(2000, self._refresh_devices)
@@ -2054,11 +2060,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self.var_space = tk.BooleanVar(value=config.APPEND_SPACE)
         self.var_enter = tk.BooleanVar(value=config.PRESS_ENTER_AFTER)
 
-        self._heading(f, "Where should the text go?", pady=(10, 6))
+        self._heading(f, "Text output", pady=(10, 6))
         self._insert_cards = self._choice_cards(f, self.var_insert, [
             ("type", "Type into the active application",
-             "The text appears where your cursor is."),
-            ("clipboard", "Copy to clipboard only", "You paste it yourself with Ctrl+V."),
+             "Text is inserted at the cursor."),
+            ("clipboard", "Copy to clipboard only", "Paste with Ctrl+V."),
         ], wrap=270)
 
         box = self._section(f, None)
@@ -2075,8 +2081,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
                             style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
         ttk.Label(
             box, wraplength=640, style="Muted.TLabel", justify="left",
-            text="Undo: press Ctrl+Z in the target application. Each "
-                 "dictation is inserted as a single edit.",
+            text="Undo: Ctrl+Z in the target application removes the whole "
+                 "dictation.",
         ).pack(anchor="w", pady=(2, 0))
 
     def _tab_about(self, f):
@@ -2102,7 +2108,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                   style="Section.TLabel").pack(anchor="w")
         self.check_updates_label = ttk.Label(
             text, style="Muted.TLabel", wraplength=210, justify="left",
-            text=("Updates come from the Microsoft Store."
+            text=("Updated through the Microsoft Store."
                   if packaging.is_store_build() else ""),
         )
         self.check_updates_label.pack(anchor="w")
@@ -2124,12 +2130,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # history, feedback, diagnostics -- are in PRIVACY.md.
         ttk.Label(
             box, wraplength=_ABOUT_WRAP, justify="left",
-            text="Speech is turned into text on this PC. Your audio and what "
-                 "you dictate are not sent anywhere unless you use your "
-                 "own Groq key (Speech page) or turn on "
-                 "diagnostic data.",
+            text="Speech is processed on this PC. Audio and text are sent out "
+                 "only if online mode (Speech page) or diagnostic data is "
+                 "turned on.",
         ).pack(anchor="w")
-        link = ttk.Label(box, text="Read the privacy policy", cursor="hand2",
+        link = ttk.Label(box, text="Privacy policy", cursor="hand2",
                          foreground=self._link, takefocus=True)
         link.pack(anchor="w", pady=(2, 0))
         open_policy = lambda e=None: webbrowser.open(config.PRIVACY_URL)  # noqa: E731
@@ -2139,16 +2144,16 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._heading(right, "Diagnostic data", online=True, pady=(0, 6))
         self.var_diagnostics = tk.BooleanVar(value=config.SEND_DIAGNOSTICS)
         self._diag_cards = self._choice_cards(right, self.var_diagnostics, [
-            (True, "Send diagnostic data to help fix problems", None),
-            (False, "Don't send diagnostic data", None),
+            (True, "Send diagnostic data", None),
+            (False, "Do not send diagnostic data", None),
         ], wrap=320, stacked=True)
         # The question is asked only when "Send" is picked.
         self._diag_cards[True][1].config(command=self._diagnostics_changed)
         ttk.Label(
             right, wraplength=_ABOUT_WRAP, style="Note.TLabel", justify="left",
-            text="Diagnostic data is what you said, what was typed, and the "
-                 "recording of each dictation. It goes to Sumit only, is "
-                 "kept for 30 days, then deleted. Your diagnostic ID: "
+            text="Includes the recording, the recognized text and the typed "
+                 "text of each dictation. Visible only to the developer. "
+                 "Deleted after 30 days. Diagnostic ID: "
                  + feedback.install_id()[:8],
         ).pack(anchor="w", pady=(6, 0))
 
@@ -2160,7 +2165,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         row.columnconfigure(0, weight=1)
         head = ttk.Frame(row)
         head.grid(row=0, column=0, sticky="w")
-        ttk.Label(head, text="Send the anonymous usage count",
+        ttk.Label(head, text="Send anonymous usage count",
                   style="Section.TLabel").pack(side="left")
         ttk.Label(head, text="Uses internet", style="CardNetTag.TLabel").pack(
             side="left", padx=(8, 0))
@@ -2169,8 +2174,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
                         style="Switch.TCheckbutton").grid(row=0, column=1, sticky="e")
         ttk.Label(
             count, wraplength=_ABOUT_WRAP, style="Muted.TLabel", justify="left",
-            text="Once a day: the version, how it was installed, and roughly how "
-                 "many dictations. No ID and nothing you dictate.",
+            text="Sent once a day: version, installation type and approximate "
+                 "number of dictations. No ID and no dictated text.",
         ).pack(anchor="w", pady=(2, 0))
 
         # Credits for the bundled engines and downloaded models (CC BY 4.0
@@ -2241,7 +2246,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 text = updater.check_now()
             except Exception:
                 logging.getLogger(__name__).exception("manual update check failed")
-                text = "Something went wrong while checking. Please try again."
+                text = "Update check failed. Try again."
             self.overlay.build(lambda: show(text))
 
         threading.Thread(target=work, daemon=True).start()
@@ -2252,14 +2257,13 @@ class _SettingsWindow(settings_speech.SpeechTab):
         ok = messagebox.askyesno(
             APP_NAME,
             "Send diagnostic data?\n\n"
-            "From now on, every dictation sends Sumit:\n"
-            "• the recording of what you said\n"
-            "• what was heard, each cleanup step, and what was typed\n"
-            "• your Talkative settings and version\n\n"
-            "It's kept for 30 days to find and fix problems, then deleted. "
-            "It's never shared or sold. You can turn this off here at any time.\n\n"
-            "Don't turn this on if you dictate things you wouldn't want "
-            "someone else to read or hear.",
+            "Every dictation will send the developer:\n"
+            "• the voice recording\n"
+            "• the recognized text, each cleanup step and the typed text\n"
+            "• Talkative settings and version\n\n"
+            "Used only to find and fix problems. Deleted after 30 days. Never "
+            "shared or sold. Can be turned off here at any time.\n\n"
+            "Do not turn this on if you dictate confidential information.",
             parent=self.root,
         )
         if not ok:
@@ -2277,8 +2281,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         self._card_head(text, "Send feedback", online=True)
         ttk.Label(
             text, style="Muted.TLabel",
-            text="Send a message straight to Sumit. A reply, if there is "
-                 "one, will show up here.",
+            text="Send a message to the developer. Replies appear here.",
         ).pack(anchor="w")
         self.feedback_open_btn = ttk.Button(head, style="Soft.TButton",
                                             command=self._toggle_feedback)
@@ -2392,7 +2395,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 else:
                     log.warning("feedback send failed: %s", error)
                     self.feedback_status.config(
-                        text="Could not send. Please try again later."
+                        text="Sending failed. Try again later."
                     )
             self.root.after(0, update)
 
@@ -2440,7 +2443,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 if audio_devices.set_default_output(self._output_devices[pick][0]):
                     self._output_start = pick
                 else:
-                    messagebox.showwarning(APP_NAME, "Couldn't switch the playback device.",
+                    messagebox.showwarning(APP_NAME, "The playback device could not be changed.",
                                            parent=self.root)
         except Exception:
             logging.getLogger(__name__).exception("playback device switch failed")

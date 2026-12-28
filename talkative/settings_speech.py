@@ -42,21 +42,25 @@ APP_NAME = "Talkative"
 GROQ_KEYS_URL = "https://console.groq.com/keys"
 
 # The line under the page title.
-_LOCAL_LINE = "Your voice stays on this PC. No internet needed."
-_GROQ_LINE = "Online: your voice is sent to Groq."
-_GROQ_PAUSED = "Groq's limit is used up for now, so your voice stays on this PC."
-_PC_OFF = "Not in use while Groq is on. Takes over if Groq can't."
-_DIAG_LINE = ("Your voice becomes text on this PC. Diagnostic data is on, so "
-              "recordings are sent to the developer.")
+# Settings text is label-like ("Offline", "Download", "Requires..."), not
+# conversational (user's decision, 2026-12-28).
+_LOCAL_LINE = "Status: Offline. Audio stays on this PC."
+_GROQ_LINE = "Status: Online. Audio is sent to Groq."
+_GROQ_PAUSED = "Status: Offline. Groq limit reached. Audio stays on this PC."
+_DIAG_LINE = ("Status: Offline. Diagnostic data is on: recordings are sent to "
+              "the developer.")
+# Beside the two section titles.
+_OFFLINE_NOTE = "Runs on this PC. No internet required."
+_OFFLINE_WAITS = "Backup. Used only when Groq is unavailable."
+_ONLINE_NOTE = "Runs on Groq servers. Requires internet and an API key."
 
-_QUESTIONS = {"us_english": "What matters to you?", "hindi": "How do you speak?"}
-_WAIT_NOTE = "Text display: the wait after you speak for 10 seconds."
-_GRAMMAR_TEXT = '"S1-mini" by "Superwhisper": small grammar fixes, on this PC. 0.5 GB.'
+_WAIT_NOTE = "Text display: processing time for 10 seconds of speech."
+_GRAMMAR_TEXT = 'Grammar correction, offline: "S1-mini" by "Superwhisper". 0.5 GB.'
 _LANGUAGE_NAMES = {"us_english": "English", "hindi": "Hindi"}
 
 # Hindi's output styles (hindi_text): (id, label), and the sentence each is
 # shown with, converted by the same rules that type a dictation.
-_HINDI_BETA = "Hindi is in beta and mishears some words. Read the text over before you send it."
+_HINDI_BETA = "Beta: recognition errors are possible. Review the text before sending."
 _HINDI_STYLES = (("roman", "English letters"), ("devanagari", "Hindi letters"),
                  ("mixed", "Mixed"))
 _HINDI_EXAMPLE = "कल की मीटिंग 5:30 बजे है।"
@@ -85,15 +89,22 @@ class SpeechTab:
         self._intro.pack(side="left", anchor="w")
         self._intro_state = None
 
-        head = ttk.Frame(f, style="Canvas.TFrame")
-        head.pack(fill="x", pady=(0, 8))
-        ttk.Label(head, image=self._icons["pc"], style="Canvas.TLabel").pack(
-            side="left", padx=(0, 8))
-        ttk.Label(head, text="On this PC", style="SpeechHead.TLabel").pack(side="left")
-        self._question = ttk.Label(head, style="CanvasMuted.TLabel")
-        self._question.pack(side="left", padx=(8, 0))
-
+        self._offline_tag, self._offline_note = self._mode_head(f, "pc", "Offline")
         self._build_models(f)
+
+    def _mode_head(self, parent, icon, title, pady=(0, 8)):
+        """A section title, Offline or Online: (its Active / Inactive tag,
+        the note beside it), filled in by _render_modes."""
+        head = ttk.Frame(parent, style="Canvas.TFrame")
+        head.pack(fill="x", pady=pady)
+        ttk.Label(head, image=self._icons[icon], style="Canvas.TLabel").pack(
+            side="left", padx=(0, 8))
+        ttk.Label(head, text=title, style="SpeechHead.TLabel").pack(side="left")
+        tag = ttk.Label(head, style="PageOff.TLabel")
+        tag.pack(side="left", padx=(8, 0))
+        note = ttk.Label(head, style="CanvasMuted.TLabel")
+        note.pack(side="left", padx=(10, 0))
+        return tag, note
 
     def _build_local_lang(self, parent):
         """English / Hindi, one switch (a third segment for someone whose
@@ -168,8 +179,8 @@ class SpeechTab:
             return "need", need
         if self._groq_in_use():
             if groq_direct.limit_state() == "near":
-                return "need", (f"{_GROQ_LINE} {self._groq_left_text()}, "
-                                "then this PC takes over.")
+                return "need", (f"{_GROQ_LINE} Limit almost reached: "
+                                f"{self._groq_left_text()}.")
             return "online", _GROQ_LINE
         if config.SEND_DIAGNOSTICS:
             return "diagnostics", _DIAG_LINE
@@ -184,17 +195,26 @@ class SpeechTab:
             return ""
         return f"{left} {'request' if left == 1 else 'requests'} left today"
 
-    def _render_question(self):
-        """Beside "On this PC": the question the cards answer, or that they
-        are off while Groq does the work."""
-        service = self.var_speech_service.get()
-        text = _PC_OFF if self._groq_in_use() else _QUESTIONS.get(
-            service, _QUESTIONS["us_english"])
-        if str(self._question.cget("text")) != text:
-            self._question.config(text=text)
+    def _render_modes(self):
+        """The tags of the Offline and Online titles: one Active at a time."""
+        online = self._groq_in_use()
+        if online:
+            offline = ("Inactive", "PageOff.TLabel", _OFFLINE_WAITS)
+        elif self._local_need():
+            offline = ("Not ready", "PageOff.TLabel", _OFFLINE_NOTE)
+        else:
+            offline = ("Active", "PageTag.TLabel", _OFFLINE_NOTE)
+        for tag, note, (text, style, line) in (
+                (self._offline_tag, self._offline_note, offline),
+                (self._online_tag, self._online_note,
+                 ("Active", "PageNetTag.TLabel", _ONLINE_NOTE) if online
+                 else ("Inactive", "PageOff.TLabel", _ONLINE_NOTE))):
+            if (str(tag.cget("text")), str(note.cget("text"))) != (text, line):
+                tag.config(text=text, style=style)
+                note.config(text=line)
 
     def _render_intro(self):
-        self._render_question()
+        self._render_modes()
         state = self._intro_line()
         if state != self._intro_state:
             self._intro_state = state
@@ -240,16 +260,16 @@ class SpeechTab:
             have = model_manager.model_for_language(service, config.PREVIOUS_VOICE_MODEL)
             tier = model_manager.tier_for_size(have) if have else tier
             info = model_manager.MODELS[tier]
-            need = f"{languages.LABELS[service]} needs the {name(tier)} model."
+            need = f"{languages.LABELS[service]} requires the {name(tier)} model."
             state = self._model_tile_state(tier, info["size"])
             if not model_manager.offered(tier):
-                return f"{need} It needs more memory than this PC has."
+                return f"{need} Not enough memory on this PC."
             if state == "download":
-                return f"{need} It is downloading."
+                return f"{need} Download in progress."
             if state == "load":
-                return f"{need} It is loading."
+                return f"{need} Loading."
             if model_manager.is_downloaded(info["size"]):
-                return f"{need} Pick it below."
+                return f"{need} Select it below."
             return f"{need} Download it below ({info['download_gb']} GB)."
         if model_manager.is_downloaded(size):
             return ""
@@ -257,17 +277,17 @@ class SpeechTab:
         info = model_manager.MODELS[tier]
         chosen = name(tier)
         old = model_manager.tier_for_size(self._active_size() or "")
-        until = f" Dictation uses {name(old)} until then." if old and old != tier else ""
+        until = f" {name(old)} is used until then." if old and old != tier else ""
         if self._model_tile_state(tier, info["size"]) == "download":
-            return f"Downloading {chosen}." + (until or " Dictation starts when it's ready.")
+            return f"Downloading {chosen}." + (until or " Dictation starts when complete.")
         if until:
-            return f"{chosen} isn't downloaded yet.{until}"
+            return f"{chosen} is not downloaded.{until}"
         current = [t for t in model_manager.tiers_for(service) if model_manager.offered(t)]
         others = [name(t) for t in current
                   if t != tier and model_manager.is_downloaded(model_manager.MODELS[t]["size"])]
         if others:
-            return f"{chosen} isn't downloaded. Download it below, or pick {others[0]}."
-        return (f"Dictation needs a voice model. Download "
+            return f"{chosen} is not downloaded. Download it, or select {others[0]}."
+        return (f"Voice model required. Download "
                 f"{' or '.join(name(t) for t in current)} below.")
 
     # ---------------- cards ----------------
@@ -298,9 +318,9 @@ class SpeechTab:
 
         for widget in [box] + [w for w, _ in parts if not isinstance(w, ttk.Radiobutton)]:
             widget.bind("<Button-1>", click)
-        radio.bind("<Return>", lambda e: radio.invoke())
-        radio.bind("<FocusIn>", lambda e: box.state(["focus"]))
-        radio.bind("<FocusOut>", lambda e: box.state(["!focus"]))
+        radio.bind("<Return>", lambda e=None: radio.invoke())
+        radio.bind("<FocusIn>", lambda e=None: box.state(["focus"]))
+        radio.bind("<FocusOut>", lambda e=None: box.state(["!focus"]))
 
     # ---------------- Hindi ----------------
 
@@ -308,7 +328,7 @@ class SpeechTab:
         """"Write it in", shown while Hindi is the language. Acts at once,
         like the model cards."""
         box = self._hindi_box = ttk.Frame(f, style="Canvas.TFrame")
-        ttk.Label(box, text="Write it in", style="SpeechHead.TLabel").grid(
+        ttk.Label(box, text="Output script", style="SpeechHead.TLabel").grid(
             row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
         self.var_hindi_style = tk.StringVar(value=config.HINDI_STYLE)
         self._style_cards = {}
@@ -347,7 +367,7 @@ class SpeechTab:
         """What goes under the cards: for English the grammar model and the
         online strip, for Hindi how to write it."""
         service = self.var_speech_service.get()
-        self._render_question()
+        self._render_modes()
         show = {"us_english": self._english_box, "hindi": self._hindi_box}.get(service)
         for box in (self._english_box, self._hindi_box):
             if box is not show and box.winfo_manager():
@@ -367,11 +387,10 @@ class SpeechTab:
         self._groq_clear = False  # empty the entry after a saved key
         self._groq_state = None
         self._groq_open = False   # the key field instead of the description
+        self._online_tag, self._online_note = self._mode_head(f, "cloud", "Online")
         net = self._groq_box = ttk.Frame(f, style="Net.TFrame", padding=(16, 8))
-        net.pack(fill="x", pady=(12, 0))
+        net.pack(fill="x")
         net.columnconfigure(1, weight=1)
-        ttk.Label(net, image=self._icons["cloud"], style="Net.TLabel").grid(
-            row=0, column=0, padx=(0, 14))
         body = ttk.Frame(net, style="NetIn.TFrame")
         body.grid(row=0, column=1, sticky="w")
         # A strut: the strip keeps one height in every state.
@@ -380,20 +399,19 @@ class SpeechTab:
         top = ttk.Frame(body, style="NetIn.TFrame")
         top.grid(row=0, column=0, sticky="w")
         self._groq_info = ttk.Frame(top, style="NetIn.TFrame")
-        ttk.Label(self._groq_info, text="Online, with Groq", style="NetTitle.TLabel").pack(
+        ttk.Label(self._groq_info, text="Groq", style="NetTitle.TLabel").pack(
             side="left")
         self._groq_tag = ttk.Label(self._groq_info, style="NetTag.TLabel")
-        self._groq_tag.pack(side="left", padx=(8, 0))
         self.groq_left = ttk.Label(self._groq_info, style="Net.TLabel")
         self.groq_left.pack(side="left", padx=(12, 0))
         self._groq_form = ttk.Frame(top, style="NetIn.TFrame")
-        ttk.Label(self._groq_form, text="Groq key", style="Net.TLabel").pack(side="left")
+        ttk.Label(self._groq_form, text="API key", style="Net.TLabel").pack(side="left")
         self.var_groq_key = tk.StringVar()
         self.groq_entry = ttk.Entry(self._groq_form, textvariable=self.var_groq_key,
                                     show="•", width=34, style="Net.TEntry")
         self.groq_entry.pack(side="left", padx=(8, 8))
         self.groq_entry.bind("<Return>", lambda e: self._groq_check())
-        self.groq_check = ttk.Button(self._groq_form, text="Check and use",
+        self.groq_check = ttk.Button(self._groq_form, text="Verify and use",
                                      style="Go.Net.TButton", command=self._groq_check)
         self.groq_check.pack(side="left")
 
@@ -450,9 +468,12 @@ class SpeechTab:
 
         reached, near = on and limit == "reached", on and limit == "near"
         self._groq_tag.config(
-            text=("Limit reached" if reached else "Almost at the limit" if near
-                  else "In use" if on else "Uses internet"),
-            style="NetWarn.TLabel" if reached or near else "NetTag.TLabel")
+            text="Limit reached" if reached else "Limit almost reached" if near else "",
+            style="NetWarn.TLabel")
+        if reached or near:
+            self._groq_tag.pack(side="left", padx=(8, 0), before=self.groq_left)
+        else:
+            self._groq_tag.pack_forget()
         self._groq_box.state(["selected" if on and not reached else "!selected"])
         self.groq_left.config(text=self._groq_left_text() if on and not reached else "")
         if self._groq_open:
@@ -472,27 +493,27 @@ class SpeechTab:
                 self.groq_remove.pack(side="left", padx=(8, 0))
 
         if self._groq_busy:
-            status = "Checking the key…"
+            status = "Verifying the API key…"
         elif self._groq_result:
             status = self._groq_result
         elif refused:
-            status = "Groq refused the saved key. Paste a new one."
+            status = "API key rejected by Groq. Enter a new key."
         elif stored and not saved:
-            status = "The saved key can't be read on this PC. Paste it again."
+            status = "The saved API key cannot be read on this PC. Enter it again."
         elif self._groq_open:
-            status = "A free key allows about 100 dictations a day."
+            status = "Free key limit: about 100 requests per day."
         elif reached:
-            status = ("This PC is doing the work. Groq is tried again in about "
+            status = ("Offline model in use. Next Groq attempt in about "
                       f"{minutes} {'minute' if minutes == 1 else 'minutes'}.")
         elif near:
-            status = "When it runs out, this PC takes over by itself."
+            status = "At the limit, dictation switches to the offline model."
         elif on:
-            status = "If the internet drops, this PC takes over."
+            status = "If Groq is unavailable, the offline model is used."
         elif saved:
-            status = "A key is saved, turned off. Your voice stays on this PC."
+            status = "API key saved. Turned off."
         else:
-            status = ("Sends your voice, your word list and a little text before the "
-                      "cursor to Groq in the US. Needs your own free key.")
+            status = ("Sends audio, the Auto Text list and the text before the cursor "
+                      "to Groq (US). Requires a free API key.")
         self.groq_status.config(text=status)
 
     def _groq_check(self):
@@ -500,7 +521,7 @@ class SpeechTab:
             return
         candidate = self.var_groq_key.get().strip()
         if not candidate:
-            self._groq_result = "Paste your Groq key first."
+            self._groq_result = "Enter an API key."
             self._render_groq()
             return
         self._groq_busy = True
@@ -516,12 +537,12 @@ class SpeechTab:
                     groq_direct.reset()
                     self._groq_clear = True
                     self._groq_open = False
-                    problem = "The key works. If the internet drops, this PC takes over."
+                    problem = "API key verified. Groq is in use."
                 self._groq_result = problem
             except Exception as exc:  # noqa: BLE001
                 logging.getLogger(__name__).warning(
                     "could not save the Groq key (%s)", type(exc).__name__)
-                self._groq_result = "Couldn't save the key on this PC."
+                self._groq_result = "The API key could not be saved."
             finally:
                 self._groq_busy = False
 
@@ -540,7 +561,7 @@ class SpeechTab:
     def _groq_forget(self):
         settings.forget(("groq_key_dpapi", "use_own_groq_key"))
         config.GROQ_KEY_DPAPI, config.USE_OWN_GROQ_KEY = "", False
-        self._groq_result = "Key removed. Everything stays on this PC."
+        self._groq_result = "API key removed."
         self._render_speech()
         self.groq_btn.focus_set()
 
@@ -565,8 +586,8 @@ class SpeechTab:
         lower = self._lower = ttk.Frame(f, style="Canvas.TFrame")
         lower.pack(fill="x", pady=(14, 0))
         self._english_box = ttk.Frame(lower, style="Canvas.TFrame")
-        self._build_grammar_section(self._english_box)
         self._build_groq(self._english_box)
+        self._build_grammar_section(self._english_box)
         self._build_hindi_style(lower)
         self._build_old(self._bar)
         self._build_tiles()
@@ -587,7 +608,7 @@ class SpeechTab:
         tiers = [t for t in every if model_manager.offered(t)]
         for col, tier in enumerate(tiers[:2]):
             self._build_tile(tier, col)
-        hidden = [f"{model_manager.MODELS[t]['card_title']} needs a PC with more memory."
+        hidden = [f"{model_manager.MODELS[t]['card_title']}: not enough memory on this PC."
                   for t in every if t not in tiers and model_manager.available(t)]
         if hidden and len(tiers) < 2:
             ttk.Label(self._tiles_row, text="\n".join(hidden), style="CanvasMuted.TLabel",
@@ -690,7 +711,7 @@ class SpeechTab:
             return
         self._old_shown = shown
         if items:
-            self._old_label.config(text=f"Old models, not used: {total}")
+            self._old_label.config(text=f"Unused old models: {total}")
             self._old_box.pack(side="left", before=self.saved_label, padx=(0, 12))
         else:
             self._old_box.pack_forget()
@@ -773,7 +794,7 @@ class SpeechTab:
         # Things may have moved while the question was on screen.
         if not allowed():
             messagebox.showinfo(
-                APP_NAME, "That model is needed now, so it was kept.", parent=self.root)
+                APP_NAME, "Model in use. Not deleted.", parent=self.root)
             return
         self._model_ops[tier] = "delete"
 
@@ -817,7 +838,7 @@ class SpeechTab:
         self.var_local_grammar = tk.BooleanVar(value=config.ENABLE_GRAMMAR_ENGINE)
         self._grammar_op = None
         box = ttk.Frame(f, style="Slim.TFrame", padding=(16, 6, 8, 6))
-        box.pack(fill="x")
+        box.pack(fill="x", pady=(12, 0))
         ttk.Frame(box, style="SlimIn.TFrame", width=1, height=34).pack(side="left")
         ttk.Label(box, text="Optimize Narration", style="SlimTitle.TLabel").pack(side="left")
         status = ttk.Label(box, text=_GRAMMAR_TEXT, style="SlimMuted.TLabel")
@@ -838,7 +859,7 @@ class SpeechTab:
             for child in box.winfo_children():
                 child.pack_forget()
             ttk.Frame(box, style="SlimIn.TFrame", width=1, height=34).pack(side="left")
-            ttk.Label(box, text="Optimize Narration needs a PC with more memory.",
+            ttk.Label(box, text="Optimize Narration: not enough memory on this PC.",
                       style="SlimMuted.TLabel").pack(side="left")
         self._grammar_tile = {
             "cancel": cancel,
@@ -930,7 +951,7 @@ class SpeechTab:
             tile["delete"].pack(side="right", padx=(0, 10))
         if update:
             tile["update"].pack(side="right")
-        tile["line"].config(text=info.get("update_line", "A better version is ready.")
+        tile["line"].config(text=info.get("update_line", "Update available.")
                             if update else info["card_line"])
         self._paint(tile["box"], tile["parts"], selected, off)
 

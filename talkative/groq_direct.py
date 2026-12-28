@@ -288,20 +288,20 @@ def check_key(candidate, timeout=10.0):
     Returns None if it works, else a short reason for the user. Never raises."""
     candidate = (candidate or "").strip()
     if not valid_format(candidate):
-        return "That doesn't look like a Groq key. It starts with gsk_."
+        return "Invalid API key. A Groq key starts with gsk_."
     try:
         result, _ = _call("GET", "/models", None, None, timeout, candidate)
         ids = {m.get("id") for m in result.get("data", []) if isinstance(m, dict)}
     except KeyRefused:
-        return "Groq refused this key. Copy it again from console.groq.com/keys."
+        return "API key rejected. Copy it again from console.groq.com/keys."
     except KeyLimited:
         return None  # the key is real, it's just busy right now
     except GroqError:
-        return "Groq had a problem checking the key. Try again in a minute."
+        return "Groq could not verify the key. Try again in a minute."
     except Exception:  # noqa: BLE001
-        return "Couldn't reach Groq. Check your internet connection."
+        return "Cannot reach Groq. Check the internet connection."
     if ids and STT_MODEL not in ids:
-        return "This key can't use Groq's Whisper model."
+        return "This API key has no access to the Whisper model."
     return None
 
 

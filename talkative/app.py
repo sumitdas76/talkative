@@ -794,7 +794,7 @@ class TalkativeApp:
             if self._no_model:
                 self.tray.notify(
                     "No speech model is installed. Open Settings, then the "
-                    "Speech page, to download one under On this PC."
+                    "Speech page, to download one under Offline."
                 )
             else:
                 self.tray.notify("Still loading the speech model, please wait...")

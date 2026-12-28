@@ -75,7 +75,7 @@ MODELS = {
         # measured wait after 10 s of speech (six-core CPU, 2026-12-26:
         # median 0.93 s and 0.77 s on two clips).
         "card_title": "Small and light",
-        "card_line": "Good with accents. Right for most people.",
+        "card_line": "Recommended for most users. Supports accents.",
         "card_sample": "Can we move the meeting to Friday?",
         "wait_10s": "About 1 s",
         "tagline": "Fast and light",
@@ -125,9 +125,9 @@ MODELS = {
         "card_title": "Names and terms",
         # Not "the words in your Auto Text list": those reach the model only
         # with ENABLE_RECOGNITION_BIAS, off by default. Names on screen do.
-        "card_line": "Listens for names already on your screen.",
+        "card_line": "Recognizes names visible on the screen.",
         "card_sample": "Send it to Ananya and Payel.",
-        "update_line": "A better one is ready. This version can miss sentences.",
+        "update_line": "Update available. Fixes missing sentences.",
         "wait_10s": "About 1 s",  # measured 0.76 s
         "tagline": "Fast and accurate",
         "approx": "about 0.7 GB",
@@ -180,7 +180,7 @@ MODELS = {
         "min_ram_gb": 5.5,
         "label": "Hindi - Fast",
         "card_title": "Mostly Hindi",
-        "card_line": "Hindi with a few English words.",
+        "card_line": "Hindi with some English words.",
         "card_sample": "कल शाम को घर आ जाना।",
         "wait_10s": "Under 1 s",  # measured 0.30 s
         "tagline": "",
