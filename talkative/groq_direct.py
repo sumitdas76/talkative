@@ -15,6 +15,7 @@ them.
 import datetime
 import http.client
 import json
+import math
 import re
 import threading
 import time
@@ -35,6 +36,10 @@ _UA = "Talkative"
 # After a 429, seconds Groq is left alone: Retry-After, else the default.
 _LIMIT_DEFAULT = 60.0
 _LIMIT_MAX = 3600.0
+# "Almost at the limit" from this many requests left (or a fifth of a smaller
+# limit). A free key allows 100 a day since 2026-12-14.
+NEAR_LEFT = 20
+_DAY_LIMIT = 100
 
 
 class GroqError(RuntimeError):
@@ -54,14 +59,15 @@ _cache_lock = threading.Lock()
 
 # What Groq said about the saved key, forgotten when the key changes.
 _state_lock = threading.Lock()
-_state = {"stored": None, "refused": False, "until": 0.0, "left": None, "day": None}
+_state = {"stored": None, "refused": False, "until": 0.0, "left": None, "day": None,
+          "limit": None}
 
 
 def _current():
     """_state for the key saved now. Call with _state_lock held."""
     if _state["stored"] != config.GROQ_KEY_DPAPI:
         _state.update(stored=config.GROQ_KEY_DPAPI, refused=False, until=0.0,
-                      left=None, day=None)
+                      left=None, day=None, limit=None)
     return _state
 
 
@@ -81,6 +87,26 @@ def left_today():
     with _state_lock:
         state = _current()
         return state["left"] if state["day"] == datetime.date.today() else None
+
+
+def limit_state():
+    """"reached" while Groq is left alone because the limit is used up,
+    "near" when few requests are left today, else ""."""
+    with _state_lock:
+        state = _current()
+        if time.monotonic() < state["until"]:
+            return "reached"
+        near = min(NEAR_LEFT, (state["limit"] or _DAY_LIMIT) // 5)
+        if (state["left"] is not None and state["day"] == datetime.date.today()
+                and state["left"] <= near):
+            return "near"
+    return ""
+
+
+def minutes_until_retry():
+    """Whole minutes, at least 1, until Groq is tried again."""
+    with _state_lock:
+        return max(1, math.ceil((_current()["until"] - time.monotonic()) / 60))
 
 
 def valid_format(key):
@@ -305,8 +331,16 @@ def transcribe(wav_bytes, prompt, timeout):
         _note(stored, until=time.monotonic() + exc.retry_after)
         raise
     left = rheaders.get("x-ratelimit-remaining-requests", "")
-    if left.isdigit():
-        _note(stored, left=int(left), day=datetime.date.today())
+    limit = rheaders.get("x-ratelimit-limit-requests", "")
+    limit = int(limit) if limit.isdigit() and int(limit) else None
+    if left == "0":
+        # That was the last one. The offline model takes over now, without a
+        # refused request first; Groq is tried again after the time one
+        # request takes to come back when the day's are spread evenly.
+        wait = min(_LIMIT_MAX, max(_LIMIT_DEFAULT, 86400 / (limit or _DAY_LIMIT)))
+        _note(stored, left=None, limit=limit, until=time.monotonic() + wait)
+    elif left.isdigit():
+        _note(stored, left=int(left), limit=limit, day=datetime.date.today())
     return str(result.get("text") or "").strip()
 
 

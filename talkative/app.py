@@ -1532,6 +1532,7 @@ class TalkativeApp:
     # last mentioned.
     _groq_refused_told = None
     _groq_limit_told = None
+    _groq_near_told = None
 
     def _groq_on(self):
         """Whether dictation goes to the user's own Groq key first: on this
@@ -1566,12 +1567,10 @@ class TalkativeApp:
                 self.tray.notify("Groq refused your key, so Talkative used the offline "
                                  "model. Check the key in Settings, Speech.")
             return None, "", "key refused"
-        except groq_direct.KeyLimited:
-            today = datetime.date.today()
-            if self._groq_limit_told != today:
-                self._groq_limit_told = today
-                self.tray.notify("Your Groq limit is used up for now, so Talkative "
-                                 "is using the offline model.")
+        except groq_direct.KeyLimited as exc:
+            # Too many in one minute passes in seconds: nothing to tell.
+            if exc.retry_after >= 60:
+                self._tell_groq_limit()
             return None, "", "limit reached"
         except Exception as exc:  # noqa: BLE001
             # Only our own messages are logged: never anything that could
@@ -1580,9 +1579,26 @@ class TalkativeApp:
                    else type(exc).__name__)
             logging.getLogger(__name__).info("own Groq key not used: %s", why)
             return None, "", why
+        limit = groq_direct.limit_state()
+        if limit == "reached":
+            self._tell_groq_limit()
+        elif limit == "near" and self._groq_near_told != datetime.date.today():
+            self._groq_near_told = datetime.date.today()
+            left = groq_direct.left_today()
+            self.tray.notify(f"Groq is close to today's limit: {left} "
+                             f"{'request' if left == 1 else 'requests'} left. After that, "
+                             "Talkative goes on with the offline model.")
         if not text:
             return None, "", "empty answer"
         return text, screen, ""
+
+    def _tell_groq_limit(self):
+        """Once a day."""
+        today = datetime.date.today()
+        if self._groq_limit_told != today:
+            self._groq_limit_told = today
+            self.tray.notify("Your Groq limit is used up for now, so Talkative "
+                             "is using the offline model.")
 
     def _other_language(self, text, language):
         """Cleanup for a dictation in another language (languages.py):

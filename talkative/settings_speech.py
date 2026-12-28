@@ -44,6 +44,8 @@ GROQ_KEYS_URL = "https://console.groq.com/keys"
 # The line under the page title.
 _LOCAL_LINE = "Your voice stays on this PC. No internet needed."
 _GROQ_LINE = "Online: your voice is sent to Groq."
+_GROQ_PAUSED = "Groq's limit is used up for now, so your voice stays on this PC."
+_PC_OFF = "Not in use while Groq is on. Takes over if Groq can't."
 _DIAG_LINE = ("Your voice becomes text on this PC. Diagnostic data is on, so "
               "recordings are sent to the developer.")
 
@@ -149,7 +151,11 @@ class SpeechTab:
     # ---------------- where your voice goes ----------------
 
     def _groq_in_use(self):
-        """English goes to the user's own Groq key (app._groq_on)."""
+        """English goes to the user's own Groq key right now (app._groq_on,
+        and the limit isn't used up)."""
+        return self._groq_chosen() and groq_direct.limit_state() != "reached"
+
+    def _groq_chosen(self):
         return bool(self.var_speech_service.get() == "us_english"
                     and config.USE_OWN_GROQ_KEY and groq_direct.saved()
                     and not groq_direct.refused())
@@ -161,12 +167,34 @@ class SpeechTab:
         if need:
             return "need", need
         if self._groq_in_use():
+            if groq_direct.limit_state() == "near":
+                return "need", (f"{_GROQ_LINE} {self._groq_left_text()}, "
+                                "then this PC takes over.")
             return "online", _GROQ_LINE
         if config.SEND_DIAGNOSTICS:
             return "diagnostics", _DIAG_LINE
+        if self._groq_chosen():
+            return "need", _GROQ_PAUSED
         return "local", _LOCAL_LINE
 
+    @staticmethod
+    def _groq_left_text():
+        left = groq_direct.left_today()
+        if left is None:
+            return ""
+        return f"{left} {'request' if left == 1 else 'requests'} left today"
+
+    def _render_question(self):
+        """Beside "On this PC": the question the cards answer, or that they
+        are off while Groq does the work."""
+        service = self.var_speech_service.get()
+        text = _PC_OFF if self._groq_in_use() else _QUESTIONS.get(
+            service, _QUESTIONS["us_english"])
+        if str(self._question.cget("text")) != text:
+            self._question.config(text=text)
+
     def _render_intro(self):
+        self._render_question()
         state = self._intro_line()
         if state != self._intro_state:
             self._intro_state = state
@@ -254,10 +282,12 @@ class SpeechTab:
         box = ttk.Frame(parent, style="Pick.TFrame", padding=padding)
         return box
 
-    def _paint(self, box, parts, selected):
+    def _paint(self, box, parts, selected, off=False):
+        """`off`: greyed, for the models that wait while Groq is on."""
         box.state(["selected" if selected else "!selected"])
+        prefix = "Sel." if selected else "Off." if off else ""
         for widget, style in parts:
-            widget.configure(style=("Sel." + style) if selected else style)
+            widget.configure(style=prefix + style)
 
     def _clickable(self, box, parts, radio):
         """A click anywhere on the card picks it; its outline shows while
@@ -317,7 +347,7 @@ class SpeechTab:
         """What goes under the cards: for English the grammar model and the
         online strip, for Hindi how to write it."""
         service = self.var_speech_service.get()
-        self._question.config(text=_QUESTIONS.get(service, _QUESTIONS["us_english"]))
+        self._render_question()
         show = {"us_english": self._english_box, "hindi": self._hindi_box}.get(service)
         for box in (self._english_box, self._hindi_box):
             if box is not show and box.winfo_manager():
@@ -399,8 +429,10 @@ class SpeechTab:
         stored = bool(config.GROQ_KEY_DPAPI)
         refused = groq_direct.refused()
         left = groq_direct.left_today()
+        limit = groq_direct.limit_state()
+        minutes = groq_direct.minutes_until_retry() if limit == "reached" else 0
         state = (self._groq_open, saved, config.GROQ_KEY_DPAPI, config.USE_OWN_GROQ_KEY,
-                 left, refused, self._groq_busy, self._groq_result)
+                 left, refused, self._groq_busy, self._groq_result, limit, minutes)
         if state == self._groq_state:
             return
         self._groq_state = state
@@ -416,9 +448,13 @@ class SpeechTab:
                        self.groq_switch, self.groq_remove):
             widget.pack_forget()
 
-        self._groq_tag.config(text="In use" if on else "Uses internet")
-        self.groq_left.config(
-            text="" if not on or left is None else f"{left} requests left today")
+        reached, near = on and limit == "reached", on and limit == "near"
+        self._groq_tag.config(
+            text=("Limit reached" if reached else "Almost at the limit" if near
+                  else "In use" if on else "Uses internet"),
+            style="NetWarn.TLabel" if reached or near else "NetTag.TLabel")
+        self._groq_box.state(["selected" if on and not reached else "!selected"])
+        self.groq_left.config(text=self._groq_left_text() if on and not reached else "")
         if self._groq_open:
             self._groq_form.pack(side="left")
             self.groq_link.pack(side="left", padx=(10, 0))
@@ -445,6 +481,11 @@ class SpeechTab:
             status = "The saved key can't be read on this PC. Paste it again."
         elif self._groq_open:
             status = "A free key allows about 100 dictations a day."
+        elif reached:
+            status = ("This PC is doing the work. Groq is tried again in about "
+                      f"{minutes} {'minute' if minutes == 1 else 'minutes'}.")
+        elif near:
+            status = "When it runs out, this PC takes over by itself."
         elif on:
             status = "If the internet drops, this PC takes over."
         elif saved:
@@ -858,16 +899,20 @@ class SpeechTab:
                 bar.config(mode="indeterminate")
                 bar.start(12)
 
-        radio_shown = state in ("in_use", "not_in_use", "load")
-        selected = state == "in_use" or (radio_shown and self.var_voice.get() == tier)
-        backup = state == "in_use" and self._groq_in_use()
+        # While Groq does the work every card is greyed; the model that would
+        # take over says Backup, and another one here can be picked for that.
+        off = self._groq_in_use()
+        backup = state == "in_use" and off
+        radio_shown = state in ("in_use", "not_in_use", "load") and not backup
+        selected = not off and (state == "in_use"
+                                or (radio_shown and self.var_voice.get() == tier))
         deletable = (state == "not_in_use"
                      and model_manager.can_delete(info["size"], self._protected()))
         # A corrected version of a model that is already here: offered on its
         # card, and the old files go on working until it is downloaded.
         update = (state in ("in_use", "not_in_use")
                   and model_manager.update_available(info["size"]))
-        look = (state, radio_shown, selected, backup, deletable, update)
+        look = (state, radio_shown, selected, backup, off, deletable, update)
         if look == tile["look"]:
             return
         tile["look"] = look
@@ -887,7 +932,7 @@ class SpeechTab:
             tile["update"].pack(side="right")
         tile["line"].config(text=info.get("update_line", "A better version is ready.")
                             if update else info["card_line"])
-        self._paint(tile["box"], tile["parts"], selected)
+        self._paint(tile["box"], tile["parts"], selected, off)
 
     def _grammar_tile_state(self):
         if self._grammar_op is not None:

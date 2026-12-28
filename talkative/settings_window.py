@@ -1392,12 +1392,14 @@ class _SettingsWindow(settings_speech.SpeechTab):
         label("Need.TLabel", page, c["ring"], (semi, 10))
         label("DialogHead.TLabel", page, fg, (semi, 12))
 
-        # The pickable cards, and everything on them, twice: plain and
-        # chosen ("Sel." in front).
+        # The pickable cards, and everything on them, three times: plain,
+        # chosen ("Sel." in front) and waiting while Groq is on ("Off.").
         frame("Pick.TFrame", "SumitPick.background", [
             ("selected focus", pick, c["ring"]), ("focus", card, c["ring"]),
             ("selected", pick, None), (None, card, None)])
-        for prefix, under, quiet in (("", card, muted), ("Sel.", pick, fg)):
+        plain = fg
+        for prefix, under, quiet, fg in (("", card, muted, plain), ("Sel.", pick, plain, plain),
+                                         ("Off.", card, muted, muted)):
             style.configure(prefix + "PickIn.TFrame", background=under)
             style.configure(prefix + "PickLine.TFrame",
                             background=pill._mix(under, fg, 0.22 if not prefix else 0.35))
@@ -1410,15 +1412,18 @@ class _SettingsWindow(settings_speech.SpeechTab):
             label(prefix + "PickValue.TLabel", under, fg, (semi, 11))
             style.configure(prefix + "Pick.TRadiobutton", background=under, padding=0)
             style.map(prefix + "Pick.TRadiobutton", background=[("active", under)])
+        fg = plain
 
         for name, element, fill, ink in (
                 ("Tag.TLabel", "SumitTag.background", accent, accent_fg),
                 ("Backup.TLabel", "SumitBackup.background", c["quiet"], fg),
+                ("NetWarn.TLabel", "SumitNetWarn.background", "#ffc857", "#2b1d00"),
                 ("NetTag.TLabel", "SumitNetTag.background", netb, netk)):
             _apply_round(style, element, name, [(None, fill, None)], radius=6, children=[
                 ("Label.padding", {"sticky": "nswe", "children": [
                     ("Label.label", {"sticky": "nswe"})]})], outer=clear, size=18)
-            style.configure(name, background=net if name == "NetTag.TLabel" else pick,
+            style.configure(name, background=(net if name.startswith("Net") else
+                                              card if name == "Backup.TLabel" else pick),
                             foreground=ink, font=(semi, 9), padding=(8, 1))
 
         def button(name, element, fill, hover, ink, under, ring, height=30):
@@ -1444,7 +1449,8 @@ class _SettingsWindow(settings_speech.SpeechTab):
                netb, net, netb, height=20)
         style.configure("Link.Net.TButton", padding=(6, 0))
 
-        frame("Net.TFrame", "SumitNet.background", [(None, net, None)])
+        frame("Net.TFrame", "SumitNet.background", [
+            ("selected", net, netb), (None, net, None)])
         style.configure("NetIn.TFrame", background=net)
         label("Net.TLabel", net, nett)
         # The key field: clam draws its own blue focus ring otherwise.
