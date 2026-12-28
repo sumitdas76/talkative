@@ -63,14 +63,11 @@ click **More info → Run anyway**. No administrator rights are needed.
 
 - Windows 10 or 11, 64-bit
 - A microphone
-- Disk and memory for a voice model, downloaded once when you first start
+- Disk space for a voice model, downloaded once when you first start
   Talkative (a few minutes on a normal connection):
-  - **English:** 0.2 GB of disk and about 0.9 GB of memory. The larger
-    **Names and terms** model needs 0.7 GB of disk and about 1.6 GB of
-    memory.
-  - **Mostly Hindi** (beta): 0.7 GB of disk and about 1 GB of memory.
-  - **Hinglish** (beta, optional): 0.9 GB of disk and about 1.4 GB of
-    memory.
+  - **English:** 0.2 GB. The larger **Names and terms** model needs 0.7 GB.
+  - **Mostly Hindi** (beta): 0.7 GB.
+  - **Hinglish** (beta, optional): 0.9 GB.
   - Optional grammar polish (Optimize Narration) is a separate download.
 
 ## Updates

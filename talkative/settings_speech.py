@@ -61,8 +61,7 @@ _ONLINE_NOTE = "Runs on Groq servers. Requires internet and an API key."
 _WAIT_FOR = " for\n10 seconds of speech"
 # The model isn't named here (user, 2026-12-28); its licence wants the name
 # kept, so About > Credits, README and the notices file carry it.
-_GRAMMAR_TEXT = ("Runs on this PC. Download: 0.5 GB. Memory: "
-                 f"{model_manager.gb(model_manager.GRAMMAR_RAM_MB)}.")
+_GRAMMAR_TEXT = "Runs on this PC. Download: 0.5 GB."
 # What the engine really makes of these words (run through it, not made up).
 _GRAMMAR_EXAMPLE = ("Example: \u201csend it to ravi on monday no wait tuesday\u201d "
                     "\u2192 \u201cSend it to Ravi on Tuesday.\u201d")
@@ -677,7 +676,7 @@ class SpeechTab:
             sample.configure(font=(_HINDI_FONT, 13))
         sample.pack(anchor="w", pady=(2, 0))
 
-        # The three figures; while something is happening to the model, its
+        # The two figures; while something is happening to the model, its
         # progress takes their place, with Cancel beside a download. Same
         # height either way.
         mid = self._part(parts, ttk.Frame(box), "PickIn.TFrame")
@@ -685,8 +684,7 @@ class SpeechTab:
         self._part(parts, ttk.Frame(mid, width=1, height=44), "PickIn.TFrame").pack(side="left")
         facts = self._part(parts, ttk.Frame(mid), "PickIn.TFrame")
         figures = (("Text display", info["wait_10s"] + _WAIT_FOR),
-                   ("Download", f"{info['download_gb']} GB"),
-                   ("Memory", model_manager.gb(info["ram_mb"])))
+                   ("Download", f"{info['download_gb']} GB"))
         for i, (name, value) in enumerate(figures):
             if i:
                 self._part(parts, ttk.Frame(facts, width=1, height=34),

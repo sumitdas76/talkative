@@ -1,4 +1,4 @@
-__version__ = "1.4.0"
+__version__ = "1.4.1"
 import os as _os
 import sys as _sys
 import types as _types

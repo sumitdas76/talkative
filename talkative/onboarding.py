@@ -58,7 +58,6 @@ def show(kind, status, on_retry, notes=(), on_hide=None):
 
 
 def _texts(kind, info, notes):
-    memory = model_manager.gb(model_manager.APP_RAM_MB + info["ram_mb"])
     if kind == "upgrade":
         title = "Talkative has a new voice model"
         lines = [
@@ -67,7 +66,6 @@ def _texts(kind, info, notes):
              "works as before."),
             ("Your old model's files stay on this PC. You can delete them in "
              "Settings, then Speech."),
-            f"Talkative will use about {memory} of memory.",
         ]
     elif kind == "move":
         title = "Talkative is moving to this PC"
@@ -79,7 +77,6 @@ def _texts(kind, info, notes):
             "After that, your voice is turned into text on this PC and works "
             "without internet. It stays here unless you use your own Groq key "
             "or send diagnostic data.",
-            f"Talkative will use about {memory} of memory.",
         ]
     else:
         title = "Setting up Talkative on this PC"
@@ -88,7 +85,6 @@ def _texts(kind, info, notes):
             "Your voice stays here unless you turn on an online option later.",
             f"It needs one {info['download_gb']} GB download, the voice model. "
             "After that you can dictate with the internet off.",
-            f"Talkative will use about {memory} of memory.",
         ]
     return title, lines + list(notes)
 

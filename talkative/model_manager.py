@@ -35,15 +35,10 @@ from pathlib import Path
 from . import config, hardware, llama_engine
 from .settings import settings_dir
 
-# RAM figures shown in Settings > General > Local, measured 2026-11-11 with
-# tools/grammar_eval/ram_probe.py (working set while loaded, 60 s
-# dictation; loading briefly peaks higher). APP_RAM_MB is Talkative
-# itself with no model (UI, hotkey hook, audio).
-APP_RAM_MB = 200
-# "S1-mini" by "Superwhisper" in llama.cpp's server: 1.25 GB working set
-# (tools/hindi_study/p1_memory.py, 2026-12-25).
-GRAMMAR_RAM_MB = 1300
-# Below this much installed memory it isn't offered (hardware.fits).
+# "ram_mb" below is a model's peak, for the checks that keep it off a PC it
+# would not fit. Never shown: everyday use is far below it, and the figure
+# put people off (user, 2026-12-28).
+# Below this much installed memory grammar isn't offered (hardware.fits).
 GRAMMAR_MIN_RAM_GB = 7
 # Bytes on disk once downloaded (MiB, measured 2026-11-11): the progress
 # bar's 100%. A later model update may differ a little, so the bar stops
@@ -395,13 +390,6 @@ def english_only(size):
     instead of detected (detection costs time and can guess wrong)."""
     info = MODELS.get(tier_for_size(size) or "", {})
     return size.endswith(".en") or bool(info.get("english_only"))
-
-
-def ram_mb(size, grammar_on):
-    """About how much RAM Talkative uses in Local mode with this voice
-    model, plus the grammar model when it's switched on."""
-    info = MODELS[tier_for_size(size) or DEFAULT_TIER]
-    return APP_RAM_MB + info["ram_mb"] + (GRAMMAR_RAM_MB if grammar_on else 0)
 
 
 def gb(mb):

@@ -138,14 +138,14 @@ def summary():
 
 def local_fit(ram=None, cores=None):
     """One plain sentence for the first-run screen on how Talkative suits
-    this PC: no specs, no badge. The app with its default voice model peaks
-    around 1.1 GB (tools/light_models). Windows reports an "8 GB" PC as
+    this PC: no specs, no memory figure (user, 2026-12-28), no badge.
+    Windows reports an "8 GB" PC as
     about 7.7 GB, so the cut-offs sit just below each size."""
     ram = ram_gb() if ram is None else ram
     cores = physical_cores() if cores is None else cores
     if ram and ram < 7:
-        return ("On this PC: memory is tight (Talkative needs about 1.1 GB), "
-                "so other apps may slow down while it runs.")
+        return ("On this PC: Talkative works, but other apps may slow down "
+                "if many are open.")
     if cores <= 2:
         return ("On this PC: Talkative works, but each dictation will take a few "
                 "seconds longer than on a newer processor.")
