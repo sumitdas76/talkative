@@ -31,21 +31,33 @@ def _round_line(d, p0, p1, fill, width):
         d.ellipse((x - r, y - r, x + r, y + r), fill=fill)
 
 
-def _draw_hat(d, cx, band_y, unit):
-    """A Santa hat on the mic, its fur band's middle at `band_y`; `unit` is
-    half the band's width."""
-    def at(x, y):
-        return cx + x * unit, band_y + y * unit
+def _draw_santa(d, cx, cy, unit):
+    """The app icon's Santa for the tray: few, bold shapes that still read at
+    16 pixels. `unit` is half his beard's width; the badge around him keeps
+    showing the state."""
+    white, red = (255, 255, 255, 255), (222, 40, 48, 255)
+    dark = (52, 34, 40, 255)
 
-    red, white = (222, 58, 62, 255), (255, 255, 255, 255)
-    edge = 0.1  # a white rim, so the hat also shows on the red badge
-    for grow, fill in ((edge, white), (0, red)):
-        # One round crown, slouching to the right.
-        d.pieslice((*at(-0.86 - grow, -1.3 - grow), *at(1.42 + grow, 1.3)), 180, 360, fill=fill)
-    # Dark under the fur, or it melts into the white mic.
-    d.rounded_rectangle((*at(-0.74, 0), *at(0.74, 0.46)), radius=unit * 0.2, fill=(60, 80, 90, 255))
-    d.rounded_rectangle((*at(-1.02, -0.28), *at(1.02, 0.28)), radius=unit * 0.28, fill=white)
-    d.ellipse((*at(1.02, -0.38), *at(1.74, 0.34)), fill=white)
+    def oval(x, y, rx, ry, fill):
+        d.ellipse((cx + (x - rx) * unit, cy + (y - ry) * unit,
+                   cx + (x + rx) * unit, cy + (y + ry) * unit), fill=fill)
+
+    # The crown, with a white rim so it also shows on the red badge.
+    for grow, fill in ((0.13, white), (0, red)):
+        d.pieslice((cx - (0.8 + grow) * unit, cy - (1.3 + grow) * unit,
+                    cx + (1.0 + grow) * unit, cy + (0.35 + grow) * unit), 180, 360, fill=fill)
+    oval(0, 0.3, 1, 0.98, white)  # beard
+    oval(0, -0.02, 0.72, 0.56, (255, 208, 178, 255))  # face
+    d.rounded_rectangle((cx - 1.02 * unit, cy - 0.68 * unit, cx + 1.02 * unit, cy - 0.24 * unit),
+                        radius=0.22 * unit, fill=white)  # fur
+    oval(1.12, -0.42, 0.3, 0.3, white)  # ball
+    for x in (-0.31, 0.31):
+        oval(x, 0.02, 0.12, 0.15, dark)
+    for x in (-0.27, 0.27):
+        oval(x, 0.45, 0.36, 0.18, white)  # moustache
+    oval(0, 0.27, 0.16, 0.14, (240, 110, 100, 255))
+    d.pieslice((cx - 0.19 * unit, cy + 0.42 * unit, cx + 0.19 * unit, cy + 0.84 * unit),
+               0, 180, fill=(176, 36, 50, 255))
 
 
 def _make_icon_image(color):
@@ -66,6 +78,11 @@ def _make_icon_image(color):
         (margin, margin, size - margin, size - margin),
         radius=15 * scale, fill=color,
     )
+
+    # In winter Santa instead of the mic; the badge keeps its state's color.
+    if winter.active():
+        _draw_santa(d, cx - 2 * scale, cy + 1.5 * scale, 17.5 * scale)
+        return img.resize((64, 64), Image.LANCZOS)
 
     white = (255, 255, 255, 255)
     badge = size - 2 * margin
@@ -90,10 +107,6 @@ def _make_icon_image(color):
     _round_line(d, (cx, stand_top), (cx, stand_bottom), white, stroke)
     base_half = glyph_h * 0.199
     _round_line(d, (cx - base_half, stand_bottom), (cx + base_half, stand_bottom), white, stroke)
-    # In winter the mic wears a hat; the badge keeps its state's color.
-    if winter.active():
-        _draw_hat(d, cx - badge * 0.03, glyph_top + glyph_h * 0.2, head_w * 0.66)
-
     return img.resize((64, 64), Image.LANCZOS)
 
 
