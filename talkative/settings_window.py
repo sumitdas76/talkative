@@ -11,10 +11,12 @@ touches tkinter objects. A second open request while the window exists is
 ignored.
 """
 
+import ctypes
 import logging
 import math
 import os
 import threading
+import time
 import webbrowser
 import tkinter as tk
 import tkinter.font as tkfont
@@ -258,6 +260,29 @@ def _finish_round(img, size, outer):
     return base
 
 
+# Tk fills a card by laying the picture's middle side by side: 16 pixels at a
+# time took up to 40 ms a card, most of the time the window needed to appear
+# (2026-12-28). The middle is one flat color, so it can be made long.
+_LONG = (280, 120)
+
+
+def _lengthen(img, border):
+    """`img`, a small rounded shape, with its middle stretched to _LONG;
+    corners and edges stay as they are."""
+    (w, h), (long_w, long_h) = img.size, _LONG
+    mid = w // 2
+    wide = Image.new("RGBA", (long_w, h))
+    wide.paste(img.crop((mid, 0, mid + 1, h)).resize((long_w, h), Image.NEAREST))
+    wide.paste(img.crop((0, 0, border, h)), (0, 0))
+    wide.paste(img.crop((w - border, 0, w, h)), (long_w - border, 0))
+    mid = h // 2
+    tall = Image.new("RGBA", (long_w, long_h))
+    tall.paste(wide.crop((0, mid, long_w, mid + 1)).resize((long_w, long_h), Image.NEAREST))
+    tall.paste(wide.crop((0, 0, long_w, border)), (0, 0))
+    tall.paste(wide.crop((0, h - border, long_w, h)), (0, long_h - border))
+    return tall
+
+
 def _draw_section_glyph(canvas, card, edge):
     scale = 4
     w, h = _SECTION_IMAGE[0] * scale, _SECTION_IMAGE[1] * scale
@@ -269,11 +294,12 @@ def _draw_section_glyph(canvas, card, edge):
 
 def _apply_section_glyph(style, canvas, card, edge):
     global _section_image
-    pil = _draw_section_glyph(canvas, card, edge)
+    pil = _lengthen(_draw_section_glyph(canvas, card, edge), 14)
     if _section_image is None:
         _section_image = ImageTk.PhotoImage(pil)
         style.element_create(_SECTION_ELEMENT, "image", _section_image,
-                             border=14, sticky="nsew")
+                             border=14, sticky="nsew",
+                             width=_SECTION_IMAGE[0], height=_SECTION_IMAGE[1])
     else:
         _section_image.paste(pil)
     style.layout("Section.TFrame", [(_SECTION_ELEMENT, {"sticky": "nswe"})])
@@ -301,7 +327,7 @@ def _apply_round(style, element, layout_name, states, radius, children, outer,
     """`states`: [(state spec or None for the default, fill, edge)], first
     match wins as in ttk's own maps. Lays `layout_name` out as the rounded
     background with `children` inside."""
-    pils = [_draw_round(outer, fill, edge, radius, size, edge_width)
+    pils = [_lengthen(_draw_round(outer, fill, edge, radius, size, edge_width), radius + 2)
             for _, fill, edge in states]
     if element not in _round_images:
         photos = [ImageTk.PhotoImage(p) for p in pils]
@@ -310,7 +336,7 @@ def _apply_round(style, element, layout_name, states, radius, children, outer,
         style.element_create(
             element, "image", default,
             *[(spec, p) for (spec, _, _), p in zip(states, photos) if spec],
-            border=radius + 2, padding=0, sticky="nsew")
+            border=radius + 2, padding=0, sticky="nsew", width=size, height=size)
     else:
         for photo, pil in zip(_round_images[element], pils):
             photo.paste(pil)
@@ -769,22 +795,36 @@ class _SettingsWindow(settings_speech.SpeechTab):
         _window = self
         self._fade_in()
 
-    def _fade_in(self, step=0):
-        """Show the finished window, 0 -> 1 opacity over ~150 ms."""
-        steps = 9
+    def _fade_in(self, started=None):
+        """Show the finished window, 0 -> 1 opacity over ~150 ms.
+
+        Windows only draws a window once it is shown, so it is shown fully
+        transparent and drawn to the end first (user report, 2026-12-28: it
+        came "in phases": at 80% opacity most of it wasn't drawn yet)."""
         try:
-            if step == 0:
+            if started is None:
                 self.root.update_idletasks()
                 self.root.attributes("-alpha", 0.0)
                 self.root.deiconify()
                 self.root.lift()
+                self._draw_all()
                 self.root.focus_force()
-            t = min(1.0, step / steps)
+                started = time.perf_counter()
+            t = min(1.0, (time.perf_counter() - started) / 0.15)
             self.root.attributes("-alpha", 1 - (1 - t) ** 2)
             if t < 1.0:
-                self.root.after(16, lambda: self._fade_in(step + 1))
+                self.root.after(16, lambda: self._fade_in(started))
         except tk.TclError:
             pass  # closed while fading in
+
+    def _draw_all(self):
+        """Everything drawn, the village included, before anyone sees it."""
+        for _ in range(3):  # sizes settle, the village is drawn to them, then the rest
+            self.root.update()
+        try:
+            ctypes.windll.dwmapi.DwmFlush()  # ... and it has reached the screen
+        except (AttributeError, OSError):
+            pass
 
     # ---------------- fitting small screens ----------------
 
