@@ -573,8 +573,9 @@ class SpeechTab:
                             command=lambda t=tier, i=info: self._card_download(t, i))
         delete = ttk.Button(head, text="Delete", style="Soft.TButton",
                             command=lambda t=tier, i=info: self._model_delete(t, i))
-        self._part(parts, ttk.Label(box, text=info["card_line"], wraplength=360),
-                   "PickMuted.TLabel").pack(anchor="w")
+        line = self._part(parts, ttk.Label(box, text=info["card_line"], wraplength=360),
+                          "PickMuted.TLabel")
+        line.pack(anchor="w")
         sample = self._part(parts, ttk.Label(box, text=info["card_sample"], wraplength=360),
                             "PickSample.TLabel")
         if model_manager.is_hindi(info["size"]):
@@ -604,11 +605,14 @@ class SpeechTab:
         status.pack(anchor="w")
         bar = ttk.Progressbar(busy, mode="indeterminate", length=240)
         bar.pack(anchor="w", pady=(4, 0))
+        # Down here: the title row has no room for it beside Delete.
+        update = ttk.Button(mid, text="Update", style="Get.TButton",
+                            command=lambda t=tier, i=info: self._card_download(t, i))
         self._clickable(box, parts, radio)
         self._tiles[tier] = {
             "info": info, "box": box, "parts": parts, "radio": radio, "tag": tag,
             "facts": facts, "busy": busy, "status": status, "bar": bar,
-            "action": action, "delete": delete, "state": None, "look": None,
+            "action": action, "delete": delete, "line": line, "update": update, "state": None, "look": None,
         }
 
     # Model files nothing uses any more: a retired model, the grammar model
@@ -859,11 +863,15 @@ class SpeechTab:
         backup = state == "in_use" and self._groq_in_use()
         deletable = (state == "not_in_use"
                      and model_manager.can_delete(info["size"], self._protected()))
-        look = (state, radio_shown, selected, backup, deletable)
+        # A corrected version of a model that is already here: offered on its
+        # card, and the old files go on working until it is downloaded.
+        update = (state in ("in_use", "not_in_use")
+                  and model_manager.update_available(info["size"]))
+        look = (state, radio_shown, selected, backup, deletable, update)
         if look == tile["look"]:
             return
         tile["look"] = look
-        for widget in (tile["tag"], tile["radio"], tile["action"], tile["delete"]):
+        for widget in (tile["tag"], tile["radio"], tile["action"], tile["delete"], tile["update"]):
             widget.pack_forget()
         if radio_shown:
             tile["radio"].pack(side="right")
@@ -875,6 +883,10 @@ class SpeechTab:
             tile["action"].pack(side="right")
         elif deletable:
             tile["delete"].pack(side="right", padx=(0, 10))
+        if update:
+            tile["update"].pack(side="right")
+        tile["line"].config(text=info.get("update_line", "A better version is ready.")
+                            if update else info["card_line"])
         self._paint(tile["box"], tile["parts"], selected)
 
     def _grammar_tile_state(self):

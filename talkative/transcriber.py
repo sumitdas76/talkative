@@ -13,6 +13,7 @@ def make(size, download_root=None, language=None):
     can't type that). The result carries .size and .language."""
     root = download_root or str(model_manager.models_dir())
     kind = model_manager.engine(size)
+    model_manager.apply_update(size, base=root)
     if kind == "canary":
         from .canary import CanaryTranscriber
 

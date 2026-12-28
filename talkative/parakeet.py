@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import hardware
+from . import hardware, speech_pieces
 
 ENCODER = "encoder.int8.onnx"
 DECODER = "decoder.int8.onnx"
@@ -30,6 +30,18 @@ HOTWORDS_SCORE = 2.0
 # with a little silence each side transcribed fine. Padding every clip
 # costs accuracy (10.4% vs 8.3%), so only an empty result is retried.
 RETRY_PAD_SECONDS = 0.25
+# Without it, beam search skips whole sentences after a pause (sherpa-onnx
+# #4084): 24 dictations of 30 to 45 s lost 401 words, 23 with it and the
+# corrected model file (tools/accent_study/RESULTS.md, 2026-12-28).
+LENGTH_REWARD = "0.5"
+# Longer dictations are cut in the middle of pauses: ten of 60 to 176 s lost
+# 36 of 2,108 words whole and 23 cut up, in less time.
+LONG_SECONDS = 50
+MAX_PIECE_SECONDS = 40
+# A word or two on its own: silence beyond this much at each end is cut off
+# when no more than SHORT_SECONDS were spoken (220 -> 238 of 346 right).
+SHORT_SECONDS = 1.0
+SHORT_KEEP_SECONDS = 0.2
 # The encoder refuses input with no frames at all; nothing anyone says
 # fits in a tenth of a second, so shorter audio is simply "no words".
 MIN_SECONDS = 0.1
@@ -55,6 +67,12 @@ def write_bpe_vocab(model_dir):
 # as "Yeah."). Checked again with silence around it, see _second_look.
 _GUESSES = {"yeah", "okay", "ok", "oh", "mm", "mm-hmm", "mhm", "uh-huh", "um", "uh"}
 GUESS_PADS = (0.25, 0.5, 1.0)
+# What it writes for noise with nobody speaking.
+_NOISE = {"thank you", "thanks", "you", "bye"}
+
+
+def _is_noise(text):
+    return " ".join(text.lower().strip(" .,!?").split()) in _NOISE
 
 
 def _is_guess(text):
@@ -92,6 +110,7 @@ class ParakeetTranscriber:
 
     def _decode(self, audio, sample_rate, hotwords):
         stream = self._rec.create_stream(hotwords) if hotwords else self._rec.create_stream()
+        stream.set_option("length_reward", LENGTH_REWARD)
         stream.accept_waveform(sample_rate, audio)
         self._rec.decode_stream(stream)
         return stream.result.text
@@ -103,8 +122,16 @@ class ParakeetTranscriber:
         if audio is None or audio.size < sample_rate * MIN_SECONDS:
             return ""
         audio = np.ascontiguousarray(audio, dtype=np.float32).reshape(-1)
+        if audio.size > LONG_SECONDS * sample_rate:
+            texts = [self.transcribe(p, sample_rate, hotwords=hotwords) for p in
+                     speech_pieces.word_pieces(audio, sample_rate, MAX_PIECE_SECONDS)]
+            return " ".join(t for t in texts if t)
         words = (" ".join(str(h).split()) for h in hotwords or ())
         hot = "\n".join(w for w in words if w) or None
+        span = speech_pieces.said_span(audio, sample_rate)
+        if span and span[1] - span[0] <= SHORT_SECONDS * sample_rate:
+            keep = int(SHORT_KEEP_SECONDS * sample_rate)
+            audio = np.ascontiguousarray(audio[max(0, span[0] - keep):span[1] + keep])
         text = self._decode(audio, sample_rate, hot)
         if not text.strip():
             pad = np.zeros(int(sample_rate * RETRY_PAD_SECONDS), dtype=np.float32)
@@ -113,7 +140,11 @@ class ParakeetTranscriber:
                 logging.info("Parakeet: empty result, padded retry used")
         if _is_guess(text):
             text = self._second_look(audio, sample_rate)
-        return text.strip()
+        elif _is_noise(text) and not speech_pieces.has_speech(audio, sample_rate):
+            logging.info("Parakeet: text for a recording without speech dropped")
+            return ""
+        # A lone "." is not a dictation.
+        return text.strip() if any(c.isalnum() for c in text) else ""
 
     def _second_look(self, audio, sample_rate):
         """The result was a lone "Yeah." or similar: said, or guessed? A real one

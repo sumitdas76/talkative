@@ -3,8 +3,8 @@ Speech detection and piece cutting shared by the voice models.
 
 has_speech() and speech_end() are the Silero VAD gate, so there is one
 definition of "someone spoke". word_pieces() cuts long audio between words
-(Canary). pieces() is for models that lose words on long audio (SraVaani
-drops whole phrases past about 16 s): every cut goes in the longest pause of
+(Best). pieces() is for models that lose words on long audio (SraVaani
+drops whole phrases past about 16 s, Canary sentences in 25 s): every cut goes in the longest pause of
 the allowed window, the pieces add up to exactly the input (nothing dropped,
 nothing repeated), and no tiny last piece is left over.
 """
@@ -93,6 +93,13 @@ def _speech_spans(audio, sample_rate):
             sampling_rate=sample_rate)
     except Exception:  # noqa: BLE001  (no VAD: cut at the quietest point instead)
         return []
+
+
+def said_span(audio, sample_rate):
+    """(start, end) sample index of the first and last speech in `audio`, or
+    None when there is none."""
+    spans = _speech_spans(audio, sample_rate)
+    return (spans[0]["start"], spans[-1]["end"]) if spans else None
 
 
 def pauses(audio, sample_rate, min_seconds):

@@ -25,6 +25,7 @@ here which model a language needs):
 """
 
 import hashlib
+import logging
 import os
 import shutil
 from pathlib import Path
@@ -87,14 +88,17 @@ MODELS = {
         "advice": "Works on this PC, no internet needed.",
     },
     # Parakeet TDT 0.6B v3 (NVIDIA, CC-BY-4.0), int8 by sherpa-onnx; the
-    # same pinned files as 1.3.30. Not in updater.MANAGED (pinned).
+    # Not in updater.MANAGED (pinned). 2026-12-28: the corrected encoder; the
+    # one before it (ed5d745, up to 1.3.30) was badly quantised and dropped
+    # speech (sherpa-onnx #4509). It keeps working until the new one is
+    # fetched: see update_available.
     "best": {
         "size": "parakeet-tdt-0.6b-v3-int8",
         "engine": "sherpa",
         "repo": "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
-        "revision": "ed5d745623472f97cfc2e6c2916ee248798fc5a8",
+        "revision": "1b9656b62082e659d631466eedad15e7fa75b2e0",
         "files": {
-            "encoder.int8.onnx": "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479",
+            "encoder.int8.onnx": "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f",
             "decoder.int8.onnx": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
             "joiner.int8.onnx": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
             "tokens.txt": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
@@ -107,6 +111,7 @@ MODELS = {
         # with ENABLE_RECOGNITION_BIAS, off by default. Names on screen do.
         "card_line": "Listens for names already on your screen.",
         "card_sample": "Send it to Ananya and Payel.",
+        "update_line": "An update is ready. This version can miss sentences.",
         "wait_10s": "About 1 s",  # measured 0.76 s
         "tagline": "Fast and accurate",
         "approx": "about 0.7 GB",
@@ -523,6 +528,52 @@ def _download_sherpa(info, base=None):
     (d / VERIFIED_MARKER).write_text(info["revision"] + "\n", encoding="utf-8")
 
 
+# A corrected version of a model already on the PC is downloaded beside it,
+# so dictation goes on with the old files, and put in place when the model is
+# next loaded.
+UPDATE_SUFFIX = ".new"
+
+
+def _marker_revision(folder):
+    try:
+        return (folder / VERIFIED_MARKER).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def update_available(size):
+    """True when `size` is on the PC in an older revision than the pinned one
+    and the new one isn't here yet."""
+    want = MODELS.get(tier_for_size(size) or "", {}).get("revision")
+    if not want or not is_downloaded(size):
+        return False
+    return (_marker_revision(sherpa_dir(size)) != want
+            and _marker_revision(sherpa_dir(size + UPDATE_SUFFIX)) != want)
+
+
+def apply_update(size, base=None):
+    """Put a downloaded new revision in place of the old files. False when
+    there is none, or when the old files are in use: then the old ones stay
+    and it is tried again at the next load."""
+    want = MODELS.get(tier_for_size(size) or "", {}).get("revision")
+    folder = sherpa_dir(size, base)
+    new, old = sherpa_dir(size + UPDATE_SUFFIX, base), sherpa_dir(size + ".old", base)
+    if not want or _marker_revision(new) != want:
+        return False
+    shutil.rmtree(old, ignore_errors=True)
+    try:
+        if folder.exists():
+            folder.rename(old)
+        new.rename(folder)
+    except OSError as exc:
+        if old.exists() and not folder.exists():
+            old.rename(folder)
+        logging.getLogger(__name__).info("new voice model files not in place yet: %s", exc)
+        return False
+    shutil.rmtree(old, ignore_errors=True)
+    return True
+
+
 def download(size):
     """Blocking download into the app model folder (call from a worker
     thread). Raises on failure; a partial download is not reported as
@@ -534,7 +585,12 @@ def download(size):
         maya.download(sherpa_dir(size), MODELS[tier_for_size(size)]["files"], MAYA_BASE_URL)
         return
     if has_own_files(size):
-        _download_sherpa(MODELS[tier_for_size(size)])
+        info = MODELS[tier_for_size(size)]
+        if update_available(size):
+            _download_sherpa(dict(info, size=size + UPDATE_SUFFIX))
+            apply_update(size)
+            return
+        _download_sherpa(info)
         return
     from faster_whisper.utils import download_model
 
@@ -582,6 +638,8 @@ def delete(size, in_use=()):
     if not can_delete(size, in_use):
         return False
     repo = _repo_dir(size)
+    if has_own_files(size):
+        shutil.rmtree(sherpa_dir(size + UPDATE_SUFFIX), ignore_errors=True)
     if repo is None:
         return True
     if engine(size) == "maya":
@@ -618,7 +676,8 @@ def speech_download_mb(size):
     """MiB of this voice model on disk so far (its Hugging Face cache
     folder holds the partial files while downloading)."""
     if has_own_files(size):
-        return folder_mb(sherpa_dir(size))
+        updating = update_available(size)
+        return folder_mb(sherpa_dir(size + UPDATE_SUFFIX if updating else size))
     if "/" in size:
         return folder_mb(models_dir() / ("models--" + size.replace("/", "--")))
     return folder_mb(_repo_dir(size))

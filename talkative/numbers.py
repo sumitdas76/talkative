@@ -145,11 +145,14 @@ def _is_word(tok):
 
 def _parse_cardinal(words):
     """Longest prefix of `words` (lowercase) that reads as one number.
-    Returns (value, count consumed, largest scale word or None) or None."""
+    Returns (value, count consumed, largest scale word or None) or None.
+    None too for two amounts run together ("two thousand twenty two thousand
+    twenty one"), which used to be added up (24,021)."""
     total = current = 0
     used = 0
     last_kind = None  # unit | teen | tens | scale | and
     scale_word = None
+    smallest = None  # the last scale above a hundred
     for i, w in enumerate(words):
         if w == "and":
             # Only "hundred and twenty", "thousand and five".
@@ -176,12 +179,17 @@ def _parse_cardinal(words):
                 break
             scale = _SCALES[w]
             if scale == 100:
-                if current == 0 or current % 100 != current:
+                if current >= 100:
+                    return None  # "one hundred two hundred"
+                if current == 0:
                     break
                 current *= 100
             else:
                 if current == 0:
                     break
+                if smallest is not None and scale >= smallest:
+                    return None
+                smallest = scale
                 total += current * scale
                 current = 0
             last_kind = "scale"
@@ -197,6 +205,25 @@ def _parse_cardinal(words):
     if words[used - 1] == "and":
         used -= 1
     return total + current, used, scale_word
+
+
+def _parse_ordinal(words):
+    """The value of words ending in an ordinal ("twenty fifth"), or None when
+    they aren't one number: "ninety one eighth" and "ten ninth" are two (they
+    came out as "99th" and "19th")."""
+    *base, last = words
+    value = _ORDINALS[last]
+    if not base:
+        return value
+    parsed = _parse_cardinal(base)
+    if parsed is None or parsed[1] < len(base) - (base[-1] == "and"):
+        return None
+    if value == 100:
+        return parsed[0] * 100 if parsed[0] < 100 else None
+    before = base[-1]
+    if before in _TENS:
+        return parsed[0] + value if value < 10 else None
+    return parsed[0] + value if before in _SCALES or before == "and" else None
 
 
 def _group(n):
@@ -257,7 +284,10 @@ def _span(w, i):
 def format_numbers(text):
     if not text or not re.search(r"[A-Za-z0-9]", text):
         return text
-    w = _Words(_financial_year(_capital_months(text)))
+    alone = _only_numbers(text)
+    if alone is not None:
+        return alone
+    w = _Words(_years(_spoken_dates(_financial_year(_capital_months(text)))))
     out = []
     i = 0
     toks = w.toks
@@ -277,10 +307,15 @@ def format_numbers(text):
             words, ends = _span(w, i)
             if len(words) > 1 and any(x in _SCALES for x in words):
                 parsed = _parse_cardinal(words)
-                if parsed is not None and parsed[1] == len(words):
+                if parsed is None or parsed[1] == len(words):
                     out.extend(toks[i:ends[-1]])
                     i = ends[-1]
                     continue
+        if low == "a":
+            done = _a_hundred(w, i, out)
+            if done is not None:
+                i = done
+                continue
         if tok.isdigit():
             done = _small_digit_to_word(w, i, out)
             if done is not None:
@@ -291,6 +326,9 @@ def format_numbers(text):
     return _written_forms("".join(out))
 
 
+_LOW_ORDINAL = "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth"
+_ANY_DAY = ("monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|april|"
+            "june|july|september|october|november|december")
 _UNIT_ALT = "one|two|three|four|five|six|seven|eight|nine"
 _FINANCIAL_YEAR = re.compile(
     r"\b(?P<lead>(?:financial[ ]year|FY)(?:[ ](?:is|of))?[ ])twenty[ ]twenty[ ]"
@@ -307,6 +345,165 @@ def _financial_year(text):
             return m.group(0)
         return f"{m.group('lead')}202{a}-2{b}"
     return _FINANCIAL_YEAR.sub(fix, text)
+
+
+# --------------------------------------------- spoken years and dates
+
+_TEEN_ALT = ("ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+             "eighteen|nineteen")
+_TWO_DIGITS = (r"(?:(?:" + "|".join(_TENS) + r")(?:[ -](?:" + _UNIT_ALT + r"))?|"
+               + _TEEN_ALT + ")")
+# "nineteen eighty nine", "twenty oh five", "two thousand and twenty one".
+_YEAR = (r"(?:(?:nineteen|twenty)[ -](?:" + _TWO_DIGITS + r"|oh[ -](?:" + _UNIT_ALT
+         + r"))|two[ ]thousand[ ](?:and[ ])?(?:" + _TWO_DIGITS + "|" + _UNIT_ALT + "))")
+# Not the start of a longer amount ("two thousand five hundred rupees").
+_NUMBER_GOES_ON = (r"(?![ -](?:" + "|".join([*_UNITS, *_TENS, *_SCALES, *_CURRENCY])
+                   + r"|percent|point)\b)")
+
+
+def _value(words):
+    """A regex match of number words as an int, or None. Years too."""
+    words = words.lower().replace("-", " ").split()
+    if words[0] in ("nineteen", "twenty") and len(words) > 1 and words[1] not in _DIGIT_ONLY:
+        rest = words[2:] if words[1] == "oh" else words[1:]
+        parsed = _parse_cardinal(rest)
+        if parsed and parsed[1] == len(rest) and (parsed[0] < 10) == (words[1] == "oh"):
+            return _UNITS.get(words[0], 20) * 100 + parsed[0]
+        return None
+    parsed = _parse_cardinal(words)
+    return parsed[0] if parsed and parsed[1] == len(words) else None
+
+
+_DIGIT_ONLY = set(_UNIT_ALT.split("|"))
+
+_YEAR_PAIR = re.compile(
+    r"\b(?P<cue>(?:year|session|batch)[ ](?:of[ ]|is[ ]|from[ ])?)?(?P<a>" + _YEAR
+    + r")(?P<gap>,?[ ](?:(?:to|and|or|until|till|through)[ ])?)(?P<b>" + _YEAR + r")\b"
+    + _NUMBER_GOES_ON, re.IGNORECASE)
+# "academic year twenty twenty twenty one"
+_YEAR_SHORT_PAIR = re.compile(
+    r"\b(?P<cue>(?:academic[ ]year|session)[ ](?:of[ ]|is[ ])?)(?P<a>" + _YEAR + r")[ ](?P<b>"
+    + _TWO_DIGITS + r")\b" + _NUMBER_GOES_ON, re.IGNORECASE)
+# "nineteen eighty nine" needs no "in" before it, only something after it that
+# isn't being counted ("nineteen fifty rupee notes", "nineteen forty year olds").
+_NINETEEN = re.compile(
+    r"\bnineteen[ -](?P<y>(?:" + "|".join(_TENS) + r")(?:[ -](?:" + _UNIT_ALT + r"))?)\b"
+    r"(?=\s*(?:$|[.,;:!?)])|[ ](?:in|to|and|or|was|were|is|when|the|i|we|he|she|it|they|for|at|"
+    r"on|by|until|till|as|with|because|but|so|there|after|before|that|which|onwards|" + _ANY_DAY + "|" + "|".join(_ORDINALS)
+    + r")\b)", re.IGNORECASE)
+
+
+def _years(text):
+    def pair(m):
+        a, b = _value(m.group("a")), _value(m.group("b"))
+        if a is None or b is None or not a < b:
+            return m.group(0)
+        gap = m.group("gap")
+        if not gap.strip(" ,"):
+            if b != a + 1 and not m.group("cue"):
+                return m.group(0)
+            gap = "-"
+        return f"{m.group('cue') or ''}{a}{gap}{b}"
+
+    def short(m):
+        a, b = _value(m.group("a")), _value(m.group("b"))
+        if a is None or b != (a + 1) % 100:
+            return m.group(0)
+        return f"{m.group('cue')}{a}-{b:02d}"
+
+    def nineteen(m):
+        before = m.string[:m.start()].split()
+        last = before[-1].strip(",-").lower() if before else ""
+        if not last and m.string[m.end():].strip(" ."):
+            return m.group(0)  # a number opening a sentence stays in words
+        if last in _UNITS or last in _TENS or last in _SCALES or last == "point":
+            return m.group(0)
+        value = _value(m.group("y"))
+        return f"19{value:02d}" if value else m.group(0)
+
+    text = _YEAR_PAIR.sub(pair, text)
+    text = _YEAR_SHORT_PAIR.sub(short, text)
+    return _NINETEEN.sub(nineteen, text)
+
+
+_DAY = (r"(?:(?:twenty|thirty)[ -](?:" + _UNIT_ALT + "|" + _LOW_ORDINAL + ")|twentieth|thirtieth|"
+        + _TEEN_ALT + "|twenty|thirty|" + _UNIT_ALT + "|" + _LOW_ORDINAL + ")")
+_MONTH_NUMBER = ("(?:ten|eleven|twelve|tenth|eleventh|twelfth|" + _UNIT_ALT + "|"
+                 + _LOW_ORDINAL + ")")
+_SPOKEN_DATE = re.compile(
+    r"\b(?P<d>" + _DAY + r"),?[ ](?P<m>" + _MONTH_NUMBER + r"),?[ ](?P<y>" + _YEAR + r")\b"
+    + _NUMBER_GOES_ON, re.IGNORECASE)
+
+
+def _spoken_dates(text):
+    """"eleven nine twenty twenty one" -> "11/9/2021": day, month, year, the
+    order said, only when the three together can't be anything else."""
+    def small(words):
+        words = words.lower().replace("-", " ").split()
+        if words[-1] in _ORDINALS:
+            return _parse_ordinal(words)
+        parsed = _parse_cardinal(words)
+        return parsed[0] if parsed and parsed[1] == len(words) else None
+
+    def fix(m):
+        before = m.string[:m.start()].split()
+        last = before[-1].strip(",-").lower() if before else ""
+        if last in _DIGIT_WORDS or last in _UNITS or last in _TENS or last in _SCALES:
+            return m.group(0)
+        d, month, y = small(m.group("d")), small(m.group("m")), _value(m.group("y"))
+        if None in (d, month, y) or d > 31 or month > 12:
+            return m.group(0)
+        # "twenty one two thousand ten": the 21st of nothing, not 20/1.
+        if m.group("d").lower() in ("twenty", "thirty") and month < 10:
+            return m.group(0)
+        return f"{d}/{month}/{y}"
+    return _SPOKEN_DATE.sub(fix, text)
+
+
+def _only_numbers(text):
+    """A dictation that is only a number, or a list of them, goes in a field
+    or a cell: digits, no full stop ("Thirteen." -> "13"). None when it isn't,
+    and for one to nine, amounts in lakh or crore, and "four fifty" (450, or
+    ten to five?)."""
+    said = text.strip()
+    if said.endswith("."):
+        said = said[:-1]
+    out = []
+    for part in said.split(", ") if ", " in said else [said]:
+        words = part.lower().replace("-", " ").split()
+        if not words or any(w not in _UNITS and w not in _TENS and w != "and"
+                            and w not in ("hundred", "thousand") for w in words):
+            return None
+        if words[0] in ("hundred", "thousand"):
+            words = ["one", *words]
+        parsed = _parse_cardinal(words)
+        if parsed and parsed[1] == len(words):
+            out.append(parsed[0])
+        elif re.fullmatch(_YEAR, " ".join(words)) and _value(" ".join(words)):
+            out.append(_value(" ".join(words)))
+        else:
+            return None
+    if len(out) > 1 and len(set(out)) == 1:
+        return None
+    return ", ".join(_group(n) for n in out) if max(out) >= 10 else None
+
+
+def _a_hundred(w, i, out):
+    """"about a hundred and twenty people" -> "about 120 people" (it was
+    "a hundred and 20"). A plain "a hundred" stays."""
+    nj = w.next_word(i)
+    if nj is None or _lower(w.toks[nj]) not in ("hundred", "thousand"):
+        return None
+    words, ends = _span(w, nj)
+    parsed = _parse_cardinal(["one", *words])
+    if parsed is None or parsed[1] < 3:
+        return None
+    end = ends[parsed[1] - 2]
+    if parsed[1] - 1 < len(words) or w.sentence_start(i):
+        out.extend(w.toks[i:ends[-1]])
+        return ends[-1]
+    out.append(_group(parsed[0]))
+    return end
 
 
 _AMPM_AHEAD = re.compile(r"\s*([ap])\.?\s?m\b\.?", re.IGNORECASE)
@@ -378,7 +575,7 @@ def _convert_words(w, i, out):
         times = 1
         if _DIGIT_WORDS[_lower(toks[j])] is None:  # "double nine"
             times = 2 if _lower(toks[j]) == "double" else 3
-            j = w.next_word(j, gap_ok=(" ", "-"))
+            j = w.next_word(j, gap_ok=(" ", "-", ","))
             if j is None or _DIGIT_WORDS.get(_lower(toks[j])) is None:
                 break
         digits.extend(_DIGIT_WORDS[_lower(toks[j])] * times)
@@ -414,15 +611,15 @@ def _convert_words(w, i, out):
 
     # Ordinals: "twenty fifth" -> "25th"; "fifth" alone stays a word unless
     # it's a date ("October fifth", "fifth of October", "the 5th").
+    if words[-1] in _ORDINALS and _parse_ordinal(words) is None:
+        if "and" in words:
+            return None  # "fifteen and one eighth"
+        # "nineteen ninety one | eighth January": the number before it first.
+        cut = -2 if (words[-2] in _TENS and _ORDINALS[words[-1]] < 10
+                     and len(words) > 2) else -1
+        words, ends = words[:cut], ends[:cut]
     if words[-1] in _ORDINALS:
-        base = words[:-1]
-        if base:
-            parsed = _parse_cardinal(base)
-            if parsed is None or parsed[1] != len(base):
-                return None
-            value = parsed[0] + _ORDINALS[words[-1]]
-        else:
-            value = _ORDINALS[words[-1]]
+        value = _parse_ordinal(words)
         end = ends[-1]
         nj, nxt = _word_after(w, end)
         after_month = prev in _MONTHS
@@ -454,6 +651,7 @@ def _convert_words(w, i, out):
     if scale_word and _DIGIT_WORDS.get(nxt_low) is not None:
         last, j = end, nj
         while j is not None and (_lower(toks[j]) in _DIGIT_WORDS
+                                 or _lower(toks[j]) in _UNITS
                                  or _lower(toks[j]) in _TENS
                                  or _lower(toks[j]) in _SCALES):
             last = j + 1
@@ -674,7 +872,6 @@ _SAFE_MONTHS = ("january|february|april|june|july|september|october|november|"
                 "december")
 _WORD_MONTHS = "march|august"  # also ordinary words
 _ALL_MONTHS = _SAFE_MONTHS + "|" + _WORD_MONTHS + "|may"
-_LOW_ORDINAL = "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth"
 _HIGH_ORDINAL = (
     "tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|"
     "seventeenth|eighteenth|nineteenth|twentieth|thirtieth|"
