@@ -1328,12 +1328,18 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.configure("Treeview", background=field, foreground=fg,
                         fieldbackground=field, rowheight=27, bordercolor=field,
                         lightcolor=field, darkcolor=field)
-        style.configure("Treeview.Heading", background=field, foreground=muted,
-                        lightcolor=field, darkcolor=field, bordercolor=field,
-                        relief="flat", padding=(2, 4), font=(semi, 9))
-        style.map("Treeview.Heading", background=[("active", surfaces["quiet"])],
-                  lightcolor=[("active", surfaces["quiet"])],
-                  darkcolor=[("active", surfaces["quiet"])])
+        # The header row on its own tinted band, in the text color: on the
+        # rows' background it read as one more row (user, 2026-12-28).
+        head = pill._mix(field, accent, 0.30 if dark else 0.20)
+        head_on = pill._mix(field, accent, 0.40 if dark else 0.28)
+        if dark and self._winter:  # coral over teal turns brown
+            head, head_on = (pill._mix(field, "#000000", m) for m in (0.45, 0.35))
+        style.configure("Treeview.Heading", background=head, foreground=fg,
+                        lightcolor=head, darkcolor=head, bordercolor=head,
+                        relief="flat", padding=(2, 5), font=(semi, 10))
+        style.map("Treeview.Heading", background=[("active", head_on)],
+                  lightcolor=[("active", head_on)],
+                  darkcolor=[("active", head_on)])
         style.configure("TCombobox", lightcolor=field, darkcolor=field, bordercolor=field,
                         padding=(8, 4), arrowcolor=fg)
         style.configure("TEntry", lightcolor=field, darkcolor=field, bordercolor=field,
