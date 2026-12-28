@@ -373,6 +373,7 @@ def check_text_rules():
                              ("D56", "language_guards_test.py"),
                              ("D54", "parakeet_test.py"),
                              ("D70", "models_fix_test.py"),
+                             ("D71", "own_groq_key_test.py"),
                              ("D64", "hotwords_test.py"),
                              ("D66", "sravaani_test.py"),
                              ("D28", "continuation_question_test.py")):

@@ -92,7 +92,7 @@ def place(rect, width, height, screen_w, screen_h, work=None):
             y = bottom + _GAP
     else:
         x = (screen_w - width) // 2
-        y = screen_h - pill._SCREEN_BOTTOM_MARGIN - pill._HEIGHT - _GAP - height
+        y = screen_h - pill.height() - _GAP - height
         wl, wt, wr, wb = work or (0, 0, screen_w, screen_h)
     x = max(wl + 8, min(x, wr - width - 8))
     y = max(wt + 8, min(y, wb - height - 8))

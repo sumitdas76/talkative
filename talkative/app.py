@@ -835,7 +835,9 @@ class TalkativeApp:
         self._record_start_time = time.time()
         self._live_warned = False
         self.tray.set_recording()
-        pill.show(lambda: self.recorder.level, getattr(self.recorder, "is_ready", None))
+        usage = groq_direct.usage() if groq else None
+        pill.show(lambda: self.recorder.level, getattr(self.recorder, "is_ready", None),
+                  **({"usage": usage} if usage else {}))
         self._slow_mic_hint()
         threading.Thread(target=self._check_mute, args=(self._recording_id,),
                          daemon=True).start()

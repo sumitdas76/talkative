@@ -103,6 +103,17 @@ def limit_state():
     return ""
 
 
+def usage():
+    """(used, limit, near) requests today, for the bar above the listening
+    animation, or None while Groq hasn't said or isn't used."""
+    state, left = limit_state(), left_today()
+    with _state_lock:
+        limit = _current()["limit"]
+    if state == "reached" or left is None or not limit or left > limit:
+        return None
+    return limit - left, limit, state == "near"
+
+
 def minutes_until_retry():
     """Whole minutes, at least 1, until Groq is tried again."""
     with _state_lock:

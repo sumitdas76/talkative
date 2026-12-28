@@ -34,7 +34,7 @@ import random
 import threading
 import time
 
-from . import config, overlay_thread, palette
+from . import config, overlay_thread, palette, usage_bar
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +81,8 @@ class _Pill:
         self._preview = False
         self._preview_id = 0
         self._visible = False
+        self._bar = None        # usage_bar's window, made when first needed
+        self._bar_shown = False
 
         overlay = overlay_thread.get()
         overlay._ready.wait(timeout=3)
@@ -107,8 +109,8 @@ class _Pill:
         self._commands.put(("preview", seconds))
         self._overlay.build(self._wake)
 
-    def show(self, level_source, ready_source=None):
-        self._commands.put(("show", level_source, ready_source))
+    def show(self, level_source, ready_source=None, usage=None):
+        self._commands.put(("show", level_source, ready_source, usage))
         # The drawing loop stops while hidden; the shared overlay thread
         # (which polls anyway) restarts it.
         self._overlay.build(self._wake)
@@ -236,7 +238,32 @@ class _Pill:
             self.root.deiconify()
             self._no_activate()
 
+    def _show_bar(self, usage):
+        """usage_bar above the animation, or none. Never breaks dictation."""
+        try:
+            if usage is None:
+                if self._bar is not None:
+                    self._bar.hide()
+                self._bar_shown = False
+                return
+            used, limit, near = usage
+            picture = usage_bar.image(used, limit, palette.get()["line"], near)
+            if self._bar is None:
+                from . import smooth_overlay
+                self._bar = smooth_overlay.SmoothWindow(
+                    self._overlay.root, usage_bar.WIDTH, usage_bar.HEIGHT)
+            self._bar.place(
+                (self.root.winfo_screenwidth() - usage_bar.WIDTH) // 2,
+                self.root.winfo_screenheight() - _SCREEN_BOTTOM_MARGIN - _HEIGHT
+                - usage_bar.GAP - usage_bar.HEIGHT)
+            self._bar.show(picture)
+            self._bar_shown = True
+        except Exception:
+            log.exception("usage bar failed")
+            self._bar_shown = False
+
     def _hide_window(self):
+        self._show_bar(None)
         self.root.withdraw()
         if self._smooth is not None:
             self._smooth.hide()
@@ -364,7 +391,8 @@ class _Pill:
                     self._level_source, self._ready_source = source, None
                     cmd = "show"
                 elif isinstance(cmd, tuple) and cmd[0] == "show":
-                    _, self._level_source, self._ready_source = cmd
+                    _, self._level_source, self._ready_source, usage = cmd
+                    self._show_bar(usage)
                     if self._preview:
                         # A real dictation takes over the preview: start it
                         # clean (mic-ready dimming, wave, timers).
@@ -611,16 +639,25 @@ def _get():
         return _pill
 
 
-def show(level_source, ready_source=None):
+def height():
+    """How much of the screen's bottom the animation takes, with the usage
+    bar when that is up: messages go above it."""
+    bar = _pill is not None and _pill._bar_shown
+    return _SCREEN_BOTTOM_MARGIN + _HEIGHT + (
+        usage_bar.HEIGHT + usage_bar.GAP if bar else 0)
+
+
+def show(level_source, ready_source=None, usage=None):
     """Show the line; level_source is a zero-arg callable returning the
     current input RMS, ready_source one returning whether the microphone
-    is delivering sound yet (dim line until then). Safe from any thread;
+    is delivering sound yet (dim line until then), usage (used, limit, near)
+    for the bar above it (usage_bar.py) or None. Safe from any thread;
     no-op on failure."""
     try:
         pill = _get()
         pill._ready.wait(timeout=3)
         if not pill._failed:
-            pill.show(level_source, ready_source)
+            pill.show(level_source, ready_source, usage)
     except Exception:
         pass
 

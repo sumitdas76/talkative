@@ -925,16 +925,16 @@ class _SettingsWindow(settings_speech.SpeechTab):
         for name in _PAGES:
             label = ttk.Label(side, text=name, style="Nav.TLabel", takefocus=True)
             label.pack(side="bottom" if name == "About" else "top", fill="x", pady=1)
-            pick = lambda e, n=name: self.select_page(n)
+            pick = lambda e=None, n=name: self.select_page(n)
             label.bind("<Button-1>", pick)
             label.bind("<Return>", pick)
             label.bind("<space>", pick)
             # Up/Down move through the pages, as in Windows' own Settings.
-            label.bind("<Up>", lambda e, n=name: self._nav_step(n, -1))
-            label.bind("<Down>", lambda e, n=name: self._nav_step(n, 1))
+            label.bind("<Up>", lambda e=None, n=name: self._nav_step(n, -1))
+            label.bind("<Down>", lambda e=None, n=name: self._nav_step(n, 1))
             for event, state in (("<Enter>", "active"), ("<Leave>", "!active"),
                                  ("<FocusIn>", "focus"), ("<FocusOut>", "!focus")):
-                label.bind(event, lambda e, l=label, s=state: l.state([s]))
+                label.bind(event, lambda e=None, l=label, s=state: l.state([s]))
             self._nav[name] = label
 
     def _nav_step(self, name, step):
