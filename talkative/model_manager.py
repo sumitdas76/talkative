@@ -13,8 +13,9 @@ here which model a language needs):
 
 - Canary 180M Flash, the default: English (9.9% word errors on 59 real
   English clips in about half a second; canary.py).
-- Best (Parakeet TDT 0.6B v3), an optional download: English, Italian,
-  Portuguese, Dutch; it listens for the dictionary and names on screen.
+- Best, an optional download that listens for names on screen: Parakeet
+  Unified EN 0.6B for English (since 1.4.0), Parakeet TDT 0.6B v3 for
+  someone still on Italian, Portuguese or Dutch (pinned).
 - Fast (small.en) and Accurate (distil-large-v3.5) are retired: never
   offered or downloaded again. Their files stay until the user deletes them
   in Settings, and an upgrade keeps using one while Canary downloads.
@@ -30,7 +31,7 @@ import os
 import shutil
 from pathlib import Path
 
-from . import hardware, llama_engine
+from . import config, hardware, llama_engine
 from .settings import settings_dir
 
 # RAM figures shown in Settings > General > Local, measured 2026-11-11 with
@@ -87,21 +88,36 @@ MODELS = {
         "points": ["Text in about a second", "Good with accents"],
         "advice": "Works on this PC, no internet needed.",
     },
-    # Parakeet TDT 0.6B v3 (NVIDIA, CC-BY-4.0), int8 by sherpa-onnx; the
-    # Not in updater.MANAGED (pinned). 2026-12-28: the corrected encoder; the
-    # one before it (ed5d745, up to 1.3.30) was badly quantised and dropped
-    # speech (sherpa-onnx #4509). It keeps working until the new one is
-    # fetched: see update_available.
+    # Parakeet Unified EN 0.6B (NVIDIA Open Model License), int8 by
+    # sherpa-onnx. Not in updater.MANAGED (pinned). It took the place of
+    # Parakeet TDT 0.6B v3 in 1.4.0 (tools/accent_study/RESULTS.md); `size`,
+    # the folder's and the saved setting's name, stays, so people who have v3
+    # are offered this as an update of it and v3 keeps working until then
+    # (update_available). Unified types only English, so the languages of
+    # 1.3.28 keep v3 ("multilingual"), in the corrected files of 2026-12-14
+    # (the ones before dropped speech, sherpa-onnx #4509).
     "best": {
         "size": "parakeet-tdt-0.6b-v3-int8",
         "engine": "sherpa",
-        "repo": "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
-        "revision": "1b9656b62082e659d631466eedad15e7fa75b2e0",
+        "repo": "csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming",
+        "revision": "8a99bd99ad2c56dae89215b4523bfa090521a173",
         "files": {
-            "encoder.int8.onnx": "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f",
-            "decoder.int8.onnx": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
-            "joiner.int8.onnx": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
-            "tokens.txt": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+            "encoder.int8.onnx": "8bc29bba33af21aabbfb181a1e256bf70af9e0865294653b6beb2623bb711e4c",
+            "encoder.int8.weights": "f1cf4caab697aaa20988a590f8c85f9ad9f45858f5f80a5715e1aed758198523",
+            "decoder.int8.onnx": "a5e223392c90e75f8144cdb5eb95af7625db389e39edef2bd1a9c872b3298fe6",
+            "joiner.int8.onnx": "869f43f7d24595c55581ad3bf249a935fb8a71389fbdaa7504b9f46f93140f8a",
+            "tokens.txt": "dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff",
+            "ort.config": "50e7833bd35c72db4196a611dfa432ad0446a7c2fa06dbaa93b6d4ae2c864b14",
+        },
+        "multilingual": {
+            "repo": "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+            "revision": "1b9656b62082e659d631466eedad15e7fa75b2e0",
+            "files": {
+                "encoder.int8.onnx": "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f",
+                "decoder.int8.onnx": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+                "joiner.int8.onnx": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+                "tokens.txt": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+            },
         },
         "languages": ("us_english", "italian", "portuguese", "dutch"),
         "min_ram_gb": 7,
@@ -111,7 +127,7 @@ MODELS = {
         # with ENABLE_RECOGNITION_BIAS, off by default. Names on screen do.
         "card_line": "Listens for names already on your screen.",
         "card_sample": "Send it to Ananya and Payel.",
-        "update_line": "An update is ready. This version can miss sentences.",
+        "update_line": "A better one is ready. This version can miss sentences.",
         "wait_10s": "About 1 s",  # measured 0.76 s
         "tagline": "Fast and accurate",
         "approx": "about 0.7 GB",
@@ -246,9 +262,22 @@ def voice_tiers():
     return [t for t, i in MODELS.items() if not i.get("retired") or is_downloaded(i["size"])]
 
 
+def pinned(size):
+    """The MODELS entry of `size` with the files to download for the dictation
+    language: Best has other ones for Italian, Portuguese and Dutch."""
+    info = MODELS.get(tier_for_size(size) or "", {})
+    if "multilingual" in info and config.SPEECH_SERVICE in info["languages"][1:]:
+        return dict(info, **info["multilingual"])
+    return info
+
+
 def languages_of(size):
-    """The language ids (languages.py) this model types."""
-    return MODELS.get(tier_for_size(size) or "", {}).get("languages", ("us_english",))
+    """The language ids (languages.py) this model types. Best on this PC in
+    its English version types only that."""
+    info = MODELS.get(tier_for_size(size) or "", {})
+    if "multilingual" in info and _marker_revision(sherpa_dir(size)) == info["revision"]:
+        return ("us_english",)
+    return info.get("languages", ("us_english",))
 
 
 def tiers_for(service):
@@ -486,8 +515,11 @@ def is_downloaded(size):
         info = MODELS[tier_for_size(size)]
         if info.get("engine") == "maya" and not llama_engine.present():
             return False
+        names = info["files"]
+        if "multilingual" in info and _marker_revision(repo) != info["revision"]:
+            names = info["multilingual"]["files"]
         return (repo / VERIFIED_MARKER).exists() and all(
-            (repo / name).is_file() for name in info["files"])
+            (repo / name).is_file() for name in names)
     return any(repo.glob("snapshots/*/model.bin"))
 
 
@@ -521,6 +553,10 @@ def _download_sherpa(info, base=None):
         raise DownloadCheckFailed(
             "The downloaded voice model didn't pass its safety check "
             f"({', '.join(bad)}), so it was removed. Please try again.")
+    # An unfinished download of Best's other version may have left files here.
+    for name in MODELS["best"]["files"]:
+        if info.get("engine") == "sherpa" and name not in info["files"]:
+            (d / name).unlink(missing_ok=True)
     if info.get("engine") == "sherpa":
         from . import parakeet
 
@@ -544,7 +580,7 @@ def _marker_revision(folder):
 def update_available(size):
     """True when `size` is on the PC in an older revision than the pinned one
     and the new one isn't here yet."""
-    want = MODELS.get(tier_for_size(size) or "", {}).get("revision")
+    want = pinned(size).get("revision")
     if not want or not is_downloaded(size):
         return False
     return (_marker_revision(sherpa_dir(size)) != want
@@ -555,7 +591,7 @@ def apply_update(size, base=None):
     """Put a downloaded new revision in place of the old files. False when
     there is none, or when the old files are in use: then the old ones stay
     and it is tried again at the next load."""
-    want = MODELS.get(tier_for_size(size) or "", {}).get("revision")
+    want = pinned(size).get("revision")
     folder = sherpa_dir(size, base)
     new, old = sherpa_dir(size + UPDATE_SUFFIX, base), sherpa_dir(size + ".old", base)
     if not want or _marker_revision(new) != want:
@@ -585,7 +621,7 @@ def download(size):
         maya.download(sherpa_dir(size), MODELS[tier_for_size(size)]["files"], MAYA_BASE_URL)
         return
     if has_own_files(size):
-        info = MODELS[tier_for_size(size)]
+        info = pinned(size)
         if update_available(size):
             _download_sherpa(dict(info, size=size + UPDATE_SUFFIX))
             apply_update(size)

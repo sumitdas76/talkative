@@ -56,8 +56,15 @@ English - Canary 180M Flash, by NVIDIA. CC BY 4.0
   Changed: converted to ONNX and quantised to int8 by the sherpa-onnx project
   (https://huggingface.co/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8).
 
-Names and terms: Parakeet TDT 0.6B v3, by NVIDIA. CC BY 4.0
-  (https://creativecommons.org/licenses/by/4.0/).
+Names and terms: Parakeet Unified EN 0.6B, by NVIDIA.
+  Licensed by NVIDIA Corporation under the NVIDIA Open Model License
+  (its text is at the end of Part 1).
+  https://huggingface.co/nvidia/parakeet-unified-en-0.6b
+  Changed: converted to ONNX and quantised to int8 by the sherpa-onnx project
+  (https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming).
+
+Names and terms, for Italian, Portuguese and Dutch: Parakeet TDT 0.6B v3, by
+  NVIDIA. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
   https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
   Changed: converted to ONNX and quantised to int8 by the sherpa-onnx project
   (https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
@@ -120,6 +127,8 @@ def package_text(name):
 
 def build():
     out = [HEAD, section("llama.cpp", read(TEXTS / "llama.txt")),
+           section("NVIDIA Open Model License (Parakeet Unified EN 0.6B)",
+                   read(TEXTS / "nvidia-open-model.txt")),
            "\n\nPART 2. DATA INSIDE TALKATIVE\n=============================",
            section("Hindi word lists and SraVaani", read(ROOT / "talkative/data/hindi/NOTICE.txt")),
            "\n\nPART 3. SOFTWARE INSIDE TALKATIVE\n=================================="]

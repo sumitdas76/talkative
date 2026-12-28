@@ -1,7 +1,8 @@
 """
 Dictation languages, all on this PC. Which voice model types which language
 is in model_manager.MODELS ("languages"): English on Canary and Best;
-Hindi on SraVaani and Maya. Settings offers these two (user's decision,
+Hindi on SraVaani and Maya (Best is another Parakeet
+for English than for the rest, model_manager.pinned). Settings offers these two (user's decision,
 2026-12-25). Italian, Portuguese and Dutch on Best were in 1.3.28, so they
 keep working for someone who already uses one (offered()). A language whose model isn't the one in use
 is never typed as English: the app says which model it needs (app.

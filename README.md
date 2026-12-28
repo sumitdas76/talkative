@@ -87,9 +87,15 @@ or bundles these, each under its own licence:
 - **English voice model:** [NVIDIA Canary 180M Flash](https://huggingface.co/nvidia/canary-180m-flash),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the int8 ONNX
   conversion made by the [sherpa-onnx project](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8).
-- **"Names and terms" voice model:** [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the int8 ONNX
-  conversion made by the [sherpa-onnx project](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
+- **"Names and terms" voice model:** [NVIDIA Parakeet Unified EN 0.6B](https://huggingface.co/nvidia/parakeet-unified-en-0.6b),
+  licensed by NVIDIA Corporation under the
+  [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/),
+  in the int8 ONNX conversion made by the
+  [sherpa-onnx project](https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming).
+  Someone still dictating in Italian, Portuguese or Dutch gets
+  [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)
+  instead, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the
+  same project's [int8 ONNX conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
 - **"Mostly Hindi" voice model:** [SraVaani 1.0](https://huggingface.co/ARTPARK-IISc/SraVaani-1.0)
   by SPIRE Lab and ARTPARK, IISc Bangalore (MIT), in an
   [int8 ONNX conversion](https://huggingface.co/chrissmartin/sravaani-1.0-int8-onnx).

@@ -247,6 +247,22 @@ _BARE_ADDRESS = re.compile(
     r"(?:https?://|www\.)\S*[\w/]|[\w.+-]+@[\w-]+(?:\.[a-z]+)+")
 
 
+# A dictation that ends in a direct question without any mark (Parakeet
+# Unified leaves it off 23 of 76 times). Only a helper verb right before its
+# subject, never what could be a condition ("Had I known") or a request
+# ("Do it today", "Have this ready"). 33 fired on 3,000 sentences, 32 right.
+_QUESTION = re.compile(
+    r"\W*(?:(?:what|why|how|when|where|who|which)\s+)?"
+    r"(?!(?:do|have)\s+(?:it|this|that|these|those|there)\b)"
+    r"(?:do|does|did|is|are|am|was|can|could|would|will|shall|must|have|has)(?:n't)?\s+"
+    r"(?:i|you|we|they|he|she|it|there|this|that|these|those|anyone|someone)\b", re.I)
+
+
+def _unmarked_question(text):
+    last = re.split(r"[.?!]\s+|\n", text)[-1]
+    return len(last.split()) >= 4 and bool(_QUESTION.match(last))
+
+
 def finish_sentence(text, english=True):
     """Minimal finishing touches for cleaned_up mode: capitalize the first
     letter and add a terminal period when the dictation ends mid-word style
@@ -263,7 +279,7 @@ def finish_sentence(text, english=True):
     if (config.SPOKEN_PUNCTUATION and re.search(r",\n[^\n.!?]{1,30}$", text)):
         return text  # "Regards,\nMeera": a signature takes no full stop
     if text[-1:].isalnum() or text[-1:] == "%":
-        text += "."
+        text += "?" if english and _unmarked_question(text) else "."
     elif text[-1:] in ",;:":
         text = text[:-1] + "."
     return text

@@ -2182,8 +2182,10 @@ class _SettingsWindow(settings_speech.SpeechTab):
             link.bind(seq, open_credits)
         ttk.Label(
             box, wraplength=760, style="Muted.TLabel", justify="left",
-            text="English: Canary 180M Flash and Parakeet TDT 0.6B v3 by NVIDIA "
-                 "(CC BY 4.0), converted to int8 by the sherpa-onnx project.\n"
+            text="English: Canary 180M Flash (CC BY 4.0) and Parakeet Unified EN 0.6B "
+                 "(NVIDIA Open Model License) by NVIDIA; Italian, Portuguese and "
+                 "Dutch: Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0). All converted "
+                 "to int8 by the sherpa-onnx project.\n"
                  "Hindi: SraVaani 1.0 by SPIRE Lab and ARTPARK, IISc (MIT), and "
                  "Maya Transcribe by Maya Research (Apache 2.0), both converted "
                  "to 8 bit.\n"

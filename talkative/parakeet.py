@@ -1,10 +1,9 @@
 """
-Parakeet TDT 0.6B v3 (NVIDIA, CC-BY-4.0; int8 conversion by the
-sherpa-onnx project) as a Local voice model, run with sherpa-onnx.
-
-Measured on 59 real clips (tools/parakeet_study/README.md, 2026-11-29):
-8.3% word errors in about 0.4 s, against Fast's 16.4% in 1.3 s. It has no
-Whisper-style prompt; instead the personal dictionary and the capitalised
+The Best voice model, run with sherpa-onnx (int8 conversions by that
+project): NVIDIA's Parakeet Unified EN 0.6B for English since 1.4.0 (NVIDIA
+Open Model License; why: tools/accent_study/RESULTS.md, 2026-12-28), and
+Parakeet TDT 0.6B v3 (CC-BY-4.0) before it and for Italian, Portuguese and
+Dutch. `unified` says which one is loaded. Neither has a Whisper-style prompt; instead the personal dictionary and the capitalised
 words on screen go in as hotwords for each dictation (beam search, score
 2.0: names spelled right 51% -> 66%, ordinary speech unchanged).
 
@@ -12,6 +11,7 @@ Same transcribe() shape as transcriber.Transcriber, so the rest of the
 pipeline can't tell them apart (transcriber.make picks one).
 """
 
+import ctypes
 import logging
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from . import hardware, speech_pieces
 ENCODER = "encoder.int8.onnx"
 DECODER = "decoder.int8.onnx"
 JOINER = "joiner.int8.onnx"
+WEIGHTS = "encoder.int8.weights"  # only Unified has its weights apart
 TOKENS = "tokens.txt"
 BPE_VOCAB = "bpe.vocab"
 
@@ -32,7 +33,8 @@ HOTWORDS_SCORE = 2.0
 RETRY_PAD_SECONDS = 0.25
 # Without it, beam search skips whole sentences after a pause (sherpa-onnx
 # #4084): 24 dictations of 30 to 45 s lost 401 words, 23 with it and the
-# corrected model file (tools/accent_study/RESULTS.md, 2026-12-28).
+# corrected model file (tools/accent_study/RESULTS.md, 2026-12-28). Unified:
+# 106 -> 25 of 2,108 words lost in dictations of 1 to 3 minutes.
 LENGTH_REWARD = "0.5"
 # Longer dictations are cut in the middle of pauses: ten of 60 to 176 s lost
 # 36 of 2,108 words whole and 23 cut up, in less time.
@@ -42,6 +44,9 @@ MAX_PIECE_SECONDS = 40
 # when no more than SHORT_SECONDS were spoken (220 -> 238 of 346 right).
 SHORT_SECONDS = 1.0
 SHORT_KEEP_SECONDS = 0.2
+# Unified wants the opposite: silence added (RETRY_PAD_SECONDS). When nothing
+# comes back, the recording as it is, then trimmed (360 -> 423 of 527 right,
+# 67 -> 4 empty).
 # The encoder refuses input with no frames at all; nothing anyone says
 # fits in a tenth of a second, so shorter audio is simply "no words".
 MIN_SECONDS = 0.1
@@ -60,6 +65,19 @@ def write_bpe_vocab(model_dir):
     tmp = d / (BPE_VOCAB + ".tmp")
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     tmp.replace(d / BPE_VOCAB)
+
+
+def _plain_path(path):
+    """`path` in plain letters (Windows' short name for it when needed), or ""
+    when it has none. sherpa-onnx opens the vocabulary file by its ANSI name
+    and ends the whole program when that fails: a user name with other
+    letters in it was enough (2026-12-28)."""
+    path = str(path)
+    if not path.isascii():
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf))
+        path = buf.value if 0 < n < len(buf) else ""
+    return path if path.isascii() else ""
 
 
 # What the model writes when it can't make out a very short recording, or
@@ -85,6 +103,8 @@ class ParakeetTranscriber:
     """One recognizer for the life of the model; a stream per dictation."""
 
     device = "cpu"
+    unified = False  # Parakeet Unified, not TDT v3
+    hears_names = True  # hotwords can be used (_plain_path)
 
     def __init__(self, model_dir):
         import sherpa_onnx
@@ -92,6 +112,10 @@ class ParakeetTranscriber:
         d = Path(model_dir)
         if not (d / BPE_VOCAB).exists():
             write_bpe_vocab(d)
+        vocab = _plain_path(d / BPE_VOCAB)
+        self.hears_names = bool(vocab)
+        if not vocab:
+            logging.info("Parakeet: no plain path to the model, names on screen are not used")
         self._rec = sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(d / ENCODER),
             decoder=str(d / DECODER),
@@ -101,9 +125,9 @@ class ParakeetTranscriber:
             num_threads=hardware.cpu_threads(),
             decoding_method="modified_beam_search",
             hotwords_score=HOTWORDS_SCORE,
-            modeling_unit="bpe",
-            bpe_vocab=str(d / BPE_VOCAB),
+            **({"modeling_unit": "bpe", "bpe_vocab": vocab} if vocab else {}),
         )
+        self.unified = (d / WEIGHTS).exists()
         # Half a second of silence: runs the whole model once, so a broken
         # install fails here (at load) rather than on the first dictation.
         self._decode(np.zeros(8000, dtype=np.float32), 16000, None)
@@ -126,18 +150,26 @@ class ParakeetTranscriber:
             texts = [self.transcribe(p, sample_rate, hotwords=hotwords) for p in
                      speech_pieces.word_pieces(audio, sample_rate, MAX_PIECE_SECONDS)]
             return " ".join(t for t in texts if t)
-        words = (" ".join(str(h).split()) for h in hotwords or ())
+        words = (" ".join(str(h).split()) for h in (hotwords or ()) if self.hears_names)
         hot = "\n".join(w for w in words if w) or None
+        pad = np.zeros(int(sample_rate * RETRY_PAD_SECONDS), dtype=np.float32)
+        padded = np.concatenate([pad, audio, pad])
         span = speech_pieces.said_span(audio, sample_rate)
+        tries = [audio, padded]
         if span and span[1] - span[0] <= SHORT_SECONDS * sample_rate:
             keep = int(SHORT_KEEP_SECONDS * sample_rate)
-            audio = np.ascontiguousarray(audio[max(0, span[0] - keep):span[1] + keep])
-        text = self._decode(audio, sample_rate, hot)
-        if not text.strip():
-            pad = np.zeros(int(sample_rate * RETRY_PAD_SECONDS), dtype=np.float32)
-            text = self._decode(np.concatenate([pad, audio, pad]), sample_rate, hot)
+            trimmed = np.ascontiguousarray(audio[max(0, span[0] - keep):span[1] + keep])
+            if self.unified:
+                tries = [padded, audio, trimmed]
+            else:
+                audio = trimmed
+                tries = [audio, np.concatenate([pad, audio, pad])]
+        for n, attempt in enumerate(tries):
+            text = self._decode(attempt, sample_rate, hot)
             if text.strip():
-                logging.info("Parakeet: empty result, padded retry used")
+                if n:
+                    logging.info("Parakeet: empty result, attempt %d used", n + 1)
+                break
         if _is_guess(text):
             text = self._second_look(audio, sample_rate)
         elif _is_noise(text) and not speech_pieces.has_speech(audio, sample_rate):
