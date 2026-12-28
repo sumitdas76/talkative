@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 from pynput import keyboard
 
-from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, groq_direct, hindi_text, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_ping
+from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, groq_direct, hindi_text, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_bar, usage_ping
 from .audio_recorder import AudioRecorder
 from .autostart import BLOCKED_BY_POLICY, BLOCKED_BY_USER, BLOCKED_MESSAGE, sync_autostart
 from .cleanup import (collapse_repeats, finish_sentence, fix_written_forms,
@@ -835,7 +835,7 @@ class TalkativeApp:
         self._record_start_time = time.time()
         self._live_warned = False
         self.tray.set_recording()
-        usage = groq_direct.usage() if groq else None
+        usage = self._usage_shown(groq)
         pill.show(lambda: self.recorder.level, getattr(self.recorder, "is_ready", None),
                   **({"usage": usage} if usage else {}))
         self._slow_mic_hint()
@@ -848,6 +848,13 @@ class TalkativeApp:
                              args=(self._recording_id,), daemon=True).start()
         elif groq and not groq_direct.blocked():
             threading.Thread(target=groq_direct.warm, daemon=True).start()
+
+    def _usage_shown(self, groq):
+        """The bar above the animation: Groq's count (None until Groq has
+        told it), or that this PC does the work."""
+        if groq and not groq_direct.blocked():
+            return groq_direct.usage()
+        return None if self._cloud_active() else usage_bar.LOCAL
 
     def _warm_cloud(self, rec_id):
         if cloud_client.warm() or self._recording_id != rec_id or not self._recording:

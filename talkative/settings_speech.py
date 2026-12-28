@@ -50,12 +50,14 @@ _GROQ_PAUSED = "Status: Offline. Groq limit reached. Audio stays on this PC."
 _DIAG_LINE = ("Status: Offline. Diagnostic data is on: recordings are sent to "
               "the developer.")
 # Beside the two section titles.
-_OFFLINE_NOTE = "Runs on this PC. No internet required."
+_OFFLINE_NOTE = "Runs on this PC. No internet required. Unlimited."
 _OFFLINE_WAITS = "Backup. Used only when Groq is unavailable."
 _ONLINE_NOTE = "Runs on Groq servers. Requires internet and an API key."
 
 _WAIT_NOTE = "Text display: processing time for 10 seconds of speech."
-_GRAMMAR_TEXT = 'Grammar correction, offline: "S1-mini" by "Superwhisper". 0.5 GB.'
+_GRAMMAR_TEXT = 'Optimize Narration: "S1-mini" by "Superwhisper". Runs on this PC. 0.5 GB.'
+# Groq's value among the voice radios; the others are model tiers.
+_GROQ = "groq"
 _LANGUAGE_NAMES = {"us_english": "English", "hindi": "Hindi"}
 
 # Hindi's output styles (hindi_text): (id, label), and the sentence each is
@@ -426,15 +428,19 @@ class SpeechTab:
 
         buttons = ttk.Frame(net, style="NetIn.TFrame")
         buttons.grid(row=0, column=2, sticky="e", padx=(12, 0))
-        self.var_use_groq = tk.BooleanVar(value=config.USE_OWN_GROQ_KEY)
         self.groq_btn = ttk.Button(buttons, style="Go.Net.TButton", command=self._groq_toggle)
-        self.groq_switch = ttk.Button(buttons, style="Go.Net.TButton",
-                                      command=self._groq_flip)
         self.groq_remove = ttk.Button(buttons, text="Remove key", style="Soft.Net.TButton",
                                       command=self._groq_forget)
+        # One choice with the models' radios: picking one clears the others.
+        self.groq_radio = ttk.Radiobutton(buttons, variable=self.var_voice, value=_GROQ,
+                                          style="Net.TRadiobutton", command=self._groq_picked)
+        self.groq_radio.pack(side="right", padx=(12, 0))
+        self._clickable(net, [(w, "") for w in (
+            body, top, self._groq_info, *self._groq_info.winfo_children(), bottom,
+            self.groq_status)], self.groq_radio)
 
     def _groq_toggle(self):
-        """Set up: the key field. Cancel: back to the description."""
+        """Add key: the key field. Cancel: back to the description."""
         self._groq_open = not self._groq_open
         self._groq_result = ""
         if not self._groq_open:
@@ -458,19 +464,18 @@ class SpeechTab:
             self._groq_clear = False
             self.var_groq_key.set("")
         on = saved and config.USE_OWN_GROQ_KEY and not refused
-        self.var_use_groq.set(saved and config.USE_OWN_GROQ_KEY)
         busy = "disabled" if self._groq_busy else "normal"
-        for widget in (self.groq_check, self.groq_remove):
+        for widget in (self.groq_check, self.groq_remove, self.groq_radio):
             widget.config(state=busy)
         for widget in (self._groq_info, self._groq_form, self.groq_link, self.groq_btn,
-                       self.groq_switch, self.groq_remove):
+                       self.groq_remove):
             widget.pack_forget()
 
         reached, near = on and limit == "reached", on and limit == "near"
         self._groq_tag.config(
-            text="Limit reached" if reached else "Limit almost reached" if near else "",
-            style="NetWarn.TLabel")
-        if reached or near:
+            text="Limit reached" if reached else "Limit almost reached" if near else "In use",
+            style="NetWarn.TLabel" if reached or near else "NetTag.TLabel")
+        if on:
             self._groq_tag.pack(side="left", padx=(8, 0), before=self.groq_left)
         else:
             self._groq_tag.pack_forget()
@@ -483,11 +488,8 @@ class SpeechTab:
             self.groq_btn.pack(side="left")
         else:
             self._groq_info.pack(side="left")
-            if saved and not refused:
-                self.groq_switch.config(text="Turn off" if on else "Turn on")
-                self.groq_switch.pack(side="left")
-            else:
-                self.groq_btn.config(text="Set up")
+            if not saved or refused:
+                self.groq_btn.config(text="Add key")
                 self.groq_btn.pack(side="left")
             if stored:
                 self.groq_remove.pack(side="left", padx=(8, 0))
@@ -510,7 +512,7 @@ class SpeechTab:
         elif on:
             status = "If Groq is unavailable, the offline model is used."
         elif saved:
-            status = "API key saved. Turned off."
+            status = "API key saved. Select to use Groq."
         else:
             status = ("Sends audio, the Auto Text list and the text before the cursor "
                       "to Groq (US). Requires a free API key.")
@@ -537,6 +539,7 @@ class SpeechTab:
                     groq_direct.reset()
                     self._groq_clear = True
                     self._groq_open = False
+                    self._use_after_download = self._groq_off_after = None
                     problem = "API key verified. Groq is in use."
                 self._groq_result = problem
             except Exception as exc:  # noqa: BLE001
@@ -548,15 +551,25 @@ class SpeechTab:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _groq_flip(self):
-        self.var_use_groq.set(not self.var_use_groq.get())
-        self._groq_switched()
-
-    def _groq_switched(self):
-        config.USE_OWN_GROQ_KEY = self.var_use_groq.get()
-        settings.save({"use_own_groq_key": config.USE_OWN_GROQ_KEY})
-        self._groq_result = ""
+    def _groq_picked(self):
+        """Groq's radio. Without a usable key it opens the key field, and
+        the mark stays on the model in use until a key works."""
+        if groq_direct.saved() and not groq_direct.refused():
+            # A model still downloading doesn't take over afterwards.
+            self._use_after_download = self._groq_off_after = None
+            self._groq_open = False
+            self._use_groq(True)
+        elif self._groq_open:
+            self.groq_entry.focus_set()
+        else:
+            self._groq_toggle()
         self._render_speech()
+
+    def _use_groq(self, on):
+        """Also called from the download thread: no widgets here."""
+        config.USE_OWN_GROQ_KEY = on
+        settings.save({"use_own_groq_key": on})
+        self._groq_result = ""
 
     def _groq_forget(self):
         settings.forget(("groq_key_dpapi", "use_own_groq_key"))
@@ -573,8 +586,9 @@ class SpeechTab:
         self._model_ops = {}     # tier -> "download" | "load" | "delete"
         self._model_errors = []  # messages appended by workers, shown by the poll
         self._tiles = {}
-        # One radio per voice card: picking one switches at once (no Save),
-        # like the grammar switch.
+        self._groq_off_after = None  # a model picked over Groq, still downloading
+        # One radio per voice card and one for Groq: picking one switches at
+        # once (no Save), like the grammar switch.
         self.var_voice = tk.StringVar(
             value=model_manager.tier_for_size(config.MODEL_SIZE) or model_manager.DEFAULT_TIER)
         cards = self._tiles_row = ttk.Frame(f, style="Canvas.TFrame")
@@ -837,13 +851,25 @@ class SpeechTab:
             grammar_engine.is_installed() or grammar_engine.is_downloading())
         self.var_local_grammar = tk.BooleanVar(value=config.ENABLE_GRAMMAR_ENGINE)
         self._grammar_op = None
-        box = ttk.Frame(f, style="Slim.TFrame", padding=(16, 6, 8, 6))
-        box.pack(fill="x", pady=(12, 0))
-        ttk.Frame(box, style="SlimIn.TFrame", width=1, height=34).pack(side="left")
-        ttk.Label(box, text="Optimize Narration", style="SlimTitle.TLabel").pack(side="left")
-        status = ttk.Label(box, text=_GRAMMAR_TEXT, style="SlimMuted.TLabel")
-        status.pack(side="left", padx=(10, 0))
-        bar = ttk.Progressbar(box, mode="indeterminate", length=90)
+        # Its own strip, marked for both sections: the same step cleans up
+        # what the offline models and Groq hear (app._process_audio_inner).
+        box = ttk.Frame(f, style="Slim.TFrame", padding=(16, 7))
+        box.pack(fill="x", pady=(16, 0))
+        ttk.Frame(box, style="SlimIn.TFrame", width=1, height=48).pack(side="left")
+        body = ttk.Frame(box, style="SlimIn.TFrame")
+        body.pack(side="left")
+        head = ttk.Frame(body, style="SlimIn.TFrame")
+        head.pack(anchor="w")
+        ttk.Label(head, text="Grammar check", style="SlimTitle.TLabel").pack(side="left")
+        ttk.Label(head, text="Applies to", style="SlimMuted.TLabel").pack(
+            side="left", padx=(14, 6))
+        for name in ("Offline", "Online"):
+            ttk.Label(head, text=name, style="SlimTag.TLabel").pack(side="left", padx=(0, 6))
+        line = ttk.Frame(body, style="SlimIn.TFrame")
+        line.pack(anchor="w", pady=(2, 0))
+        status = ttk.Label(line, text=_GRAMMAR_TEXT, style="SlimMuted.TLabel")
+        status.pack(side="left")
+        bar = ttk.Progressbar(line, mode="indeterminate", length=90)
         buttons = ttk.Frame(box, style="SlimIn.TFrame")
         buttons.pack(side="right")
         switch = ttk.Checkbutton(buttons, variable=self.var_local_grammar,
@@ -856,11 +882,7 @@ class SpeechTab:
         cancel = ttk.Button(buttons, text="Cancel", command=grammar_engine.cancel_download,
                             style="Slim.TButton")
         if not self._grammar_shown:
-            for child in box.winfo_children():
-                child.pack_forget()
-            ttk.Frame(box, style="SlimIn.TFrame", width=1, height=34).pack(side="left")
-            ttk.Label(box, text="Optimize Narration: not enough memory on this PC.",
-                      style="SlimMuted.TLabel").pack(side="left")
+            status.config(text="Optimize Narration: not enough memory on this PC.")
         self._grammar_tile = {
             "cancel": cancel,
             "box": box, "status": status, "bar": bar, "switch": switch,
@@ -920,33 +942,31 @@ class SpeechTab:
                 bar.config(mode="indeterminate")
                 bar.start(12)
 
-        # While Groq does the work every card is greyed; the model that would
-        # take over says Backup, and another one here can be picked for that.
+        # While Groq does the work every card is greyed and the model that
+        # would take over says Backup. Every card always has its radio
+        # (user, 2026-12-28): picking one leaves Groq.
         off = self._groq_in_use()
         backup = state == "in_use" and off
-        radio_shown = state in ("in_use", "not_in_use", "load") and not backup
-        selected = not off and (state == "in_use"
-                                or (radio_shown and self.var_voice.get() == tier))
+        selected = not off and (state == "in_use" or self.var_voice.get() == tier)
         deletable = (state == "not_in_use"
                      and model_manager.can_delete(info["size"], self._protected()))
         # A corrected version of a model that is already here: offered on its
         # card, and the old files go on working until it is downloaded.
         update = (state in ("in_use", "not_in_use")
                   and model_manager.update_available(info["size"]))
-        look = (state, radio_shown, selected, backup, off, deletable, update)
+        look = (state, selected, backup, off, deletable, update)
         if look == tile["look"]:
             return
         tile["look"] = look
         for widget in (tile["tag"], tile["radio"], tile["action"], tile["delete"], tile["update"]):
             widget.pack_forget()
-        if radio_shown:
-            tile["radio"].pack(side="right")
+        tile["radio"].pack(side="right")
         if state == "in_use":
             tile["tag"].config(text="Backup" if backup else "In use",
                                style="Backup.TLabel" if backup else "Tag.TLabel")
             tile["tag"].pack(side="left", padx=(8, 0))
         elif state == "none":
-            tile["action"].pack(side="right")
+            tile["action"].pack(side="right", padx=(0, 10))
         elif deletable:
             tile["delete"].pack(side="right", padx=(0, 10))
         if update:
@@ -1116,6 +1136,9 @@ class SpeechTab:
             # was closed during the download (review 2026-12-05).
             if ok and self._use_after_download == tier:
                 self._use_after_download = None
+                if self._groq_off_after == tier:
+                    self._groq_off_after = None
+                    self._use_groq(False)
                 if not self._model_ops and model_manager.is_downloaded(info["size"]):
                     self._model_use(tier, info)
 
@@ -1145,10 +1168,11 @@ class SpeechTab:
         snaps back), and can only pick a downloaded model while nothing
         is downloading, loading or deleting."""
         busy = bool(self._model_ops) or self.model_controller is None
-        if not busy:
-            in_use = model_manager.tier_for_size(config.MODEL_SIZE)
-            if in_use and self.var_voice.get() != in_use:
-                self.var_voice.set(in_use)
+        loading = next((t for t, op in self._model_ops.items() if op == "load"), None)
+        in_use = (_GROQ if self._groq_chosen()
+                  else loading or model_manager.tier_for_size(config.MODEL_SIZE))
+        if in_use and self.var_voice.get() != in_use:
+            self.var_voice.set(in_use)
         for tile in self._tiles.values():
             # A model that isn't downloaded can be picked too: picking it
             # downloads it, then switches (2026-11-29, user: a radio you
@@ -1177,11 +1201,20 @@ class SpeechTab:
         self._model_download(tier, info)
 
     def _voice_picked(self, tier, info):
-        if info["size"] == config.MODEL_SIZE or self._model_ops:
+        if self._model_ops:
+            return
+        here = model_manager.is_downloaded(info["size"])
+        groq = self._groq_chosen()
+        if groq and here:
+            self._use_groq(False)
+            self._render_speech()
+        if info["size"] == config.MODEL_SIZE and (here or not groq):
             return
         self._want_language(tier, info)
-        if not model_manager.is_downloaded(info["size"]):
+        if not here:
+            # Groq goes on working until the model is here.
             self._use_after_download = tier
+            self._groq_off_after = tier if groq else None
             self._model_download(tier, info)
             return
         self._model_use(tier, info)

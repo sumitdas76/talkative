@@ -100,6 +100,11 @@ NET = {
     "light": dict(net="#d3e4fb", netb="#1c4f96", netk="#ffffff", nett="#0f2747"),
     "dark": dict(net="#28487c", netb="#a9ccff", netk="#0d2040", nett="#f1f6ff"),
 }
+# The grammar strip's violet: it works with both, so neither one's colour.
+GRAMMAR = {
+    "light": dict(gram="#e7dffa", gramb="#5a3c9c", gramk="#ffffff", gramt="#2a1a4d"),
+    "dark": dict(gram="#4a3a75", gramb="#d5c4ff", gramk="#24123f", gramt="#f7f3ff"),
+}
 
 
 def speech_colors(pal, mode, surfaces=None):
@@ -113,5 +118,5 @@ def speech_colors(pal, mode, surfaces=None):
         surfaces = dict(card=card, pick=pick,
                         quiet="#dededf" if mode == "light" else m["raised"],
                         soft="#ffffff" if mode == "light" else m["hover"])
-    return {**surfaces, **NET[mode], "page": m["bg"], "fg": m["fg"], "muted": m["muted"],
+    return {**surfaces, **NET[mode], **GRAMMAR[mode], "page": m["bg"], "fg": m["fg"], "muted": m["muted"],
             "ring": m["title"]}

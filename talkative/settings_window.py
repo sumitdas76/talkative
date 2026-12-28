@@ -191,7 +191,7 @@ def _draw_radio_glyphs(ring, ring_hover, fill, accent, accent_fg, faint):
     dot = d0 * 0.2
     c = d0 / 2
     inner = (c - dot, c - dot, c + dot, c + dot)
-    width = round(1.6 * scale)
+    width = round(2 * scale)
     out = []
     for state in _RADIO_STATES:
         img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -204,7 +204,8 @@ def _draw_radio_glyphs(ring, ring_hover, fill, accent, accent_fg, faint):
             d.ellipse(inner, fill=fill)
         else:
             outline = {"normal": ring, "hover": ring_hover, "disabled": faint}[state]
-            d.ellipse(box, fill=fill, outline=outline, width=width)
+            # Not filled: it lies on cards of several colours.
+            d.ellipse(box, outline=outline, width=width)
         out.append(img.resize(_RADIO_IMAGE, Image.LANCZOS))
     return out
 
@@ -1276,7 +1277,7 @@ class _SettingsWindow(settings_speech.SpeechTab):
         # the page color as its dot, which stays clear on both themes.
         dark = self._effective_theme() == "dark"
         _apply_radio_glyphs(
-            style, ring=pill._mix(border, fg, 0.35), ring_hover=fg, fill=field,
+            style, ring=pill._mix(border, fg, 0.7), ring_hover=fg, fill=field,
             accent=title if dark else accent, accent_fg=canvas if dark else accent_fg,
             faint=border)
         # Tables, entries and dropdowns: a soft fill and no outline, except
@@ -1419,11 +1420,13 @@ class _SettingsWindow(settings_speech.SpeechTab):
                 ("Tag.TLabel", "SumitTag.background", accent, accent_fg),
                 ("Backup.TLabel", "SumitBackup.background", c["quiet"], fg),
                 ("NetWarn.TLabel", "SumitNetWarn.background", "#ffc857", "#2b1d00"),
-                ("NetTag.TLabel", "SumitNetTag.background", netb, netk)):
+                ("NetTag.TLabel", "SumitNetTag.background", netb, netk),
+                ("SlimTag.TLabel", "SumitSlimTag.background", c["gramb"], c["gramk"])):
             _apply_round(style, element, name, [(None, fill, None)], radius=6, children=[
                 ("Label.padding", {"sticky": "nswe", "children": [
                     ("Label.label", {"sticky": "nswe"})]})], outer=clear, size=18)
             style.configure(name, background=(net if name.startswith("Net") else
+                                              c["gram"] if name.startswith("Slim") else
                                               card if name == "Backup.TLabel" else pick),
                             foreground=ink, font=(semi, 9), padding=(8, 1))
 
@@ -1440,7 +1443,6 @@ class _SettingsWindow(settings_speech.SpeechTab):
 
         soft, soft_hover = c["soft"], pill._mix(c["soft"], fg, 0.08)
         button("Soft.TButton", "SumitSoft.background", soft, soft_hover, fg, card, c["ring"])
-        button("Slim.TButton", "SumitSlim.background", soft, soft_hover, fg, card, c["ring"])
         button("Get.TButton", "SumitGet.background", accent, accent_hover, accent_fg, card, fg)
         button("Go.Net.TButton", "SumitNetGo.background", netb, pill._mix(netb, nett, 0.25),
                netk, net, nett, height=36)
@@ -1451,8 +1453,11 @@ class _SettingsWindow(settings_speech.SpeechTab):
         style.configure("Link.Net.TButton", padding=(6, 0))
 
         frame("Net.TFrame", "SumitNet.background", [
+            ("selected focus", net, nett), ("focus", net, nett),
             ("selected", net, netb), (None, net, None)])
         style.configure("NetIn.TFrame", background=net)
+        style.configure("Net.TRadiobutton", background=net, padding=0)
+        style.map("Net.TRadiobutton", background=[("active", net)])
         label("Net.TLabel", net, nett)
         # The key field: clam draws its own blue focus ring otherwise.
         style.configure("Net.TEntry", bordercolor=netb, lightcolor=page, darkcolor=page)
@@ -1460,12 +1465,16 @@ class _SettingsWindow(settings_speech.SpeechTab):
                   darkcolor=[("focus", netb)])
         label("NetTitle.TLabel", net, nett, (semi, 12))
 
-        frame("Slim.TFrame", "SumitSlimBox.background", [(None, card, None)])
-        style.configure("SlimIn.TFrame", background=card)
-        label("SlimTitle.TLabel", card, fg, (semi, 10))
-        label("SlimMuted.TLabel", card, muted)
-        style.configure("Slim.Switch.TCheckbutton", background=card)
-        style.map("Slim.Switch.TCheckbutton", background=[("active", card)])
+        # The grammar strip, in its own colour: for Offline and Online alike.
+        gram, gramb, gramt = c["gram"], c["gramb"], c["gramt"]
+        frame("Slim.TFrame", "SumitSlimBox.background", [(None, gram, None)])
+        style.configure("SlimIn.TFrame", background=gram)
+        label("SlimTitle.TLabel", gram, gramt, (semi, 12))
+        label("SlimMuted.TLabel", gram, gramt)
+        button("Slim.TButton", "SumitSlim.background", pill._mix(gram, gramb, 0.18),
+               pill._mix(gram, gramb, 0.30), gramt, gram, gramb, height=36)
+        style.configure("Slim.Switch.TCheckbutton", background=gram)
+        style.map("Slim.Switch.TCheckbutton", background=[("active", gram)])
 
         # English / Hindi.
         frame("Seg.TFrame", "SumitSegBox.background", [(None, card, None)])

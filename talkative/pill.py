@@ -246,8 +246,7 @@ class _Pill:
                     self._bar.hide()
                 self._bar_shown = False
                 return
-            used, limit, near = usage
-            picture = usage_bar.image(used, limit, palette.get()["line"], near)
+            picture = usage_bar.picture(usage, palette.get()["line"])
             if self._bar is None:
                 from . import smooth_overlay
                 self._bar = smooth_overlay.SmoothWindow(
@@ -651,7 +650,7 @@ def show(level_source, ready_source=None, usage=None):
     """Show the line; level_source is a zero-arg callable returning the
     current input RMS, ready_source one returning whether the microphone
     is delivering sound yet (dim line until then), usage (used, limit, near)
-    for the bar above it (usage_bar.py) or None. Safe from any thread;
+    or usage_bar.LOCAL for the bar above it (usage_bar.py), or None. Safe from any thread;
     no-op on failure."""
     try:
         pill = _get()
