@@ -37,14 +37,15 @@ def _draw_hat(d, cx, band_y, unit):
     def at(x, y):
         return cx + x * unit, band_y + y * unit
 
-    d.polygon([at(-0.86, 0), at(-0.74, -0.62), at(-0.42, -1.12), at(0.1, -1.36), at(0.62, -1.28),
-               at(1.06, -0.92), at(1.38, -0.3), at(1.02, -0.62), at(0.74, -0.7), at(0.86, 0)],
-              fill=(214, 40, 44, 255), outline=(255, 255, 255, 255), width=round(unit * 0.1))
-    white = (255, 255, 255, 255)
+    red, white = (222, 58, 62, 255), (255, 255, 255, 255)
+    edge = 0.1  # a white rim, so the hat also shows on the red badge
+    for grow, fill in ((edge, white), (0, red)):
+        # One round crown, slouching to the right.
+        d.pieslice((*at(-0.86 - grow, -1.3 - grow), *at(1.42 + grow, 1.3)), 180, 360, fill=fill)
     # Dark under the fur, or it melts into the white mic.
-    d.rectangle((*at(-0.74, 0.2), *at(0.74, 0.46)), fill=(60, 80, 90, 255))
-    d.rounded_rectangle((*at(-1, -0.26), *at(1, 0.26)), radius=unit * 0.26, fill=white)
-    d.ellipse((*at(1.08, -0.46), *at(1.7, 0.16)), fill=white)
+    d.rounded_rectangle((*at(-0.74, 0), *at(0.74, 0.46)), radius=unit * 0.2, fill=(60, 80, 90, 255))
+    d.rounded_rectangle((*at(-1.02, -0.28), *at(1.02, 0.28)), radius=unit * 0.28, fill=white)
+    d.ellipse((*at(1.02, -0.38), *at(1.74, 0.34)), fill=white)
 
 
 def _make_icon_image(color):
