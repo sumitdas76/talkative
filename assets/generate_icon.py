@@ -103,11 +103,11 @@ def build_icon():
     return icon
 
 
-PINE_LIGHT = (72, 164, 138)
-PINE_DARK = (16, 72, 70)
-HAT = (222, 58, 62)
+RED_LIGHT = (250, 128, 116)
+RED_DARK = (146, 20, 42)
+HAT = (212, 34, 46)
 FUR = (255, 251, 246)
-MIC = (250, 252, 253)
+SKIN = (255, 214, 186)
 
 
 def _curve(p0, c1, c2, p1, n=40):
@@ -159,9 +159,9 @@ def _plump(canvas, mask, color, depth, light=0.5, shadow=0.35, drop=10):
 
 
 def build_christmas_icon(small=False):
-    """The same mic in a Santa hat, in the snow (user, 2026-12-28): soft,
-    rounded and shaded, no flat cut-outs (their wish too). `small`: for 48
-    pixels and less, with bolder shapes and without the snow."""
+    """The mic as Santa: his face is its head, his beard its cradle, and he
+    stands on its foot (the user's pick of four ideas, 2026-12-28). `small`:
+    for 48 pixels and less, closer up and without the snow."""
     k = 2
     n = SIZE * k
 
@@ -173,68 +173,89 @@ def build_christmas_icon(small=False):
     def box(*values):
         return tuple(v * k for v in values)
 
-    # A warm glow behind the mic, darker towards the corners.
+    def round_box(x, y, r):
+        return box(x - r, y - r, x + r, y + r)
+
+    def paint(mask, color):
+        layer = Image.new("RGBA", (n, n), (*color, 0))
+        layer.putalpha(mask)
+        bg.alpha_composite(layer)
+
+    def dot(x, y, r, color, blur=0, alpha=255):
+        mask = shape(lambda d: d.ellipse(round_box(x, y, r), fill=alpha))
+        paint(mask.filter(ImageFilter.GaussianBlur(blur * k)) if blur else mask, color)
+
+    # Lit behind the hat, or its red melts into the background's.
     y, x = np.mgrid[0:n, 0:n] / n
-    far = np.clip(np.hypot(x - 0.46, (y - 0.36) * 0.95) / 0.8, 0, 1)[..., None] ** 1.25
-    rgb = np.array(PINE_LIGHT) * (1 - far) + np.array(PINE_DARK) * far
+    far = np.clip(np.hypot(x - 0.52, y - 0.28) / 0.8, 0, 1)[..., None] ** 0.95
+    rgb = np.array(RED_LIGHT) * (1 - far) + np.array(RED_DARK) * far
     bg = Image.fromarray(rgb.astype("uint8")).convert("RGBA")
 
     if not small:
-        for x, y, size, a, blur in (
-                (70, 128, 11, 235, 2), (436, 296, 12, 235, 2), (112, 262, 8, 190, 2),
-                (398, 176, 8, 170, 3), (72, 352, 9, 200, 2), (452, 118, 10, 200, 3),
-                (152, 62, 8, 190, 2), (396, 56, 17, 80, 7), (40, 232, 20, 75, 8),
-                (470, 212, 18, 75, 8), (124, 176, 14, 70, 7)):
-            flake = shape(lambda d: d.ellipse(box(x - size, y - size, x + size, y + size), fill=a))
-            layer = Image.new("RGBA", (n, n), (255, 255, 255, 0))
-            layer.putalpha(flake.filter(ImageFilter.GaussianBlur(blur * k)))
-            bg.alpha_composite(layer)
-        _plump(bg, shape(lambda d: d.ellipse(box(-190, 424, 330, 700), fill=255)),
-               (214, 233, 238), 34 * k, 0.55, 0.2)
-        _plump(bg, shape(lambda d: d.ellipse(box(140, 434, 720, 720), fill=255)),
-               (244, 250, 252), 34 * k, 0.55, 0.2)
+        for x, y, r, blur, alpha in (
+                (72, 122, 10, 2, 230), (446, 92, 11, 2, 230), (62, 304, 9, 2, 210),
+                (462, 262, 10, 2, 210), (100, 420, 8, 2, 200), (424, 400, 9, 2, 200),
+                (122, 60, 16, 7, 170), (472, 172, 17, 8, 150), (44, 210, 15, 8, 130)):
+            dot(x, y, r, (255, 255, 255), blur, alpha)
 
     cx = SIZE // 2
-    top, head_w, head_h, arc_r, lift, line, stand = (
-        (146, 162, 204, 126, 44, 38, 42) if small else (152, 146, 196, 112, 38, 29, 44))
-    arc_y = top + head_h - lift
-    foot = arc_y + arc_r - 8 + stand
 
-    def frame(d):
-        d.arc(box(cx - arc_r, arc_y - arc_r, cx + arc_r, arc_y + arc_r), 22, 158,
-              fill=255, width=line * k)
-        for side in (22, 158):  # round ends
-            a = np.radians(side)
-            r, c = line / 2, (arc_r - line / 2)
-            ex, ey = cx + c * np.cos(a), arc_y + c * np.sin(a)
-            d.ellipse(box(ex - r, ey - r, ex + r, ey + r), fill=255)
-        _round_line(d, (box(cx, foot - stand), box(cx, foot)), 255, line * k)
-        _round_line(d, (box(cx - 60, foot), box(cx + 60, foot)), 255, line * k)
+    def stand(d):
+        _round_line(d, (box(cx, 400), box(cx, 476)), 255, 30 * k)
+        _round_line(d, (box(cx - 62, 477), box(cx + 62, 477)), 255, 30 * k)
 
-    _plump(bg, shape(frame, 5), MIC, 9 * k, 0.5, 0.35)
+    if not small:
+        _plump(bg, shape(stand, 4), FUR, 9 * k, 0.55, 0.35)
     _plump(bg, shape(lambda d: d.rounded_rectangle(
-        box(cx - head_w / 2, top, cx + head_w / 2, top + head_h),
-        radius=head_w / 2 * k, fill=255)), MIC, 30 * k, 0.55, 0.4)
+        box(166, 150, 346, 390), radius=90 * k, fill=255)), SKIN, 34 * k, 0.55, 0.35)
 
-    grow = 1.16 if small else 1.0
+    def beard(d):
+        d.pieslice(box(134, 170, 378, 436), 0, 180, fill=255)
+        d.rectangle(box(134, 270, 378, 304), fill=255)
+        for a in np.linspace(0, np.pi, 10):
+            d.ellipse(round_box(cx + 112 * np.cos(a), 304 + 116 * np.sin(a), 27), fill=255)
+        d.ellipse(box(128, 240, 176, 300), fill=255)
+        d.ellipse(box(336, 240, 384, 300), fill=255)
+
+    face = shape(lambda d: d.ellipse(box(174, 196, 338, 318), fill=255))
+    _plump(bg, ImageChops.subtract(shape(beard, 4), face), FUR, 16 * k, 0.55, 0.35)
+
+    eye = 14 if small else 12.5
+    for x in (cx - 34, cx + 34):
+        paint(shape(lambda d: d.ellipse(box(x - eye, 252 - eye * 1.1, x + eye, 252 + eye * 1.1),
+                                        fill=255)), (52, 34, 40))
+        dot(x + 3, 247, 5, (255, 255, 255))
+    for x in (194, 318):
+        dot(x, 282, 24, (244, 96, 96), 12, 215)
+    mouth = shape(lambda d: d.pieslice(box(234, 312, 278, 358), 0, 180, fill=255), 2)
+    paint(mouth, (170, 36, 50))
+    paint(ImageChops.multiply(mouth, shape(lambda d: d.ellipse(box(240, 344, 272, 372), fill=255))),
+          (240, 120, 120))
+
+    def moustache(d):
+        d.ellipse(box(188, 288, 262, 330), fill=255)
+        d.ellipse(box(250, 288, 324, 330), fill=255)
+
+    _plump(bg, shape(moustache, 4), FUR, 9 * k, 0.55, 0.4)
+    _plump(bg, shape(lambda d: d.ellipse(box(238, 267, 274, 301), fill=255)),
+           (242, 130, 116), 9 * k, 0.6, 0.3)
+
+    grow = 1.12
 
     def hat(x, y):
-        return (cx + x * grow) * k, (top + 54 + y * grow) * k
+        return (cx + x * grow) * k, (186 + y * grow) * k
 
-    # One plump, slouching cone; its tip is rounded and hidden by the ball.
-    cone = shape(lambda d: d.polygon(
-        _curve(hat(-88, 8), hat(-92, -78), hat(-44, -146), hat(30, -144))
-        + _curve(hat(30, -144), hat(102, -142), hat(150, -92), hat(150, -22))
-        + _curve(hat(150, -22), hat(148, 4), hat(112, 8), hat(88, 8)), fill=255), 9)
-    _plump(bg, cone, HAT, 26 * k, 0.75, 0.3)
+    # One plump, slouching crown; its tip is rounded and hidden by the ball.
+    crown = shape(lambda d: d.polygon(
+        _curve(hat(-88, 8), hat(-92, -78), hat(-44, -140), hat(30, -138))
+        + _curve(hat(30, -138), hat(102, -136), hat(146, -92), hat(146, -22))
+        + _curve(hat(146, -22), hat(146, 4), hat(112, 8), hat(88, 8)), fill=255), 9)
+    _plump(bg, crown, HAT, 26 * k, 0.75, 0.45)
     # Where the tip folds over: a soft crease, not a line.
     crease = shape(lambda d: d.line(
-        _curve(hat(84, -58), hat(78, -84), hat(60, -100), hat(34, -106)), fill=150,
+        _curve(hat(90, -48), hat(84, -80), hat(64, -98), hat(36, -104)), fill=140,
         width=round(13 * grow) * k))
-    crease = ImageChops.multiply(crease.filter(ImageFilter.GaussianBlur(8 * k)), cone)
-    layer = Image.new("RGBA", (n, n), (120, 10, 24, 0))
-    layer.putalpha(crease)
-    bg.alpha_composite(layer)
+    paint(ImageChops.multiply(crease.filter(ImageFilter.GaussianBlur(8 * k)), crown), (120, 8, 24))
 
     def tufts(d, points, r):
         for i, (px, py) in enumerate(points):
@@ -242,18 +263,20 @@ def build_christmas_icon(small=False):
             d.ellipse((px - q, py - q, px + q, py + q), fill=255)
 
     def band(d):
-        (x0, y0), (x1, y1) = hat(-96, -22), hat(96, 26)
+        (x0, y0), (x1, y1) = hat(-96, -20), hat(96, 24)
         d.rounded_rectangle((x0, y0, x1, y1), radius=(y1 - y0) / 2, fill=255)
-        for edge in (-14, 18):
-            tufts(d, [hat(x, edge) for x in range(-88, 89, 22)], 15)
+        for edge in (-12, 16):
+            tufts(d, [hat(x, edge) for x in range(-88, 89, 22)], 15.5)
 
     def ball(d):
-        tufts(d, [hat(136 + 21 * np.cos(a), 0 + 21 * np.sin(a))
-                  for a in np.linspace(0, 2 * np.pi, 13)[:-1]] + [hat(136, 0)], 14.5 if small else 13)
+        tufts(d, [hat(136 + 21 * np.cos(a), 2 + 21 * np.sin(a))
+                  for a in np.linspace(0, 2 * np.pi, 17)[:-1]] + [hat(136, 2)], 15.5)
 
     _plump(bg, shape(band, 4), FUR, 13 * k, 0.5, 0.5, 9)
     _plump(bg, shape(ball, 4), FUR, 14 * k, 0.5, 0.45, 9)
 
+    if small:
+        bg = bg.crop(box(50, 22, 504, 476)).resize((n, n), Image.LANCZOS)
     icon = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     icon.paste(bg, (0, 0), _rounded_mask((n, n), int(SIZE * 0.27) * k))
     return icon.resize((SIZE, SIZE), Image.LANCZOS)
