@@ -166,7 +166,8 @@ _TO_MORROW = re.compile(r"\b([Tt])o morrow\b")
 _TO_DAY = re.compile(r"\b(?P<t>[Tt])o (?P<w>day|night)\b(?=\s*(?:[.!?,]|$))")
 _NOT_TODAY = re.compile(
     r"\b(day|night|morning|evening|noon|dawn|dusk|from|shift|mode|compare|"
-    r"compared|change|changed|switch|switched|set|prefer|back)\b", re.IGNORECASE)
+    r"compared|change|changed|switch|switched|set|prefer|back|"
+    r"mov(?:e|es|ed|ing)|shift(?:s|ed|ing)|promot(?:e|ed|ing)|transfer(?:red|ring)?)\b", re.IGNORECASE)
 
 # Names the voice models miss that can't be an ordinary word. Not inside an
 # address or an identifier ("github.com", "kyc_status").

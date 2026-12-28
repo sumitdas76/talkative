@@ -206,7 +206,11 @@ def _chain(m):
             reach = i
     out = [parts[0]]
     for i, link in enumerate(links):
-        if link != "." and i <= reach and low[i] not in _DOT_LEFT_STOP:
+        before = low[i - 1] if i else _word_before(m.string, m.start()).lower()
+        # "report_final v two dot docx"
+        version = (low[i] in _NUMBERS and low[i + 1] in _EXTENSIONS
+                   and (before in ("v", "version", "part") or _codeish(before)))
+        if link != "." and i <= reach and (low[i] not in _DOT_LEFT_STOP or version):
             link = "."
         out += [link, parts[i + 1]]
     return "".join(out)
@@ -316,13 +320,27 @@ def _email(m):
             or re.search(r"[._\d]", local)
             or (before in ("mail", "email") and low not in _NOT_A_MAILBOX)
             or (low in _MAILBOXES and before in ("to", "mail", "email", ""))
-            or (provider and low not in _NOT_A_MAILBOX and _is_name(local))):
+            or (provider and low not in _NOT_A_MAILBOX and _is_name(local)
+                and _mail_meant(m.string, m.start()))):
         return m.group(0)  # "read more at github.com"
     # The model's sentence capitals ("John.smith", "Gmail.com") don't
     # belong in an address.
     if local[1:] == local[1:].lower() and re.search(r"[._]", local):
         local = local.lower()
     return f"{local}@{domain.lower()}"
+
+
+_MAIL_CUE = re.compile(
+    r"\b(?:e-?mail(?:s|ed|ing)?|mail(?:s|ed|ing)?|address|id|write|send|sent|"
+    r"forward|contact|reach|cc|bcc|copy|invite|login|log in|sign in)\b", re.IGNORECASE)
+
+
+def _mail_meant(text, start):
+    """"I saw Ramesh at yahoo.com" is a place; an address has a mail word
+    before it in the sentence, or "to", or stands alone."""
+    before = re.split(r"[.!?]\s", text[:start])[-1]
+    return (not before.strip() or bool(_MAIL_CUE.search(before))
+            or bool(re.search(r"\b(?:to|is|and|or)\s+$", before, re.IGNORECASE)))
 
 
 def _is_name(word):

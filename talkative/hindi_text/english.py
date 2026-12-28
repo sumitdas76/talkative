@@ -24,13 +24,27 @@ _STRONG = _table("""
 """)
 _STRONG.pop(plain("दे"))  # "give" in Hindi
 _MAY_I = (plain("मे"), plain("आई"))
+_I_AM = (plain("आई"), plain("एम"))
+_KNOWS = {plain(w) for w in "यू आई डोंट डोन्ट वी".split()}
+_OFF = plain("ऑफ़")
+# After "off", never after the "of" of "बैंक ऑफ़ इंडिया".
+_OFF_AFTER = {plain(w) for w in (
+    "कर करें करो करना करने करनी करके करता करती करते किया की कीजिए करूँ करूंगा करूँगा है हैं था थी थे हो होता होगा होने "
+    "रहेगा रहेगी रहता रखो रखना रखें ले लो लेना लिया लूँगा दे दो मिलेगा मिला मिल चाहिए क्या पर भी ही तो और या नहीं मत "
+    "के का से में चल").split()}
+
+
+def _is_off(words, i):
+    """"लाइट ऑफ़ कर दो", "हाफ़ डे ऑफ़": off, not of."""
+    return words[i].p == _OFF and (
+        bool(words[i].post) or i + 1 == len(words) or words[i + 1].p in _OFF_AFTER)
 _WEAK = _table("""
 आई=I ही=he इट=it अ=a ए=a एन=an द=the टू=to बी=be इन=in ऑन=on एट=at बाय=by कम=come वे=way मे=may
 हाय=hi हियर=here देयर=there कॉल=call बैक=back सेंड=send रिपोर्ट=report फ़ॉरगेट=forget मीटिंग=meeting
 कनेक्ट=connect लंच=lunch स्टेटस=status वर्किंग=working नाइस=nice डे=day ओके=okay डन=done मॉर्निंग=morning
 सर=sir वरी=worry प्रॉब्लम=problem चेक=check कन्फ़र्म=confirm ग्रेट=great रिलैक्स=relax श्योर=sure
 पोस्टपोन्ड=postponed मंडे=Monday सिस्टर=sister हैप्पी=happy बर्थडे=birthday मैन=man मैच=match
-फ़ाइल=file टुडे=today टाइम=time लेट=late ऑफिस=office एम=am वेरी=very नाउ=now बट=but मोर=more डू=do दैट=that वेल=well गो=go
+फ़ाइल=file टुडे=today फ़ाइन=fine रेडी=ready बिज़ी=busy कमिंग=coming गोइंग=going हेल्प=help टाइम=time लेट=late ऑफिस=office एम=am वेरी=very नाउ=now बट=but मोर=more डू=do दैट=that वेल=well गो=go
 """)
 _BYE, _BY = plain("बाय"), {plain(w) for w in "द".split()}
 _NUMBER_EN = _table("वन=one टू=two थ्री=three फ़ोर=four फाइव=five फ़ाइव=five सिक्स=six सेवन=seven एट=eight "
@@ -58,7 +72,8 @@ def phrases(words):
             if words[end - 1].post:
                 break
         run = words[i:end]
-        strong = sum(w.p in _STRONG for w in run) + (tuple(w.p for w in run[:2]) == _MAY_I)
+        two = tuple(w.p for w in run[:2])
+        strong = sum(w.p in _STRONG for w in run) + (two == _MAY_I) + (two == _I_AM and len(run) > 2)
         if len(run) >= 2 and strong:
             for k, w in enumerate(run):
                 value = _STRONG.get(w.p) or _WEAK.get(w.p) or _NUMBER_EN.get(w.p)
@@ -67,11 +82,13 @@ def phrases(words):
                     value = "by" if after in _BY or after in _NUMBER_EN else "bye"
                 if value in _FIGURE and k and run[k - 1].p == _BYE:
                     value = _FIGURE[value]
-                if w.p == plain("नो") and k and (run[k - 1].p == plain("यू") or (
+                if w.p == plain("नो") and k and (run[k - 1].p in _KNOWS or (
                         run[k - 1].p == plain("मी") and k > 1 and run[k - 2].p == plain("लेट"))):
                     value = "know"  # "you know", "let me know"
                 elif w.p == plain("लेट") and k + 1 < len(run) and run[k + 1].p == plain("मी"):
                     value = "let"
+                elif _is_off(words, i + k):
+                    value = "off"
                 w.latin, w.kind = value, "english"
         i = max(end, i + 1)
 
@@ -89,6 +106,16 @@ _PHRASES = (
     ("व्हाट इस द", (("latin", "what"), ("latin", "is"), ("latin", "the"))),
     ("वॉट इस द", (("latin", "what"), ("latin", "is"), ("latin", "the"))),
     ("पिन कोड", (("every", "PIN"), ("latin", "code"))),
+    ("रोल नंबर", (("latin", "roll"), ("latin", "number"))),
+    ("एग रोल", (("latin", "egg"), ("latin", "roll"))),
+    ("स्प्रिंग रोल", (("latin", "spring"), ("latin", "roll"))),
+    ("होल नाइट", (("latin", "whole"), ("latin", "night"))),
+    ("होल डे", (("latin", "whole"), ("latin", "day"))),
+    ("सी यू लेटर", (("latin", "see"), ("latin", "you"), ("latin", "later"))),
+    ("कॉल मी लेटर", (("latin", "call"), ("latin", "me"), ("latin", "later"))),
+    ("कॉल यू लेटर", (("latin", "call"), ("latin", "you"), ("latin", "later"))),
+    ("कम ऑन", (("latin", "come"), ("latin", "on"))),
+    ("मी टू", (("latin", "me"), ("latin", "too"))),
     ("वन वे", (("latin", "one"), ("latin", "way"))),
     ("गूगल मैप", (("roman", "Google"), ("roman", "Map"))),
     ("दुर्गा पूजा", (("roman", "Durga"), ("roman", "Puja"))),
@@ -105,6 +132,7 @@ _JOINED = (
     ("यू टर्न", "latin", "U-turn"),
     ("टी टाइम", "latin", "tea time"),
     ("ई मेल", "latin", "email"),
+    ("होल सेल", "latin", "wholesale"),
 )
 _BEFORE_NAME = (("जे के", "टायर", "JK"), ("के के", "मेनन", "KK"))
 
@@ -172,6 +200,13 @@ _TRACKED = _set("आईडी आइडी नंबर लिंक स्ट�
 _TRACKED_BEFORE = _set("ऑर्डर पार्सल लाइव जीपीएस शिपमेंट कूरियर एक्सपेंस टाइम order parcel live gps shipment courier expense time")
 
 
+_BODY = _set("सिर कमर पीठ बैक घुटने घुटनों घुटना पेट गर्दन कंधे कंधा दाँत दांत सीने चेस्ट जॉइंट हेड नेक मसल टखने एड़ी")
+_HURTS = _BODY | _set("पैर पैरों टाँग टांग उंगली कान")
+_LAY = _set("जा जाओ जाइए जाऊँ जाऊं जाएँ जाना जाता जाती जाते गया गई गयी गए गये गयीं")
+_LATE_FOR = _set("ऑफिस ऑफ़िस स्कूल कॉलेज क्लास मीटिंग काम ट्रेन फ्लाइट बस पार्टी स्टेशन एयरपोर्ट एग्जाम घर शादी डिनर लंच "
+                 "office school college class meeting train flight bus party")
+
+
 def two_readings(words):
     """Words whose English or Hindi reading depends on their neighbours.
     "latin" means the English word, locked alone means the Hindi one."""
@@ -191,8 +226,18 @@ def two_readings(words):
                 or (after == plain("में") and after2 not in _CONTROL)))
             _fixed(w, latin="bus" if ride else None)
         elif p == plain("पेन"):
-            pain = before == plain("में") or after in _set("किलर")
+            pain = (after in _set("किलर हो होता होती हुआ") or bool(all_words & _BODY)
+                    or (before == plain("में") and i > 1 and words[i - 2].p in _HURTS))
             _fixed(w, latin="pain" if pain else "pen")
+        elif p == _OFF:
+            if _is_off(words, i):
+                _fixed(w, latin="off")
+        elif p == plain("लेट"):  # "लेट जाओ": lie down; "ऑफिस लेट गया": late
+            if after in _LAY and not all_words & _LATE_FOR:
+                _fixed(w, roman="let")
+        elif p == plain("पिन"):
+            if after in _set("चुभ चुभी चुभा चुभती लगा"):
+                _fixed(w, latin="pin")
         elif p == plain("सेल"):
             cell = all_words & _CELL_ABOUT
             _fixed(w, latin="cell" if cell else "sale")
@@ -200,7 +245,8 @@ def two_readings(words):
             harmony = after in _MEL_AFTER or (before == plain("का") and i > 1
                                               and words[i - 2].p in _set("सब दोनों")) or (
                 after == plain("से") and after2 in _MEL_AFTER | _set("रहना रहो रहें"))
-            _fixed(w, latin=None if harmony else "mail")
+            male = plain("फीमेल") in all_words or plain("फ़ीमेल") in all_words
+            _fixed(w, latin=None if harmony else "male" if male else "mail")
         elif p == plain("बिल"):
             _fixed(w, latin=None if all_words & _HOLE_ABOUT else "bill")
         elif p == plain("वेट"):  # "वेट करो", but "वेट कम करो"

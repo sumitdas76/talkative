@@ -27,7 +27,7 @@ several tk.Tk() roots across threads crashed the app).
 
 import threading
 
-from . import app_icon, config, hardware, model_manager, overlay_thread, settings
+from . import app_icon, cloud_client, config, hardware, model_manager, overlay_thread, settings
 
 _lock = threading.Lock()
 _window = None
@@ -73,8 +73,9 @@ def _texts(kind, info, notes):
         title = "Talkative is moving to this PC"
         lines = [
             "Talkative is downloading its voice model "
-            f"({info['download_gb']} GB, one time). Until that finishes, "
-            "dictation still goes online as before.",
+            f"({info['download_gb']} GB, one time). "
+            + ("Dictation works again when that finishes." if cloud_client.ended() else
+               "Until that finishes, dictation still goes online as before."),
             "After that, your voice is turned into text on this PC and works "
             "without internet. It stays here unless you use your own Groq key "
             "or send diagnostic data.",
@@ -201,7 +202,8 @@ def _build(overlay, kind, status, on_retry, notes, on_hide):
             elif shown == "failed":
                 if state["shown"] != "failed":
                     then = ("Dictation keeps working as before meanwhile."
-                            if kind != "first" else "Talkative tries again in a few minutes.")
+                            if kind == "upgrade" or (kind == "move" and not cloud_client.ended())
+                            else "Talkative tries again in a few minutes.")
                     state_label.config(foreground=error_fg, text=(
                         f"The download stopped: {now.get('error') or 'no connection'}. "
                         f"{then}"))

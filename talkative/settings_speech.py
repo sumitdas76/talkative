@@ -47,6 +47,8 @@ GROQ_KEYS_URL = "https://console.groq.com/keys"
 # conversational (user's decision, 2026-12-28).
 _LOCAL_LINE = "Status: Local. Audio stays on this PC."
 _GROQ_LINE = "Status: Online. Audio is sent to Groq."
+_GROQ_DIAG_LINE = ("Status: Online. Audio is sent to Groq, and to the developer "
+                   "as diagnostic data.")
 _GROQ_PAUSED = "Status: Local. Groq limit reached. Audio stays on this PC."
 _DIAG_LINE = ("Status: Local. Diagnostic data is on: recordings are sent to "
               "the developer.")
@@ -191,7 +193,7 @@ class SpeechTab:
             if groq_direct.limit_state() == "near":
                 return "need", (f"{_GROQ_LINE} Limit almost reached: "
                                 f"{self._groq_left_text()}.")
-            return "online", _GROQ_LINE
+            return "online", _GROQ_DIAG_LINE if config.SEND_DIAGNOSTICS else _GROQ_LINE
         if config.SEND_DIAGNOSTICS:
             return "diagnostics", _DIAG_LINE
         if self._groq_chosen():
@@ -522,7 +524,9 @@ class SpeechTab:
         elif saved:
             status = "API key saved. Select to use Groq."
         else:
-            status = ("Sends audio, the Auto Text list and the text before the cursor "
+            sent = ("audio, the Auto Text list" if config.ENABLE_RECOGNITION_BIAS
+                    else "audio")
+            status = (f"Sends {sent} and the text before the cursor "
                       "to Groq (US). Requires a free API key.")
         self.groq_status.config(text=status)
 
@@ -591,6 +595,7 @@ class SpeechTab:
     # that touches widgets.
 
     def _build_models(self, f):
+        self._ui_thread = threading.current_thread()
         self._model_ops = {}     # tier -> "download" | "load" | "delete"
         self._model_errors = []  # messages appended by workers, shown by the poll
         self._tiles = {}
@@ -1270,7 +1275,9 @@ class SpeechTab:
         self._model_ops[tier] = "load"
         # Say "Loading…" now, not at the next poll: a fast load could keep
         # the window from drawing until it is over.
-        if tier in self._tiles:
+        # Not from the download thread: Settings may be closed by then, and an
+        # error here kept the switch from happening (review 2026-12-28).
+        if threading.current_thread() is self._ui_thread and tier in self._tiles:
             self._sync_voice_radios()
             self._render_model_tile(tier)
             self.root.update_idletasks()
@@ -1284,6 +1291,9 @@ class SpeechTab:
         def done(ok):
             if pending and pending[0] == tier:
                 if ok:
+                    # Closing Settings meanwhile read the old language back
+                    # from the file (review 2026-12-28).
+                    config.SPEECH_SERVICE = pending[1]
                     settings.save({"speech_service": pending[1]})
                 else:
                     config.SPEECH_SERVICE = before

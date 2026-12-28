@@ -270,10 +270,12 @@ def snooze_app(version):
 def get_status():
     """For the local models in Settings: {'last_check', 'downloading', 'grace'}."""
     state = _load_state()
+    grace = state.get("grace")
     return {
         "last_check": state.get("last_check"),
         "downloading": _downloading,
-        "grace": state.get("grace"),
+        # Not for a model this version no longer updates.
+        "grace": grace if grace and grace.get("key") in MANAGED else None,
     }
 
 
@@ -438,7 +440,9 @@ def undo_last_update(controller):
         if not grace:
             return False
         key = grace["key"]
-        info = MANAGED[key]
+        info = MANAGED.get(key)
+        if info is None:  # a model this version no longer updates
+            return False
         live = _model_dir(key)
         parked = next(_previous_dir().glob("*"), None)
         if live is None or parked is None:

@@ -10,6 +10,9 @@ import types as _types
 # in 18 s). Must be set before huggingface_hub is first imported.
 _os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 _os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+# Someone signed in to Hugging Face on this PC: their token isn't sent with
+# Talkative's downloads, which are all public (PRIVACY.md).
+_os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 
 # faster-whisper imports PyAV (FFmpeg) only to open audio files, which
 # Talkative never does: it hands over the recording itself. The EXE leaves

@@ -332,8 +332,11 @@ class TalkativeApp:
             settings.save({"onboarding_done": True})
         self.tray.set_mode_label("Cloud")
         self.tray.set_idle()
-        self.tray.notify(f"Ready. {self._ready_hint()} Talkative is setting up "
-                         "speech on this PC in the background.")
+        self.tray.notify(
+            "Talkative is setting up speech on this PC. Dictation works again when "
+            "the download finishes." if cloud_client.ended() else
+            f"Ready. {self._ready_hint()} Talkative is setting up "
+            "speech on this PC in the background.")
         self._start_setup("move", notes)
 
     def _start_setup(self, kind, notes=()):
@@ -348,7 +351,8 @@ class TalkativeApp:
             self._setup_retry = threading.Event()
         threading.Thread(target=self._set_up_local, daemon=True,
                          name="set-up-local").start()
-        later = ("Dictation works as before meanwhile." if kind != "first"
+        later = ("Dictation works as before meanwhile."
+                 if kind == "upgrade" or (kind == "move" and not cloud_client.ended())
                  else "Talkative says when dictation is ready.")
         onboarding.show(
             kind, status=lambda: dict(self._setup), on_retry=self._setup_retry.set,
@@ -370,6 +374,9 @@ class TalkativeApp:
                 self._setup.update(state="downloading", error="")
                 t0 = time.time()
                 try:
+                    # Started from Settings meanwhile: wait for that one.
+                    while model_manager.downloading(size) and self._running:
+                        time.sleep(0.5)
                     if not model_manager.is_downloaded(size):
                         model_manager.download(size)
                     if not model_manager.is_downloaded(size):
@@ -386,6 +393,12 @@ class TalkativeApp:
                         pass
                     self._setup_retry.clear()
             _debug_log(move_to_local=f"{size} ready after {time.time() - t0:.0f}s")
+            # Another model picked in Settings meanwhile is the user's choice:
+            # it stays (review 2026-12-28; it was replaced by this one).
+            picked = (config.MODEL_SIZE != size
+                      and model_manager.is_downloaded(config.MODEL_SIZE))
+            if picked:
+                size = config.MODEL_SIZE
             config.MODEL_SIZE = size
             if not config.ONBOARDING_DONE:
                 config.ONBOARDING_DONE = True
@@ -404,17 +417,18 @@ class TalkativeApp:
             else:
                 settings.save({"model_size": size})
                 self._setup["state"] = "ready"
-                self._load_model_async()
+                if not (picked and getattr(self.transcriber, "size", None) == size):
+                    self._load_model_async()
                 threading.Thread(target=self._load_grammar, daemon=True).start()
         finally:
             self._moving = False
 
-    def _start_upgrade(self, old):
+    def _start_upgrade(self, old, notes=()):
         """The chosen voice model isn't downloaded but a retired one is on
         this PC: dictate with that while the new one downloads
         (_set_up_local, which then loads it in its place)."""
         self._load_old_model(old)
-        self._start_setup("upgrade")
+        self._start_setup("upgrade", notes)
 
     def _load_old_model(self, size):
         def _load():
@@ -1905,8 +1919,9 @@ class TalkativeApp:
         # text before the cursor is read here only to check that what was
         # just typed is still there; it never leaves this PC.
         before = None
+        # Not with Ctrl still down: its Backspaces would delete whole words.
         if (learn and press is not None and config.INSERT_MODE != "clipboard"
-                and continuation.joins(press, before := screen_context.capture(),
+                and not ignore_held and continuation.joins(press, before := screen_context.capture(),
                                       text, languages.english(self._cloud_active()), hindi)):
             take_back = continuation.chars_to_delete()
             text = continuation.closers() + " " + (
@@ -1990,6 +2005,22 @@ class TalkativeApp:
             config.LANGUAGE_DROPPED = ""
         return notes
 
+    def _grammar_note(self):
+        """Optimize Narration was on, but its model is a new one that isn't
+        on this PC: say so once, instead of leaving it silently off."""
+        if (not config.ENABLE_GRAMMAR_ENGINE or config.GRAMMAR_CHANGE_TOLD
+                or config.GRAMMAR_PENDING_DOWNLOAD or grammar_engine.is_installed()
+                or grammar_engine.old_model_dir() is None):
+            return []
+        config.GRAMMAR_CHANGE_TOLD = True
+        try:
+            settings.save({"grammar_change_told": True})
+        except Exception:
+            logging.warning("could not save grammar_change_told", exc_info=True)
+        if not model_manager.grammar_offered(False):
+            return ["Grammar check is off: its new model needs more memory than this PC has."]
+        return ["Grammar check has a new model. Download it in Settings, then Speech."]
+
     def _fixes_noticed(self, pairs):
         heard, typed = pairs[0]
         more = f" (and {len(pairs) - 1} more)" if len(pairs) > 1 else ""
@@ -2017,13 +2048,15 @@ class TalkativeApp:
         self._sync_autostart()
         try_it_now.controller = SimpleNamespace(
             get=lambda: self.recorder.device, set=self._set_input_device)
-        notes = self._drop_online_leftovers()
+        notes = self._drop_online_leftovers() + self._grammar_note()
         if self._cloud_active():
             # Saved before 1.3.28: the setup window says what changed.
             self._enter_cloud_mode(notes)
             grammar_engine.unload()
         else:
-            if notes:
+            upgrading = bool(config.ONBOARDING_DONE and self._old_size
+                             and not model_manager.is_downloaded(config.MODEL_SIZE))
+            if notes and not upgrading:  # else the setup window says it
                 self.tray.notify(" ".join(notes))
             if not config.ONBOARDING_DONE:
                 # A new install: the setup window downloads this PC's model
@@ -2038,7 +2071,7 @@ class TalkativeApp:
                 threading.Thread(target=self._load_grammar, daemon=True).start()
             elif self._old_size:
                 self.tray.set_loading("loading the speech model...")
-                self._start_upgrade(self._old_size)
+                self._start_upgrade(self._old_size, notes)
                 threading.Thread(target=self._load_grammar, daemon=True).start()
             else:
                 # The model was deleted: Settings > Speech downloads one.

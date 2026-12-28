@@ -29,6 +29,7 @@ import hashlib
 import logging
 import os
 import shutil
+import threading
 from pathlib import Path
 
 from . import config, hardware, llama_engine
@@ -640,6 +641,7 @@ def apply_update(size, base=None):
 # None for the setup's own download, which has no Cancel. Kept here, not in the
 # Settings window, so a window opened again still shows the download.
 _downloads = {}
+_downloads_lock = threading.Lock()
 
 
 def downloading(size):
@@ -671,9 +673,15 @@ def download(size, cancel=None):
     With `cancel` (a threading.Event), cancel_download(size) stops it: the
     unfinished files are deleted and llama_engine.DownloadCancelled is raised. A
     version already here is not touched by cancelling its update."""
-    updating = has_own_files(size) and update_available(size)
-    _downloads[size] = cancel
+    with _downloads_lock:
+        # Two at once would write the same files, and cancelling one would
+        # delete the other's.
+        if size in _downloads:
+            raise RuntimeError("This model is already being downloaded.")
+        _downloads[size] = cancel
+    updating = False
     try:
+        updating = has_own_files(size) and update_available(size)
         _download(size, cancel)
     except Exception as exc:
         if cancel is None or not cancel.is_set():
@@ -691,6 +699,8 @@ def _discard_unfinished(size, updating):
     elif not has_own_files(size) or is_downloaded(size):
         return
     elif engine(size) == "maya":
+        if _marker_revision(sherpa_dir(size)):
+            return  # only the engine was missing: the checked model stays
         llama_engine.remove_model(sherpa_dir(size))  # the engine too, unless "S1-mini" needs it
     else:
         shutil.rmtree(sherpa_dir(size), ignore_errors=True)

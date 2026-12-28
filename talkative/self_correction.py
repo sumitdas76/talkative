@@ -126,6 +126,8 @@ _MONTHS = {
 }
 _SIDES = {"left", "right", "north", "south", "east", "west"}
 _NUMBER_WORDS = {
+    "thirteen", "fourteen", "sixteen", "seventeen", "eighteen", "nineteen",
+    "seventy", "eighty", "ninety", "thousand", "lakh", "crore", "million",
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
     "ten", "eleven", "twelve", "fifteen", "twenty", "thirty", "forty",
     "fifty", "sixty", "hundred", "noon", "midnight",
@@ -215,6 +217,82 @@ def _apology(preceding, trigger, correction):
         len(words) == 1 and words[0] in _NOT_A_CORRECTION)
 
 
+# "He left the company", "right after the audit": not directions.
+_LEFT_IS_VERB = _SUBJECT_PRONOUNS | {"who", "has", "have", "had", "just", "already"}
+_RIGHT_IS_ADVERB = {"after", "before", "now", "away", "then", "when", "about", "from"}
+
+
+def _is_side(words, i):
+    """words[i] (bare) is a direction, not the verb or the adverb."""
+    if words[i] == "left" and i and words[i - 1] in _LEFT_IS_VERB:
+        return False
+    if i and words[i - 1] in ("turn", "go", "keep", "bear", "take", "move", "swing", "turned"):
+        return True
+    return not (words[i] == "right" and i + 1 < len(words)
+                and words[i + 1] in _RIGHT_IS_ADVERB)
+
+
+def _is_spoken_correction(preceding, trigger, correction):
+    """Mid-sentence, the trigger words are also ordinary ones ("there is no
+    wait at the counter", "what I meant to say", "always let me correct
+    that"). Without punctuation before them they count only when the new
+    word is of the same kind as one just said ("on Monday no wait Tuesday")
+    or the sentence is started again (independent review 2026-12-28)."""
+    if re.search(r"[^\w\s'\u2019]\s*$", preceding) or not preceding.strip():
+        return True
+    if re.match(r"(?:sorry,?\s+i\s+mean|scratch|strike)\b", trigger, re.IGNORECASE):
+        return True
+    said = [w for w in re.split(r"[.!?]\s", preceding)[-1].split() if _bare(w)]
+    fixed = [w for w in correction.split() if _bare(w)]
+    if not fixed:
+        return False
+    if len(fixed) > 1 and any(
+            [_bare(a), _bare(b)] == [_bare(fixed[0]), _bare(fixed[1])]
+            for a, b in zip(said, said[1:], strict=False)):
+        return True
+    if _bare(fixed[0]) in _LEADING_WORDS:
+        fixed = fixed[1:]
+    kind = _kind(fixed[0]) if fixed else None
+    return bool(kind) and kind in {_kind(w) for w in said[-5:]}
+
+
+def _swapped(span, correction):
+    """The span with just the corrected word replaced, when the correction is
+    only a day, month, number, direction or name and more was said after the
+    one it corrects: "Pay him five hundred by Friday, sorry, I mean six
+    hundred" keeps "by Friday". None otherwise."""
+    fixed = correction.split()
+    kind = _kind(fixed[0]) if fixed else None
+    if not kind or any(_kind(w) != kind for w in fixed):
+        return None
+    words = list(_SPAN_WORD.finditer(span))
+    bare = [_bare(w.group()) for w in words]
+    match = [_kind(w.group()) == kind and (kind != "side" or _is_side(bare, i))
+             and not (kind == "name" and i == 0) for i, w in enumerate(words)]
+    last = max((i for i, ok in enumerate(match) if ok), default=None)
+    if last is None or last == len(words) - 1:
+        return None
+    first = last
+    while kind in ("number", "name") and first and match[first - 1]:
+        first -= 1
+    end = words[last].start() + len(words[last].group().rstrip(",.;:!?"))
+    return (span[: words[first].start()] + correction.strip().rstrip(",;:")
+            + span[end:].rstrip().rstrip(",;:"))
+
+
+def _unclear(span, correction):
+    """"Ravi will join us, sorry, I mean Rahul.": the only name it could
+    replace starts the sentence, where a capital proves nothing."""
+    from .continuation import _ordinary
+
+    words, fixed = span.split(), correction.split()
+    if len(words) < 2 or not fixed or any(_kind(w) != "name" for w in fixed):
+        return False
+    first = words[0].strip(",.;:!?\"'()")
+    return (first[:1].isupper() and not _ordinary(first)
+            and not any(_kind(w) == "name" for w in words[1:]))
+
+
 def _kept_head(span, correction):
     """The part of the retracted span the correction does NOT replace.
 
@@ -238,12 +316,18 @@ def _kept_head(span, correction):
             and _kind(words[-1].group()) == "side"):
         return span[: span.find(core) + words[-1].start()].rstrip().rstrip(
             ",;:") + " "
+    def number_from(i):
+        """"ten thousand" is one number: where the one ending at i starts."""
+        while i > 1 and _kind(words[i].group()) == "number" == _kind(words[i - 1].group()):
+            i -= 1
+        return i
+
     # "Let's meet on Monday, sorry, I mean Tuesday at 11 in the morning":
     # the same for a day, month or number, unless the start is said again.
     if (len(words) > 1 and _kind(fixed[0]) in ("day", "month", "number")
             and _kind(words[-1].group()) == _kind(fixed[0])
             and _word_similarity(core, correction) < 0.3):
-        return span[: span.find(core) + words[-1].start()].rstrip().rstrip(
+        return span[: span.find(core) + words[number_from(len(words) - 1)].start()].rstrip().rstrip(
             ",;:") + " "
     if len(fixed) >= len(words):
         return ""
@@ -264,11 +348,21 @@ def _kept_head(span, correction):
                 start -= 1
     else:
         kind = _kind(correction.split()[0])
-        if kind:
+        bare = [_bare(w.group()) for w in words]
+        if kind and not (kind == "side" and not _is_side(fixed, 0)):
             for i in range(len(words) - 1, 0, -1):
-                if _kind(words[i].group()) == kind:
-                    start = i
+                if _kind(words[i].group()) == kind and (
+                        kind != "side" or _is_side(bare, i)):
+                    start = number_from(i)
                     break
+    if start is None and _new_clause(correction):
+        # A sentence of its own: from where its subject was last said ("I
+        # think he is late" -> "I think he is early"), else the whole one.
+        same = [i for i, w in enumerate(words)
+                if i and _same_subject(_bare(w.group())) == _same_subject(fixed[0])]
+        if not same:
+            return ""
+        start = same[-1]
     if start is None:
         start = len(words) - len(fixed)
     head = span[: span.find(core) + words[start].start()]
@@ -308,6 +402,11 @@ def apply_self_corrections(text, triggers=None):
         boundaries = list(_SENTENCE_BOUNDARY.finditer(preceding))
         cut = boundaries[-1].end() if boundaries else 0
         correction = _SENTENCE_BOUNDARY.split(result[match.end() :].lstrip())[0]
+        if (result[match.end():match.end() + 1] == "-"
+                or (not correction.strip() and not verb_phrase)
+                or not _is_spoken_correction(preceding, match.group(), correction)):
+            search_from = match.end()
+            continue
         # "Sorry? I mean ..." and "Sorry. I mean ..." are only a correction
         # when the new word is the same kind as one just said (a day for a day): otherwise it may be
         # a real question or a real apology.
@@ -356,11 +455,18 @@ def apply_self_corrections(text, triggers=None):
             continue
 
         if (_apology(preceding, match.group(), correction)
-                or _glues(preceding[cut:], correction, match.group())):
+                or _glues(preceding[cut:], correction, match.group())
+                or _unclear(preceding[cut:], correction)):
             search_from = match.end()
             continue
 
         changed = True
+        swapped = _swapped(preceding[cut:], correction)
+        if swapped is not None:
+            rest = result[match.end() :].lstrip()[len(correction):]
+            result = (preceding[:cut] + swapped).rstrip() + rest
+            search_from = 0
+            continue
         kept_prefix = (preceding[:cut] + _kept_head(preceding[cut:], correction)).rstrip()
         remainder = result[match.end() :].lstrip()
 

@@ -197,7 +197,7 @@ _BEFORE_LONE = _words("लगभग क़रीब करीब तकरीब
                       "मुझे मुझको उसे उसको उन्हें आपको तुम्हें हमें मेरे उसके उनके आपके तुम्हारे हमारे इसके "
                       "को के का की से में ने पर पास बढ़कर घटकर")
 _DECIMAL = re.compile(r"[0-9]+\.[0-9]+")
-_POINT = _words("पॉइंट पोइंट")
+_POINT = _words("पॉइंट पोइंट दशमलव")
 
 
 def _indian(n):
@@ -221,6 +221,13 @@ def _show(value):
 def parse(ps, lone_scale=False):
     """(value, number of scale words, scale of the last one) when the number
     words `ps` are one number, else None."""
+    hundred = plain("सौ")
+    # "सौ पचास रुपये" is a hundred or fifty, "पचास सौ लोग" fifty or a hundred
+    # ("बीस सौ दस" is a year).
+    if len(ps) == 2 and (
+            (ps[0] in (hundred, plain("हज़ार")) and ps[1] in SMALL and SMALL[ps[1]] % 10 == 0)
+            or (ps[1] == hundred and ps[0] in SMALL and SMALL[ps[0]] % 10 == 0 and SMALL[ps[0]] != 20)):
+        return None
     total, i, ceiling, scales, last = Fraction(0), 0, 10 ** 12, 0, None
     while i < len(ps):
         p = ps[i]
@@ -242,7 +249,8 @@ def parse(ps, lone_scale=False):
             return None
         if i < len(ps) and ps[i] in SCALES:
             scale = SCALES[ps[i]]
-            if scale >= ceiling:
+            # "हज़ार बारह सौ": 1000 to 1200
+            if scale >= ceiling or (scales and m * scale >= ceiling):
                 return None
             total += m * scale
             ceiling, last, scales, i = scale, scale, scales + 1, i + 1
@@ -278,9 +286,8 @@ def _digit_string(ps):
             times = 1
         else:
             return None
-    # "एक दो तीन चार" is counting, not a number.
     text = "".join(digits)
-    if len(text) < 4 or "123456789".startswith(text):
+    if len(text) < 4:
         return None
     return text
 
@@ -385,9 +392,14 @@ def _big_money(words):
         words[i].every, words[i].locked = "₹" + figure, True
 
 
+_CODE = _words("पिन ओटीपी कोड नंबर नम्बर पासवर्ड फ़ोन मोबाइल PIN OTP code number password phone mobile")
+
+
 def _several(ps):
     """Lengths of the numbers in "दो हज़ार दो दो हज़ार पाँच" (2002 2005): two
     or more, each 1000 or over, and only one way to read them. Else None."""
+    if len(ps) > 40:
+        return None  # no one says that; it would take minutes
     ways = [[] for _ in range(len(ps) + 1)]
     ways[0] = [()]
     for end in range(1, len(ps) + 1):
@@ -428,6 +440,11 @@ def _convert(words, start, end):
         # half a phone number in digits and half in words is worse than none
         english = before in _EN_DIGITS or after in _EN_DIGITS
         digits = None if english else _digit_string(ps)
+        # "तीन चार पाँच छह महीने", "दो दो दो दो टॉफ़ी": counting, unless a code
+        # was named just before.
+        if digits and (digits in "123456789" or len(set(digits)) == 1) \
+                and not _CODE & {w.p for w in words[max(0, start - 4):start]}:
+            digits = None
         if digits:
             return _replace(words, start, end, digits)
         return end

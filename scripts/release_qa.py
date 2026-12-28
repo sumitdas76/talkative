@@ -101,15 +101,32 @@ def check_lint():
     record("G3", "Lint (Ruff E9,F)", "PASS" if code == 0 else "FAIL", out.strip().splitlines()[-1])
 
 
+# Shipped knowingly, and only while no fixed version exists: Pillow 13.0.0 is
+# the newest (the user's decision, 2026-12-28).
+_ACCEPTED_VULNS = {"CVE-2026-137940"}
+
+
 def check_audit():
     """G4: no known vulnerable dependencies."""
-    code, out = run_py(["-m", "pip_audit", "-r", "requirements.txt"], ROOT, timeout=600)
+    code, out = run_py(["-m", "pip_audit", "-r", "requirements-lock.txt", "-f", "json",
+                        "--progress-spinner", "off"], ROOT, timeout=600)
     if "No module named pip_audit" in out:
         record("G4", "Dependency audit (pip-audit)", "SKIP", "pip install pip-audit")
         return
-    last = out.strip().splitlines()[-1] if out.strip() else ""
-    record("G4", "Dependency audit (pip-audit)",
-           "PASS" if code == 0 and "No known vulnerabilities" in out else "FAIL", last)
+    try:
+        found = json.loads(re.search(r'\{"dependencies".*\}', out, re.S).group())["dependencies"]
+    except (AttributeError, ValueError):
+        record("G4", "Dependency audit (pip-audit)", "FAIL", "no result: " + out[-200:])
+        return
+    bad, accepted = [], []
+    for package in found:
+        for v in package.get("vulns", []):
+            ids = {v["id"], *v.get("aliases", [])}
+            known = ids & _ACCEPTED_VULNS and not v.get("fix_versions")
+            (accepted if known else bad).append(f"{package['name']} {v['id']}")
+    record("G4", "Dependency audit (pip-audit)", "FAIL" if bad else "PASS",
+           f"vulnerable: {bad}" if bad else f"accepted, no fixed version yet: {accepted}"
+           if accepted else "none known")
 
 
 _SECRET_PATTERNS = [re.compile(p) for p in (
@@ -376,8 +393,22 @@ def check_text_rules():
                              ("D71", "own_groq_key_test.py"),
                              ("D64", "hotwords_test.py"),
                              ("D66", "sravaani_test.py"),
-                             ("D28", "continuation_question_test.py")):
-        code, out = run_py([script], ROOT / "tools", timeout=60)
+                             ("D28", "continuation_question_test.py"),
+                             ("B9", "season_icon_test.py"),
+                             ("D72", "review_fixes_test.py"),
+                             ("D73", "review_text_test.py"),
+                             ("D73", "text_rules_test.py"),
+                             ("D70", "models_1_4_test.py"),
+                             ("D74", "hindi_text_test.py"),
+                             ("D74", "hindi_app_test.py"),
+                             ("D68", "number_check_test.py"),
+                             ("D69", "maya_test.py"),
+                             ("D21", "hook_thread_test.py"),
+                             ("W5", "safe_files_test.py"),
+                             ("D45", "slow_mic_test.py"),
+                             ("D28", "dev_prose_test.py")):
+        code, out = run_py([script], ROOT / "tools",
+                           timeout=300 if script in ("maya_test.py", "hindi_app_test.py") else 90)
         last = out.strip().splitlines()[-1] if out.strip() else "no output"
         record(check_id, f"Text rules: {script[:-8]}", "PASS" if code == 0 else "FAIL", last)
 
@@ -406,7 +437,9 @@ def check_settings_design():
             ("W16", "Settings > Speech: card states, delete rules, one window size, seasons",
              "speech_winter_test.py"),
             ("W17", "Settings pages: same keys saved, diagnostic question, keyboard, page heights",
-             "settings_pages_test.py")):
+             "settings_pages_test.py"),
+            ("W18", "Settings opens in one go", "settings_open_test.py"),
+            ("D71", "Own Groq key in Settings", "own_groq_key_settings_test.py")):
         code, out = run_py([script], ROOT / "tools", timeout=200)
         passed = len(re.findall(r"^PASS ", out, re.M))
         bad = re.findall(r"^FAIL (.*)$", out, re.M)
@@ -536,6 +569,8 @@ def main():
                   "not_typed_test.py", 60)
     _script_check("D40", "Mic and Cloud problems reported mid-speech, no false alarm",
                   "live_problem_test.py", 90)
+    _script_check("D42", "Paste when Windows loses sight of the text box", "focus_glitch_test.py", 60)
+    _script_check("D43", "Messages appear at the text cursor", "toast_place_test.py", 60)
     check_hotkey_rules()
     check_pipeline()
     check_text_rules()
@@ -556,6 +591,8 @@ def main():
                       "cursor_fit_e2e.py", 120)
         _script_check("D28", "Quick continuation joins the sentence; slow one, names, '?' don't",
                       "continuation_e2e.py", 120)
+        _script_check("D62", "Real Notepad: every paste seen, clipboard back",
+                      "paste_verify_notepad_test.py", 120)
         _script_check("D41", "Switched windows before the text was ready: it goes where you dictated",
                       "paste_target_test.py", 90)
     if a.grammar:

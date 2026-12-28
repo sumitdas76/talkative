@@ -15,6 +15,7 @@ updater.py/feedback.py, requests reuse open HTTPS connections (see _post).
 """
 
 import base64
+import datetime
 import http.client
 import io
 import json
@@ -34,6 +35,11 @@ CLOUD_BUSY_MESSAGE = "Cloud is busy right now -- please try again in a bit."
 # The Worker's speech routes answer 410 after 2027-01-31 (worker.js
 # SPEECH_ROUTES_END); retrying is pointless.
 CLOUD_ENDED_MESSAGE = "Talkative Cloud's speech routes have ended."
+CLOUD_LAST_DAY = datetime.date(2027, 1, 31)
+
+
+def ended(today=None):
+    return (today or datetime.date.today()) > CLOUD_LAST_DAY
 
 
 def _headers(content_type):

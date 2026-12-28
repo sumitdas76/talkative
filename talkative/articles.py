@@ -86,6 +86,10 @@ def _spelled(m):
     return f"{right} {word}"
 
 
+# No noun phrase starts with these: the "a" before them is the letter.
+_AFTER_LETTER = {"is", "and", "or", "equals", "if", "as", "in", "at", "of", "are"}
+
+
 def fix_articles(text):
     """Return `text` with "a"/"an" matched to the next word's sound."""
 
@@ -96,6 +100,8 @@ def fix_articles(text):
         before = text[: m.start()].rstrip().rsplit(None, 1)
         if before and before[-1].lower().strip(",:;") in _LETTER_BEFORE:
             return m.group(0)
+        if word.lower() in _AFTER_LETTER:
+            return m.group(0)  # "question a is b", "press a and then b"
         want = _wants_an(word)
         if want is None:
             return m.group(0)

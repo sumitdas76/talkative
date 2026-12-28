@@ -1,7 +1,7 @@
 Talkative Privacy Policy
 ========================
 
-Last updated: 2026-12-26
+Last updated: 2026-12-28
 
 Talkative is a free, open-source Windows dictation app. This page lists
 every way it talks to the internet, what is sent, and how to turn it
@@ -24,8 +24,9 @@ Your audio and the text you dictate are not sent anywhere, unless you
 add your own Groq key or turn on diagnostic data (both below).
 
 The first time Talkative starts, it downloads a voice model for the
-language you pick. Other models download only when you choose them in
-Settings > Speech. They come from Hugging Face (English: NVIDIA Canary
+language you pick. If you update from a version whose voice model is no
+longer used, its replacement downloads by itself in the same way. Other
+models download only when you choose them in Settings > Speech. They come from Hugging Face (English: NVIDIA Canary
 180M Flash or Parakeet Unified EN 0.6B; Italian, Portuguese and Dutch:
 Parakeet TDT 0.6B v3; Mostly Hindi: SraVaani 1.0; Optimize
 Narration: "S1-mini" by "Superwhisper") or from GitHub (Hinglish: Maya
@@ -58,7 +59,9 @@ each count deletes itself two days later. Once the model is ready,
 nothing more is sent this way.
 
 Older versions keep using Talkative's server in the same way until
-31 January 2027. After that date the server no longer accepts
+31 January 2027. They also send it the transcribed text to clean up its
+grammar and, if you use the rewrite feature, the text you selected and
+your instruction. After that date the server no longer accepts
 dictation, so they need updating.
 
 Version 1.3.28 deleted a saved own Groq key from your settings the

@@ -314,6 +314,11 @@ class Server:
         proc = self._proc
         return proc is not None and proc.poll() is None
 
+    def crashed(self):
+        """It was started and ended by itself (stop() forgets the process)."""
+        proc = self._proc
+        return proc is not None and proc.poll() is not None
+
     def died(self, wait=1.0):
         """Whether the process is gone. A request can fail a moment before
         Windows has finished ending it, so give it `wait` seconds."""

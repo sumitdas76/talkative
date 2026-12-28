@@ -87,6 +87,11 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force installer\redist | Out-Null
           Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile installer\redist\vc_redist.x64.exe
+          # The link always gives Microsoft's newest, so there is no fixed hash
+          # to compare: its signature must be valid and Microsoft's.
+          $s = Get-AuthenticodeSignature installer\redist\vc_redist.x64.exe
+          if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+            throw "vc_redist.x64.exe is not signed by Microsoft: $($s.Status)" }
 
       - name: Install Inno Setup
         # >= 6.7 for the Windows 11 wizard style; pinned (version and hash) so

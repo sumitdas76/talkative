@@ -559,6 +559,18 @@ def _is_label(w, prev_i, end):
     return bool(nxt) and nxt.group(1).lower() in _LABEL_NEXT
 
 
+_CODE_CUE = re.compile(
+    r"\b(?:number|code|otp|pin|phone|mobile|call|dial|account|password|id|"
+    r"extension|serial|ticket|order|invoice|reference|digits?|zip)\b", re.IGNORECASE)
+# "ten twelve years", "one twenty kilometres": amounts, never a time.
+_AMOUNT_OF = re.compile(
+    r"(?:year|month|week|day|hour|minute|second|kilomet(?:re|er)|met(?:re|er)|"
+    r"centimet(?:re|er)|mile|kilo|kilogram|gram|lit(?:re|er)|degree|rupee|dollar|"
+    r"euro|pound|page|item|unit|point|time|student|employee|seat|guest|volunteer|"
+    r"step|copie|user|customer|file|ticket|car|room)s|kms?|kgs?|percent|people|"
+    r"per|feet|foot|inche?s?|bucks|copies|men|women|children|kids", re.IGNORECASE)
+
+
 def _convert_words(w, i, out):
     """Rewrite the number-word phrase starting at token i, appending to out.
     Returns the token index to continue from, or None to leave it alone."""
@@ -581,6 +593,14 @@ def _convert_words(w, i, out):
         digits.extend(_DIGIT_WORDS[_lower(toks[j])] * times)
         last = j
         j = w.next_word(j, gap_ok=(" ", "-", ","))
+    # "one, two, three, four": a spoken list unless it's a code or as long as
+    # a phone number.
+    alone = at_start and w.next_word(last) is None
+    counting = "".join(digits) in "0123456789"
+    if (4 <= len(digits) < 7 and (counting or not alone) and "," in toks[i:last] and not _is_code(w, i, last)
+            and not _CODE_CUE.search("".join(toks[max(0, i - 12):i]))):
+        out.extend(toks[i:last + 1])
+        return last + 1
     if len(digits) >= 4 or (len(digits) == 3 and _is_code(w, i, last)):
         out.append("".join(digits))
         return last + 1
@@ -676,7 +696,9 @@ def _convert_words(w, i, out):
             end2 = ends2[used2 - 1]
             aj, after = _word_after(w, end2)
             is_ampm = _ampm_after(w, end2)
+            amount = bool(_AMOUNT_OF.fullmatch(after or ""))
             if (1 <= value <= 12 and (oh and v2 < 10 or 10 <= v2 <= 59) and not sc2
+                    and not amount
                     and (prev_low in _TIME_BEFORE or is_ampm
                          or (prev_low == "for" and re.search(
                              r"\balarm\b", "".join(toks[max(0, i - 8):i]),
@@ -685,7 +707,7 @@ def _convert_words(w, i, out):
                          or _lower(after) in _TIME_AFTER)):
                 out.append(f"{value}:{v2:02d}")
                 return end2
-            if (10 <= value <= 20 and 0 <= v2 <= 99 and not sc2 and not oh
+            if (10 <= value <= 20 and 0 <= v2 <= 99 and not sc2 and not oh and not amount
                     and used2 == len(minute_words[:used2])
                     and (prev_low in _YEAR_BEFORE or prev in _MONTHS)):
                 out.append(f"{value}{v2:02d}")

@@ -76,7 +76,8 @@ click **More info → Run anyway**. No administrator rights are needed.
 ## Updates
 
 The app checks about once an hour for a new version and for improved
-models, and asks before downloading anything. A model update can be undone
+models, and asks before downloading an update. When a new version replaces
+the voice model you use, the new model downloads by itself. A model update can be undone
 in Settings → Speech.
 
 ## Credits and licences

@@ -348,6 +348,8 @@ ONBOARDING_DONE = False
 # was closed mid-way. Only set by the app itself, so a model the user
 # deleted in Settings is never re-downloaded behind their back.
 GRAMMAR_PENDING_DOWNLOAD = False
+# The notice that Optimize Narration's model changed (1.4.0) was shown.
+GRAMMAR_CHANGE_TOLD = False
 
 # ---------------------------------------------------------------------------
 # Dictation history: an opt-in, local-only log of the final text from each

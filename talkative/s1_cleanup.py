@@ -16,7 +16,10 @@ number, any new word, a currency sign nobody said, a changed -ing or -ed
 ending, or words gone with no correction spoken: the text is used as it was.
 """
 
+import logging
 import re
+import threading
+import time
 
 from . import config, hardware, llama_engine, model_manager
 from .numbers import format_numbers
@@ -106,6 +109,24 @@ def _generate(text, timeout):
 
 def loaded():
     return _server.loaded()
+
+
+RESTART_SECONDS = 60
+_last_restart = 0.0
+
+
+def _ready():
+    """loaded(), and when the engine ended on its own, start it again in the
+    background: until then the switch said On and nothing was checked."""
+    global _last_restart
+    if loaded():
+        return True
+    now = time.monotonic()
+    if _server.crashed() and now - _last_restart >= RESTART_SECONDS:
+        _last_restart = now
+        logging.getLogger(__name__).warning("the grammar engine had stopped; starting it again")
+        threading.Thread(target=load, daemon=True).start()
+    return False
 
 
 def load():
@@ -202,6 +223,94 @@ def _ending_changed(inp_words, out_words):
     return None
 
 
+_SURE_CUE = re.compile(
+    r"\b(?:no wait|wait no|(?:oh |no )?sorry i mean|no sorry|sorry no|i mean|scratch that|make that)\b")
+
+
+def _last_correction(inp):
+    """Where the speaker's last change of mind ends in `inp`, or None. "No",
+    "wait", "actually", "instead" and "rather" are mostly ordinary words
+    ("there is no wait at the counter", "I would rather pay now"), so what
+    follows must be of the kind said just before (a day for a day) or start
+    the sentence again, or the cue must stand between punctuation."""
+    from .self_correction import _LEADING_WORDS, _bare, _kind
+
+    found = None
+    for m in _CUE.finditer(inp):
+        before, after = inp[:m.start()], inp[m.end():]
+        # "no wait", "sorry i mean": the last word of the phrase decides
+        more = re.match(r"(?:[\s,.?]+(?:no|sorry|wait|actually|i mean)\b)+", after, re.I)
+        if more:
+            after = after[more.end():]
+        cue = re.sub(r"[^a-z]+", " ", inp[m.start():len(inp) - len(after)].lower()).strip()
+        said = [w for w in re.split(r"[.!?]\s", before)[-1].split() if _bare(w)] or before.split()
+        new = [w for w in after.split() if _bare(w)]
+        if not said or not new:
+            continue
+        stop = bool(re.search(r"[^\w\s'\u2019]\s*$", before))
+        if stop and (_SURE_CUE.search(cue) or (
+                cue in ("no", "sorry") and re.match(r"\s*[,.;:]", after))):
+            found = len(inp) - len(after)
+            continue
+        if any([_bare(a), _bare(b)] == [_bare(x) for x in new[:2]]
+               for a, b in zip(said, said[1:], strict=False)):
+            found = len(inp) - len(after)
+            continue
+        if "i mean" in cue and _bare(new[0]) in _PERSON and _bare(new[0]) in map(_bare, said[-6:]):
+            found = len(inp) - len(after)  # "i was going to i mean i am going to"
+            continue
+        first = new[1:] if _bare(new[0]) in _LEADING_WORDS else new
+        kind = _kind(first[0]) if first else None
+        if (kind and kind in {_kind(w) for w in said[-6:]}) or (
+                "i mean" in cue and "sorry" in cue):
+            found = len(inp) - len(after)
+    return found
+
+
+_PERSON = {w: who for who, words in {
+    "I": "i me my mine myself", "we": "we us our ours ourselves",
+    "you": "you your yours yourself yourselves", "he": "he him his himself",
+    "she": "she her hers herself", "they": "they them their theirs themselves",
+}.items() for w in words.split()}
+
+
+def _persons(text):
+    """Who is spoken of, in order, a person named twice running once."""
+    out = []
+    for w in re.findall(r"[a-z]+", text.lower().replace("\u2019", "'").replace("let's", "")
+                        .replace("you know", "").replace("i mean", "")):
+        who = _PERSON.get(w)
+        if who and out[-1:] != [who]:
+            out.append(who)
+    return out
+
+
+def _persons_changed(inp, out, corrected):
+    """Someone else does it now ("I will pay you" -> "You will pay me")."""
+    a, b = list(dict.fromkeys(_persons(inp))), list(dict.fromkeys(_persons(out)))
+    if corrected:
+        return not set(b) <= set(a)
+    return a != b
+
+
+def _names_swapped(inp, out):
+    """"Ravi owes Priya" -> "Priya owes Ravi"."""
+    from .continuation import _ordinary
+
+    a, b = re.findall(r"[a-z]+", inp.lower()), re.findall(r"[a-z]+", out.lower())
+    names = [w.lower() for w in re.findall(r"\b[A-Z][a-z]+\b", out)
+             if a.count(w.lower()) == 1 and b.count(w.lower()) == 1 and not _ordinary(w)]
+    return [n for n in a if n in names] != names
+
+
+def _nots(text):
+    text = re.sub(r"\bno,? (?:wait|sorry|i mean)\b|\bwait,? no\b|\bsorry,? no\b", " ", text, flags=re.I)
+    # Speech text often has no apostrophe: "it didnt work".
+    bare = re.findall(r"\b(?:do|does|did|is|are|was|were|has|have|had|wo|ca|would|could|should)nt\b",
+                      text, re.I)
+    return len(_NOT.findall(text)) + len(bare) + len(re.findall(r"\bno\b", text, re.I))
+
+
 def check(inp, out):
     """None when `out` may replace `inp`, else why not."""
     if not out:
@@ -209,7 +318,8 @@ def check(inp, out):
     for sign, spoken in _CURRENCY.items():
         if sign in out and sign not in inp and not re.search(spoken, inp, re.IGNORECASE):
             return f"currency sign {sign} added"
-    corrected = bool(_CUE.search(inp))
+    settled = _last_correction(inp)
+    corrected = settled is not None
     a, b = _words(inp), _words(out)
     changed = _ending_changed(a, b)
     if changed:
@@ -247,6 +357,10 @@ def check(inp, out):
             # a word broken off and said again: "my partici my participant"
             and not any(len(w) >= 3 and o.startswith(w) for o in b)]
     if corrected:
+        # Only what was said before the change of mind may go.
+        kept = [w for w in _words(inp[settled:]) if w in lost]
+        if kept:
+            return f"lost words {kept[:4]}"
         if len(b) < 0.3 * len(a):
             return "too much removed"
         # What the speaker ended on is what they settled on.
@@ -260,9 +374,15 @@ def check(inp, out):
                 return "ending lost"
     elif lost or len(set(b)) < 0.6 * len(set(a) - _MAY_GO):
         return f"lost words {lost[:4]}"
+    if _nots(out) > _nots(inp):
+        return "negation added"
+    if _persons_changed(inp, out, corrected):
+        return "who does it changed"
+    if _names_swapped(inp, out):
+        return "names swapped"
     if len(_NOT.findall(out)) < len(_NOT.findall(inp)):
         return "negation lost"
-    if re.search(r"\bno\b", inp, re.I) and not re.search(r"\bno\b", out, re.I) and not lost:
+    if not corrected and re.search(r"\bno\b", inp, re.I) and not re.search(r"\bno\b", out, re.I) and not lost:
         return "'no' lost"
     if not (_no_invented_second_person(inp, out) and _opposites_ok(inp, out)
             and _hedge_ok(inp, out) and (corrected or _answer_ok(inp, out))):
@@ -272,7 +392,7 @@ def check(inp, out):
 
 def apply(text):
     """(text to use, why the model's version was not used or None)."""
-    if not text or not loaded():
+    if not text or not _ready():
         return text, None
     if len(text.split()) > MAX_WORDS:
         return text, "too long"
@@ -290,7 +410,7 @@ def apply_first(spoken, ruled):
     no wait Thursday at..." lost its start to the rules). The rules' text
     (`ruled`) is used when its version is refused, or when it left a
     correction standing that the rules would have carried out."""
-    if not loaded():
+    if not _ready():
         return ruled, None
     out, why = apply(spoken)
     if why is None and not (ruled != spoken
