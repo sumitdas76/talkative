@@ -350,6 +350,8 @@ def _script_check(check_id, name, script, timeout=180):
     code, out = run_py([script], E2E, timeout=timeout)
     passed = len(re.findall(r"^PASS ", out, re.M))
     bad = re.findall(r"^(?:FAIL |ABORT)(.*)$", out, re.M)
+    if not passed and not bad:  # it stopped before its first check: say why
+        bad = [line.strip() for line in out.splitlines() if line.strip()][-1:]
     record(check_id, name, "PASS" if code == 0 and passed and not bad else "FAIL",
            f"{passed} passed" + (f", FAIL: {bad}" if bad else ""))
 
@@ -441,7 +443,7 @@ def check_settings_design():
             ("W18", "Settings opens in one go", "settings_open_test.py"),
             ("D71", "Own Groq key in Settings", "own_groq_key_settings_test.py")):
         code, out = run_py([script], ROOT / "tools", timeout=200)
-        passed = len(re.findall(r"^PASS ", out, re.M))
+        passed = len(re.findall(r"^PASS\b", out, re.M))
         bad = re.findall(r"^FAIL (.*)$", out, re.M)
         record(check_id, name, "PASS" if code == 0 and passed and not bad else "FAIL",
                f"{passed} passed" + (f", FAIL: {bad}" if bad else ""))
