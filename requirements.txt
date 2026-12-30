@@ -10,3 +10,4 @@ uiautomation
 pywin32
 pyinstaller
 winrt-Windows.ApplicationModel
+soundfile==0.14.0

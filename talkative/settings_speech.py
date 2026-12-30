@@ -92,6 +92,12 @@ class SpeechTab:
             else "us_english")
         self._languages = languages.offered(self.var_speech_service.get())
         self._build_local_lang(self._title_rows["Speech"])
+        # Beside the title, so the page (and the window) is no taller.
+        self.transcribe_button = ttk.Button(
+            self._title_rows["Speech"], text="Transcribe a file…", style="Canvas.TButton",
+            command=self._open_file_window)
+        self.transcribe_button.pack(side="right", padx=(0, 10))
+        self.transcribe_button.bind("<Return>", lambda e: self.transcribe_button.invoke())
 
         line = ttk.Frame(f, style="Canvas.TFrame")
         line.pack(fill="x", pady=(0, 14))
@@ -116,6 +122,11 @@ class SpeechTab:
         note = ttk.Label(head, style="CanvasMuted.TLabel")
         note.pack(side="left", padx=(10, 0))
         return tag, note
+
+    def _open_file_window(self):
+        transcribe = getattr(self.model_controller, "transcribe", None)
+        if transcribe is not None:
+            transcribe()
 
     def _build_local_lang(self, parent):
         """English / Hindi, one switch (a third segment for someone whose
@@ -253,6 +264,11 @@ class SpeechTab:
     def _protected(self):
         """The voice models in use: the chosen one and the loaded one."""
         return {s for s in (config.MODEL_SIZE, self._active_size()) if s}
+
+    def _not_deletable(self):
+        """_protected, and the models a file is being typed with."""
+        lent = getattr(self.model_controller, "files_in_use", None)
+        return self._protected() | set((lent() if lent else None) or ())
 
     def _local_need(self):
         """What dictation still needs, naming the model; "" when the chosen
@@ -820,7 +836,7 @@ class SpeechTab:
 
         def allowed():
             return (not self._model_ops
-                    and model_manager.can_delete(size, self._protected()))
+                    and model_manager.can_delete(size, self._not_deletable()))
 
         if not allowed() or not self._ask_delete(self._delete_question(tier, info)):
             return
@@ -833,7 +849,7 @@ class SpeechTab:
 
         def work():
             try:
-                model_manager.delete(size, in_use=self._protected())
+                model_manager.delete(size, in_use=self._not_deletable())
             finally:
                 self._model_ops.pop(tier, None)
 
@@ -856,7 +872,7 @@ class SpeechTab:
                 grammar_engine.delete_old_model()
             else:
                 model_manager.delete(model_manager.MODELS[key]["size"],
-                                     in_use=self._protected())
+                                     in_use=self._not_deletable())
         self._render_old()
 
     # ---------------- grammar ----------------
@@ -972,7 +988,7 @@ class SpeechTab:
         backup = state == "in_use" and off
         selected = not off and (state == "in_use" or self.var_voice.get() == tier)
         deletable = (state == "not_in_use"
-                     and model_manager.can_delete(info["size"], self._protected()))
+                     and model_manager.can_delete(info["size"], self._not_deletable()))
         # A corrected version of a model that is already here: offered on its
         # card, and the old files go on working until it is downloaded.
         update = (state in ("in_use", "not_in_use")

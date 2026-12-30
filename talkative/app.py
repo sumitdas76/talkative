@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 from pynput import keyboard
 
-from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, fix_learning, grammar_engine, groq_direct, hindi_text, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_bar, usage_ping
+from . import audio_devices, cloud_client, config, continuation, diagnostics, error_toast, feedback, file_transcript, file_window, fix_learning, grammar_engine, groq_direct, hindi_text, history, mic_warmup, model_manager, onboarding, paste_target, pill, screen_context, settings, temp_cleanup, try_it_now, updater, usage_bar, usage_ping
 from .audio_recorder import AudioRecorder
 from .autostart import BLOCKED_BY_POLICY, BLOCKED_BY_USER, BLOCKED_MESSAGE, sync_autostart
 from .cleanup import (collapse_repeats, finish_sentence, fix_written_forms,
@@ -184,7 +184,81 @@ def _debug_save_audio(audio):
         return ""
 
 
+class _FileModel:
+    """The voice model as a file sees it (file_window): the dictation model
+    where it types the file's language, else one of its own for as long as
+    the file takes. Each piece waits while dictation, a model switch or an
+    update is busy, and asks again which model to use, so a model changed or
+    removed meanwhile is never held on to. Never Cloud or Groq."""
+
+    def __init__(self, app, service, cancelled):
+        self._app, self._service, self._cancelled = app, service, cancelled
+        self._code = languages.code_of(service)
+        self._own = None
+        self._fast = None  # Hindi - Fast, for what Hindi - Accurate rejects
+        self.size = ""     # in use by this file: Settings won't delete it
+        self.waiting = ""  # why the file is waiting, for its window
+        app._file_models.add(self)
+
+    def _wait(self):
+        while not self._cancelled() and self._app._file_must_wait():
+            self.waiting = ("Paused for dictation"
+                            if self._app._recording or self._app._jobs > 0
+                            else "Waiting for the voice model")
+            time.sleep(0.1)
+        self.waiting = ""
+        if self._cancelled():
+            raise file_transcript.Cancelled([])
+
+    def _model(self):
+        model = self._app.transcriber
+        if (model is not None and model is not _CLOUD_TRANSCRIBER
+                and self._service in model_manager.languages_of(model.size)
+                and getattr(model, "language", None) in (None, self._code)):
+            self._own = None
+        else:
+            if self._own is None:
+                size = model_manager.model_for_language(
+                    self._service, config.PREVIOUS_VOICE_MODEL)
+                if size is None:
+                    raise file_window.NoVoiceModel
+                self.size = size
+                self._own = make_transcriber(size, language=self._code)
+            model = self._own
+        self.size = model.size
+        return model
+
+    def prepare(self):
+        self._wait()
+        self._model()
+
+    def transcribe(self, audio, sample_rate=16000, hotwords=None):
+        self._wait()
+        model = self._model()
+        try:
+            return model.transcribe(audio, sample_rate, hotwords=hotwords)
+        except Exception as exc:
+            fast = model_manager.MODELS["hindi_fast"]["size"]
+            if model_manager.engine(model.size) != "maya" or not model_manager.is_downloaded(fast):
+                raise
+            logging.warning("Hindi - Accurate failed on a piece of a file: %s",
+                            type(exc).__name__)
+            if self._fast is None:
+                self._fast = make_transcriber(fast)
+            return self._fast.transcribe(audio, sample_rate)
+
+    def close(self):
+        import gc
+
+        self._own = self._fast = None
+        self._app._file_models.discard(self)
+        gc.collect()
+
+
 class TalkativeApp:
+    _loading = 0  # voice models being loaded now (a file waits for them)
+    _swapping = False
+
     def __init__(self):
         # Must run before anything else touches the data folder -- the
         # very next line reads settings.json out of it.
@@ -227,6 +301,7 @@ class TalkativeApp:
         self._job_report = threading.local()  # diagnostics, sent once the outcome is known
         self._target = None  # paste_target.Target captured at the hotkey press
         self._swapping = False  # model swap in progress (update install/undo)
+        self._file_models = set()  # _FileModel of the files being typed
         self._hotkey_pressed = set()  # currently-held keys that are part of HOTKEY
         self._chord_active = False  # chord already handled for this press-hold, ignore OS key-repeat
         self._latched = False  # toggle mode: recording stays on after a tap, until the next one
@@ -248,6 +323,7 @@ class TalkativeApp:
             on_quit=self.quit, on_settings=self.open_settings,
             hotkey_label=friendly_key(config.HOTKEY),
             on_input_device=self._set_input_device,
+            on_transcribe=self.open_file_window,
         )
         self._refresh_hotkey_label()
 
@@ -262,6 +338,24 @@ class TalkativeApp:
         if self._toggle_mode():
             return f"Tap {key} to start dictating, tap again to stop."
         return f"Hold {key} to dictate."
+
+    def open_file_window(self):
+        def available(service):
+            model = self.transcriber
+            return bool(
+                (model is not None and model is not _CLOUD_TRANSCRIBER
+                 and service in model_manager.languages_of(model.size))
+                or model_manager.model_for_language(service))
+
+        file_window.open_window(SimpleNamespace(
+            model=lambda service, cancelled: _FileModel(self, service, cancelled),
+            available=available,
+            open_settings=self.open_settings,
+        ))
+
+    def _file_must_wait(self):
+        """A dictation always goes first; so does a model on its way in."""
+        return bool(self._recording or self._jobs > 0 or self._swapping or self._loading)
 
     def open_settings(self):
         from types import SimpleNamespace
@@ -279,6 +373,8 @@ class TalkativeApp:
             setting_up=lambda: (config.MODEL_SIZE if self._moving
                                 and self._setup["state"] == "downloading" else None),
             undo_update=lambda: updater.undo_last_update(self.updater_controller()),
+            transcribe=self.open_file_window,
+            files_in_use=lambda: {m.size for m in list(self._file_models) if m.size},
         )
         open_settings(on_applied=self._apply_settings, model_controller=controller)
 
@@ -432,12 +528,15 @@ class TalkativeApp:
 
     def _load_old_model(self, size):
         def _load():
+            self._loading += 1
             try:
                 model = make_transcriber(size)
             except Exception:
                 logging.getLogger(__name__).warning("could not load the old voice model %s", size,
                                 exc_info=True)
                 return
+            finally:
+                self._loading -= 1
             with self._mode_lock:
                 # The new model may have finished first; never replace it.
                 if self._cloud_active() or self.transcriber is not None:
@@ -555,6 +654,7 @@ class TalkativeApp:
 
     def _load_model_async(self):
         def _load():
+            self._loading += 1
             try:
                 model_manager.migrate_from_hf_cache()
                 self._warn_low_memory(config.MODEL_SIZE)
@@ -578,9 +678,16 @@ class TalkativeApp:
                 )
                 try_it_now.maybe_show()
             except Exception as exc:
-                show_error_popup(f"Failed to load speech model:\n{exc}")
+                return exc
+            finally:
+                self._loading -= 1
 
-        threading.Thread(target=_load, daemon=True).start()
+        def _load_and_report():
+            failed = _load()
+            if failed:
+                show_error_popup(f"Failed to load speech model:\n{failed}")
+
+        threading.Thread(target=_load_and_report, daemon=True).start()
 
     def _load_voice_model(self, size):
         """The voice model for `size`. Should Hindi - Accurate not start,
@@ -655,7 +762,14 @@ class TalkativeApp:
                 on_done(ok)
             self._load_grammar()  # English only: freed or loaded with the language
 
-        threading.Thread(target=_reload, daemon=True).start()
+        def _reload_counted():
+            self._loading += 1
+            try:
+                _reload()
+            finally:
+                self._loading -= 1
+
+        threading.Thread(target=_reload_counted, daemon=True).start()
 
     def unload_model(self):
         """Drop the loaded model (the settings window calls this before
@@ -714,7 +828,7 @@ class TalkativeApp:
                 self.tray.notify("Update installed.")
 
         return SimpleNamespace(
-            is_busy=lambda: self._recording or self._jobs > 0,
+            is_busy=lambda: self._recording or self._jobs > 0 or file_window.busy(),
             unload_speech=unload_speech,
             reload_speech=reload_speech,
             reload_grammar=self._load_grammar,
@@ -2129,6 +2243,7 @@ class TalkativeApp:
 
     def quit(self):
         self._running = False
+        file_window.shutdown()
         self._mic_event.set()
         if self._listener:
             self._listener.stop()

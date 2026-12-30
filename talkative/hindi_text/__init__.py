@@ -3,7 +3,8 @@ Text rules for Hindi dictation.
 
 convert(text, style) takes what a Hindi voice model wrote (Devanagari) and
 returns it as "devanagari", "roman" (Hindi in English letters) or "mixed"
-(Hindi in Devanagari, English words in English). Pure and local. The
+(Hindi in Devanagari, English words in English). Pure and local. With
+keep_words, no filler, stumble or misheard word is taken out (files). The
 governing rule is that a wrong change is worse than none: anything ambiguous
 stays as spoken.
 """
@@ -183,13 +184,13 @@ def _english_only(text, style):
     return " ".join(out)
 
 
-def convert(text, style="devanagari"):
+def convert(text, style="devanagari", keep_words=False):
     if style not in STYLES:
         raise ValueError(f"unknown style: {style}")
     if not text:
         return text
     if "\n" in text:
-        return "\n".join(convert(line, style) for line in text.split("\n"))
+        return "\n".join(convert(line, style, keep_words) for line in text.split("\n"))
     pauses = frozenset()
     if isinstance(text, breaks.Paused):
         pauses = breaks.keys(unicodedata.normalize("NFC", text), text.pauses)
@@ -202,7 +203,8 @@ def convert(text, style="devanagari"):
     if not words:
         return text
 
-    _tidy(words)
+    if not keep_words:
+        _tidy(words)
     _days(words)
     _leftovers(words)
     _forty_five(words)
@@ -210,7 +212,8 @@ def convert(text, style="devanagari"):
     forms.join_short_forms(words)
     numbers_en.format_english(words)
     numbers.format_numbers(words)
-    _day_month(words)
+    if not keep_words:
+        _day_month(words)
     forms.address_letters(words)
     english.names(words)
     english.phrases(words)

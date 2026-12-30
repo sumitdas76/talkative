@@ -92,6 +92,11 @@ def code(cloud=True, size=None):
     return _CODE.get(config.SPEECH_SERVICE, "en")
 
 
+def code_of(service):
+    """The language code of language `service`."""
+    return _CODE.get(service, "en")
+
+
 def text_code(cloud=True, size=None):
     """The language of the typed text, which decides the cleanup."""
     return code(cloud, size)

@@ -651,6 +651,19 @@ def open_settings(on_applied=None, model_controller=None):
     overlay.build(_build)
 
 
+def window_styles(window):
+    """Settings' ttk styles and colors for another window on the shared root
+    (file_window). An open Settings window has applied them already."""
+    theme = _window if _is_open else None
+    if theme is None:
+        theme = _SettingsWindow.__new__(_SettingsWindow)
+        theme.root, theme._icons, theme._backdrop = window, {}, None
+        theme._winter = winter.active()
+        theme._apply_theme()
+    return {name: getattr(theme, "_" + name)
+            for name in ("bg", "fg", "field", "ring", "accent", "accent_fg")}
+
+
 # Keys people type with. A hotkey made only of these would start (in tap
 # mode: toggle) dictation in the middle of ordinary typing.
 _TYPING_KEYS = {"space", "enter", "tab", "backspace"}

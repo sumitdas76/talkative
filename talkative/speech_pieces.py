@@ -115,6 +115,18 @@ def pauses(audio, sample_rate, min_seconds):
     return out, said + (spans[-1][1] - spans[-1][0] if spans else 0.0)
 
 
+def speech_runs(audio, sample_rate, min_gap_seconds):
+    """[(start, end) sample index] of the speech in `audio`, silences shorter
+    than `min_gap_seconds` counted as part of it."""
+    runs = []
+    for span in _speech_spans(audio, sample_rate):
+        if runs and span["start"] - runs[-1][1] < min_gap_seconds * sample_rate:
+            runs[-1][1] = span["end"]
+        else:
+            runs.append([span["start"], span["end"]])
+    return [tuple(r) for r in runs]
+
+
 def _cut_point(window, sample_rate, lo, hi):
     """Sample index in [lo, hi] to cut `window` at: the middle of the longest
     pause, else the middle of the quietest short stretch."""

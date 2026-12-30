@@ -112,7 +112,7 @@ def _make_icon_image(color):
 
 class TrayApp:
     def __init__(self, on_quit, on_settings=None, hotkey_label="Right Ctrl",
-                 on_input_device=None):
+                 on_input_device=None, on_transcribe=None):
         self._hotkey_label = hotkey_label
         self._mode_label = ""
         self._lock = threading.RLock()
@@ -123,11 +123,14 @@ class TrayApp:
         self._on_quit = on_quit
         self._on_settings = on_settings
         self._on_input_device = on_input_device
+        self._on_transcribe = on_transcribe
         menu_items = []
         if on_settings is not None:
             menu_items.append(
                 pystray.MenuItem("Settings…", self._settings, default=True)
             )
+        if on_transcribe is not None:
+            menu_items.append(pystray.MenuItem("Transcribe a file…", self._transcribe))
         # Hover to see the devices (2026-10-13, user request). The submenus
         # are generated, and rebuilt on every right-click (_hook_right_click)
         # so plugged/unplugged devices and the current choice are live.
@@ -217,6 +220,9 @@ class TrayApp:
     def _settings(self):
         if self._on_settings is not None:
             self._on_settings()
+
+    def _transcribe(self):
+        self._on_transcribe()
 
     def _quit(self):
         self._on_quit()
